@@ -101,6 +101,7 @@ const LoanSimulateDrawer = ({
   const [keepInstallment, setKeepInstallment] = useState(false);
   const [feeInput, setFeeInput] = useState('');
   const [targetDateInput, setTargetDateInput] = useState('');
+  const [untilInput, setUntilInput] = useState('');
   const [finishMethod, setFinishMethod] = useState<'monthly_extra' | 'one_time'>(
     'monthly_extra'
   );
@@ -113,6 +114,7 @@ const LoanSimulateDrawer = ({
     simulator && date >= simulator.startIso && date <= simulator.endIso
   );
   const targetDate = targetDateInput;
+  const untilDate = untilInput || null;
 
   useEffect(() => {
     if (mode === 'compare' && activeLoanCount < 2) {
@@ -199,12 +201,39 @@ const LoanSimulateDrawer = ({
             prompt: t('simulate.outsideTerm'),
           };
         }
+        if (untilDate) {
+          if (
+            untilDate < simulator.startIso ||
+            untilDate > simulator.endIso
+          ) {
+            return {
+              metrics: null,
+              recurring: null,
+              rateResult: null,
+              finish: null,
+              compareRows: [],
+              error: null,
+              prompt: t('simulate.outsideTerm'),
+            };
+          }
+          if (untilDate < date) {
+            return {
+              metrics: null,
+              recurring: null,
+              rateResult: null,
+              finish: null,
+              compareRows: [],
+              error: null,
+              prompt: t('simulate.untilBeforeFrom'),
+            };
+          }
+        }
         const recurring = runRecurringExtra(
           simulator,
           amount,
           everyMonths,
           date,
-          null
+          untilDate
         );
         if (!recurring) {
           return {
@@ -341,6 +370,7 @@ const LoanSimulateDrawer = ({
     dateInTerm,
     strategy,
     everyMonths,
+    untilDate,
     rate,
     keepInstallment,
     fee,
@@ -578,36 +608,53 @@ const LoanSimulateDrawer = ({
         )}
 
         {mode === 'recurring' && (
-          <div
-            role="group"
-            aria-label={t('simulate.everyMonths')}
-            className="grid grid-cols-3 gap-2"
-          >
-            {EVERY_OPTIONS.map((value) => {
-              const active = everyMonths === value;
-              const label =
-                value === 1
-                  ? t('simulate.everyMonth')
-                  : value === 3
-                    ? t('simulate.everyQuarter')
-                    : t('simulate.everyYear');
-              return (
-                <button
-                  key={value}
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => setEveryMonths(value)}
-                  className={`min-h-11 rounded-xl border px-2 py-2 text-sm font-medium transition-colors ${
-                    active
-                      ? 'border-[var(--color-app-accent)] bg-[var(--color-app-accent)]/15 text-app-primary'
-                      : 'border-white/10 bg-white/5 text-app-secondary hover:bg-white/10'
-                  }`}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+          <>
+            <div
+              role="group"
+              aria-label={t('simulate.everyMonths')}
+              className="grid grid-cols-3 gap-2"
+            >
+              {EVERY_OPTIONS.map((value) => {
+                const active = everyMonths === value;
+                const label =
+                  value === 1
+                    ? t('simulate.everyMonth')
+                    : value === 3
+                      ? t('simulate.everyQuarter')
+                      : t('simulate.everyYear');
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setEveryMonths(value)}
+                    className={`min-h-11 rounded-xl border px-2 py-2 text-sm font-medium transition-colors ${
+                      active
+                        ? 'border-[var(--color-app-accent)] bg-[var(--color-app-accent)]/15 text-app-primary'
+                        : 'border-white/10 bg-white/5 text-app-secondary hover:bg-white/10'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="form-group">
+              <label htmlFor="simulate-until">{t('simulate.untilOptional')}</label>
+              <input
+                id="simulate-until"
+                className="form-input"
+                type="date"
+                value={untilInput}
+                min={date || simulator.startIso}
+                max={simulator.endIso}
+                onChange={(e) => setUntilInput(e.target.value)}
+              />
+              <p className="m-0 mt-1.5 text-xs text-app-muted">
+                {t('simulate.untilHint')}
+              </p>
+            </div>
+          </>
         )}
 
         {mode === 'one_time' && (
