@@ -848,6 +848,68 @@ export const parseMonthString = (monthString: string): Date | null => {
   return new Date(year, monthIndex, 1);
 };
 
+/** English month labels used as `groupedData` keys (must match processDataSync). */
+const ENGLISH_MONTH_KEYS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+] as const;
+
+/**
+ * Contiguous navigable month keys (English "Month YYYY"), newest first.
+ * Pads from the oldest data month through max(newest data, current + futureMonthsAhead)
+ * so Home can open future months with no expenses yet.
+ */
+export const buildNavigableMonths = (
+  dataMonthKeys: string[],
+  futureMonthsAhead = 12,
+  now: Date = new Date()
+): string[] => {
+  const currentIdx = now.getFullYear() * 12 + now.getMonth();
+  const horizonEnd = currentIdx + futureMonthsAhead;
+
+  const dataIndices: number[] = [];
+  for (const key of dataMonthKeys) {
+    const date = parseMonthString(key);
+    if (date) {
+      dataIndices.push(date.getFullYear() * 12 + date.getMonth());
+    }
+  }
+
+  const startIdx = dataIndices.length > 0 ? Math.min(...dataIndices) : currentIdx;
+  const endIdx =
+    dataIndices.length > 0
+      ? Math.max(Math.max(...dataIndices), horizonEnd)
+      : horizonEnd;
+
+  const months: string[] = [];
+  for (let i = endIdx; i >= startIdx; i--) {
+    const year = Math.floor(i / 12);
+    const month = i % 12;
+    months.push(`${ENGLISH_MONTH_KEYS[month]} ${year}`);
+  }
+
+  // Keep any data keys that did not parse into the contiguous range.
+  const seen = new Set(months);
+  for (const key of dataMonthKeys) {
+    if (key && !seen.has(key)) {
+      months.push(key);
+      seen.add(key);
+    }
+  }
+
+  return months;
+};
+
 // Helper function to format month option from YYYY-MM format
 export const formatMonthOption = (
   monthValue: string,

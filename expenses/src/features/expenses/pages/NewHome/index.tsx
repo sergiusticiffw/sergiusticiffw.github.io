@@ -6,6 +6,7 @@ import { useNotification } from '@shared/context/notification';
 import { useLocalization } from '@shared/context/localization';
 import { useChartsThemeSync } from '@shared/context/highcharts';
 import {
+  buildNavigableMonths,
   deleteNode,
   formatNumber,
   hasTag,
@@ -148,8 +149,14 @@ const NewHome = () => {
   const items = data.filtered || data;
   const localizedCategories = getCategories();
 
-  // Get months from current view (filtered or unfiltered) for list navigation
-  const months = items.groupedData ? Object.keys(items.groupedData) : [];
+  // Contiguous months (newest first), including future empty months for calendar nav
+  const months = useMemo(
+    () =>
+      buildNavigableMonths(
+        items.groupedData ? Object.keys(items.groupedData) : []
+      ),
+    [items.groupedData]
+  );
   const [currentMonthIndex, setCurrentMonthIndex] = useState(() =>
     defaultMonthIndex(months)
   );
@@ -679,7 +686,8 @@ const NewHome = () => {
                 <div className="flex items-center justify-end gap-1 mb-2">
                   {viewToggle}
                 </div>
-                {filteredTransactions.length === 0 ? (
+                {filteredTransactions.length === 0 &&
+                (hasFilters || !currentMonth) ? (
                   <NoData
                     icon={<FiDollarSign />}
                     title={t('home.noTransactionsFound')}
