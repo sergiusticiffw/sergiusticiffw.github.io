@@ -101,6 +101,9 @@ function TransactionsList({
     }
   };
 
+  // Amount sort is global; keep day grouping only for date / default order.
+  const showDayGroups = groupByDay && sortField !== 'amount';
+
   const sortedTransactions = useMemo(() => {
     return [...transactions].sort((a, b) => {
       if (!sortField) return 0;
@@ -116,7 +119,7 @@ function TransactionsList({
   }, [transactions, sortField, sortDirection]);
 
   const grouped = useMemo(() => {
-    if (!groupByDay) return { '': sortedTransactions };
+    if (!showDayGroups) return { '': sortedTransactions };
     const map: Record<string, TransactionRow[]> = {};
     for (const tx of sortedTransactions) {
       const key = tx.dt;
@@ -124,37 +127,11 @@ function TransactionsList({
       map[key].push(tx);
     }
     return map;
-  }, [sortedTransactions, groupByDay]);
-
-  const dayTotals = useMemo(() => {
-    const totals: Record<string, number> = {};
-    for (const [dayKey, rows] of Object.entries(grouped)) {
-      totals[dayKey] = rows.reduce((acc, row) => {
-        const v = typeof row.sum === 'string' ? parseFloat(row.sum) : row.sum;
-        return acc + (Number.isFinite(v) ? Number(v) : 0);
-      }, 0);
-    }
-    return totals;
-  }, [grouped]);
-
-  const sortedGrouped = useMemo(() => {
-    if (!groupByDay || sortField !== 'amount') return grouped;
-    const next: Record<string, TransactionRow[]> = {};
-    for (const [dayKey, rows] of Object.entries(grouped)) {
-      next[dayKey] = [...rows].sort((a, b) => {
-        const av = typeof a.sum === 'string' ? parseFloat(a.sum) : a.sum;
-        const bv = typeof b.sum === 'string' ? parseFloat(b.sum) : b.sum;
-        const aNum = Number.isFinite(av) ? Number(av) : 0;
-        const bNum = Number.isFinite(bv) ? Number(bv) : 0;
-        return sortDirection === 'asc' ? aNum - bNum : bNum - aNum;
-      });
-    }
-    return next;
-  }, [groupByDay, sortField, sortDirection, grouped]);
+  }, [sortedTransactions, showDayGroups]);
 
   const dayKeys = useMemo(() => {
-    const keys = Object.keys(sortedGrouped);
-    if (!groupByDay) return keys;
+    const keys = Object.keys(grouped);
+    if (!showDayGroups) return keys;
 
     if (sortField === 'date') {
       return keys.sort((a, b) =>
@@ -162,17 +139,9 @@ function TransactionsList({
       );
     }
 
-    if (sortField === 'amount') {
-      return keys.sort((a, b) => {
-        const at = dayTotals[a] ?? 0;
-        const bt = dayTotals[b] ?? 0;
-        return sortDirection === 'asc' ? at - bt : bt - at;
-      });
-    }
-
     // Default: newest day first
     return keys.sort((a, b) => b.localeCompare(a));
-  }, [groupByDay, sortField, sortDirection, sortedGrouped, dayTotals]);
+  }, [showDayGroups, sortField, sortDirection, grouped]);
 
   const getSortIcon = (field: SortField) => {
     if (sortField !== field) return <FiMove aria-hidden />;
@@ -282,7 +251,7 @@ function TransactionsList({
               : undefined
           }
         >
-          {!groupByDay && !hideDateColumn && (
+          {!showDayGroups && !hideDateColumn && (
             <div className="flex flex-col items-center justify-center min-w-[38px] shrink-0">
               <div className="text-[1.05rem] font-bold tabular-nums text-app-primary leading-none">
                 {day}
@@ -437,7 +406,7 @@ function TransactionsList({
 
       {dayKeys.map((dayKey) => (
         <div key={dayKey || 'all'} className="mb-3">
-          {groupByDay && dayKey && !hideDateHeader && (
+          {showDayGroups && dayKey && !hideDateHeader && (
             <h3 className="text-micro text-app-muted mb-1.5 px-1 sticky top-0 bg-[var(--color-app-bg)]/95 py-1 z-[2] backdrop-blur-sm">
               {new Date(dayKey + 'T12:00:00').toLocaleDateString(
                 getLocale(language),
@@ -446,7 +415,7 @@ function TransactionsList({
             </h3>
           )}
           <div className="flex flex-col gap-1.5">
-            {(sortedGrouped[dayKey] ?? []).map(renderRow)}
+            {(grouped[dayKey] ?? []).map(renderRow)}
           </div>
         </div>
       ))}
