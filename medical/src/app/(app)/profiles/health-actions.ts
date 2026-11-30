@@ -196,6 +196,28 @@ export async function updateHealthEntry(
   }
 
   const supabase = await createClient();
+  if (kind === "appointment") {
+    const { data: current, error: currentError } = await supabase
+      .from("appointments")
+      .select("done_at, cancelled_at")
+      .eq("id", parsedEntry.data)
+      .eq("profile_id", parsedId.data)
+      .maybeSingle();
+    if (currentError) {
+      console.error("updateHealthEntry", kind, currentError.code);
+      return { error: "Nu s-a putut salva. Încearcă din nou." };
+    }
+    if (!current) {
+      return { error: "Înregistrarea nu mai există sau nu ai dreptul să o modifici." };
+    }
+    if (current.done_at || current.cancelled_at) {
+      return {
+        error:
+          "O programare efectuată sau anulată nu mai poate fi editată. Reactiveaz-o mai întâi.",
+      };
+    }
+  }
+
   const { data, error } = await supabase
     .from(TABLES[kind])
     .update(parsed.row)
@@ -262,18 +284,88 @@ export async function setAppointmentDone(
   }
 
   const supabase = await createClient();
+  if (!done) {
+    return {
+      error:
+        "Pentru o programare nouă în viitor, folosește clonarea cu o dată viitoare.",
+    };
+  }
+
   const { error } = await supabase
     .from("appointments")
-    .update(
-      done
-        ? { done_at: new Date().toISOString(), cancelled_at: null }
-        : { done_at: null },
-    )
+    .update({ done_at: new Date().toISOString(), cancelled_at: null })
     .eq("id", parsedEntry.data)
     .eq("profile_id", parsedId.data);
   if (error) {
     console.error("setAppointmentDone", error.code);
     return { error: "Nu s-a putut actualiza. Încearcă din nou." };
+  }
+
+  revalidateProfilePage(parsedId.data);
+  return { saved: true };
+}
+
+/**
+ * Copies an existing appointment (typically completed) into a new upcoming
+ * row at `startsAt`. The source row is left unchanged.
+ */
+export async function cloneAppointmentAsUpcoming(
+  profileId: string,
+  sourceId: string,
+  startsAt: string,
+): Promise<HealthActionResult> {
+  const parsedId = profileIdSchema.safeParse(profileId);
+  const parsedSource = profileIdSchema.safeParse(sourceId);
+  const when = new Date(startsAt);
+  if (
+    !parsedId.success ||
+    !parsedSource.success ||
+    Number.isNaN(when.getTime())
+  ) {
+    return { error: "Verifică data și ora." };
+  }
+  if (when.getTime() < Date.now()) {
+    return { error: "Alege o dată și oră din viitor." };
+  }
+
+  const writer = await requireProfileWriter(parsedId.data);
+  if (!writer.familyId) {
+    return { error: writer.error ?? "Nu ai dreptul să modifici această persoană." };
+  }
+
+  const supabase = await createClient();
+  const { data: source, error: readError } = await supabase
+    .from("appointments")
+    .select("title, doctor, location, notes, source")
+    .eq("id", parsedSource.data)
+    .eq("profile_id", parsedId.data)
+    .maybeSingle();
+  if (readError) {
+    console.error("cloneAppointmentAsUpcoming read", readError.code);
+    return { error: "Nu s-a putut clona. Încearcă din nou." };
+  }
+  if (!source) {
+    return { error: "Programarea nu mai există sau nu ai dreptul să o clonezi." };
+  }
+
+  const { error } = await supabase.from("appointments").insert({
+    profile_id: parsedId.data,
+    title: source.title,
+    starts_at: when.toISOString(),
+    doctor: source.doctor,
+    location: source.location,
+    notes: source.notes,
+    source: source.source === "document" ? "document" : "family",
+    done_at: null,
+    cancelled_at: null,
+  });
+  if (error) {
+    console.error("cloneAppointmentAsUpcoming", error.code);
+    return {
+      error: missingTable(error.code)
+        ? "Funcția nu este activată încă. Aplică migrația pentru urmărirea sănătății."
+        : "Nu s-a putut clona. Încearcă din nou.",
+    };
   }
 
   revalidateProfilePage(parsedId.data);

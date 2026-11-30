@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 
 import {
   addHealthEntry,
+  cloneAppointmentAsUpcoming,
   deleteHealthEntry,
   setAppointmentCancelled,
   setAppointmentDone,
@@ -83,6 +84,15 @@ function todayValue() {
     .slice(0, 10);
 }
 
+/** Local calendar day one day after today — default for cloning a follow-up. */
+function tomorrowValue() {
+  const now = new Date();
+  now.setDate(now.getDate() + 1);
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 10);
+}
+
 /** Date and time inputs in the browser's zone, matching how new appointments are read. */
 function localDateTime(value: string) {
   const date = new Date(value);
@@ -118,9 +128,33 @@ function Field({
   );
 }
 
-function StatusBadge({ children }: { children: ReactNode }) {
+type AppointmentStatusKind = "upcoming" | "done" | "cancelled" | "overdue";
+
+const STATUS_BADGE_CLASS: Record<AppointmentStatusKind, string> = {
+  upcoming: "bg-primary/10 text-primary",
+  done: "bg-emerald-500/10 text-emerald-700",
+  cancelled: "bg-destructive/10 text-destructive",
+  overdue: "bg-muted text-muted-foreground",
+};
+
+const STATUS_LABEL: Record<AppointmentStatusKind, string> = {
+  upcoming: "Viitoare",
+  done: "Efectuată",
+  cancelled: "Anulată",
+  overdue: "Trecută",
+};
+
+function StatusBadge({
+  kind,
+  children,
+}: {
+  kind: AppointmentStatusKind;
+  children: ReactNode;
+}) {
   return (
-    <span className="rounded-md bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
+    <span
+      className={`rounded-md px-1.5 py-0.5 text-xs font-medium ${STATUS_BADGE_CLASS[kind]}`}
+    >
       {children}
     </span>
   );
@@ -134,6 +168,7 @@ function RowShell({
   name,
   busy,
   deleteLabel = "Șterge",
+  muted = false,
 }: {
   children: ReactNode;
   onEdit?: () => void;
@@ -142,9 +177,16 @@ function RowShell({
   name: string;
   busy: boolean;
   deleteLabel?: string;
+  muted?: boolean;
 }) {
   return (
-    <li className="flex items-start justify-between gap-2 rounded-lg border bg-card px-2.5 py-2">
+    <li
+      className={`flex items-start justify-between gap-2 rounded-lg border px-2.5 py-2 ${
+        muted
+          ? "border-muted bg-muted/40 opacity-80"
+          : "bg-card"
+      }`}
+    >
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">{children}</div>
       {canEdit && (onEdit || onDelete) ? (
         <div className="flex shrink-0 gap-1">
@@ -248,14 +290,20 @@ function measurementSeries(items: Measurement[]): LabSeries[] {
   return [...map.values()];
 }
 
-function appointmentStatus(item: Appointment) {
+function appointmentStatus(
+  item: Appointment,
+  now: number,
+): AppointmentStatusKind {
   if (item.cancelled_at) {
-    return "Anulată";
+    return "cancelled";
   }
   if (item.done_at) {
-    return "Efectuată";
+    return "done";
   }
-  return null;
+  if (new Date(item.starts_at).getTime() < now) {
+    return "overdue";
+  }
+  return "upcoming";
 }
 
 export function HealthTracking({
@@ -278,8 +326,11 @@ export function HealthTracking({
   const [pending, setPending] = useState(false);
   const [deleting, setDeleting] = useState<DeletingEntry | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [cloningId, setCloningId] = useState<string | null>(null);
+  const [cloneError, setCloneError] = useState<string | null>(null);
   const [now] = useState(() => Date.now());
   const formId = `health-form-${profileId}`;
+  const cloneFormId = `health-clone-${profileId}`;
 
   if (!health.available) {
     return null;
@@ -325,6 +376,11 @@ export function HealthTracking({
       return;
     }
     setListOpen(false);
+    setAdding(null);
+    setEditingId(null);
+    setMeasurementKind("weight");
+    setCloningId(null);
+    setCloneError(null);
     setError(null);
   }
 
@@ -338,14 +394,30 @@ export function HealthTracking({
     setError(null);
   }
 
+  /** Back from add/edit/clone to the tabs — keeps the list dialog open. */
+  function closeFormPanel() {
+    if (pending) {
+      return;
+    }
+    if (cloningId) {
+      closeClone();
+      return;
+    }
+    close();
+  }
+
   function openAdd(kind: HealthKind) {
     setError(null);
+    setCloneError(null);
+    setCloningId(null);
     setEditingId(null);
     setAdding(kind);
   }
 
   function openEdit(kind: HealthKind, id: string) {
     setError(null);
+    setCloneError(null);
+    setCloningId(null);
     if (kind === "measurement") {
       const item = health.measurements.find((entry) => entry.id === id);
       setMeasurementKind(item?.kind ?? "weight");
@@ -414,6 +486,11 @@ export function HealthTracking({
     }
   }
 
+  const byStartAsc = (a: Appointment, b: Appointment) =>
+    a.starts_at.localeCompare(b.starts_at);
+  const byStartDesc = (a: Appointment, b: Appointment) =>
+    b.starts_at.localeCompare(a.starts_at);
+
   const upcoming = health.appointments
     .filter(
       (item) =>
@@ -421,10 +498,21 @@ export function HealthTracking({
         !item.cancelled_at &&
         new Date(item.starts_at).getTime() >= now,
     )
-    .sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  const past = health.appointments
-    .filter((item) => !upcoming.includes(item))
-    .sort((a, b) => b.starts_at.localeCompare(a.starts_at));
+    .sort(byStartAsc);
+  const done = health.appointments
+    .filter((item) => Boolean(item.done_at) && !item.cancelled_at)
+    .sort(byStartDesc);
+  const cancelled = health.appointments
+    .filter((item) => Boolean(item.cancelled_at))
+    .sort(byStartDesc);
+  const overdue = health.appointments
+    .filter(
+      (item) =>
+        !item.done_at &&
+        !item.cancelled_at &&
+        new Date(item.starts_at).getTime() < now,
+    )
+    .sort(byStartDesc);
   const series = measurementSeries(health.measurements);
 
   const editAppointment =
@@ -434,6 +522,44 @@ export function HealthTracking({
   const editAppointmentWhen = editAppointment
     ? localDateTime(editAppointment.starts_at)
     : null;
+  const cloningAppointment = cloningId
+    ? health.appointments.find((item) => item.id === cloningId)
+    : undefined;
+  const cloningWhen = cloningAppointment
+    ? localDateTime(cloningAppointment.starts_at)
+    : null;
+
+  function closeClone() {
+    if (pending) {
+      return;
+    }
+    setCloningId(null);
+    setCloneError(null);
+  }
+
+  async function submitClone(formData: FormData) {
+    if (!cloningId) {
+      return;
+    }
+    const date = String(formData.get("date") ?? "");
+    const time = String(formData.get("time") ?? "") || "09:00";
+    const when = new Date(`${date}T${time}`);
+    if (Number.isNaN(when.getTime())) {
+      setCloneError("Data și ora nu sunt valide.");
+      return;
+    }
+    if (when.getTime() < Date.now()) {
+      setCloneError("Alege o dată și oră din viitor.");
+      return;
+    }
+    const saved = await run(() =>
+      cloneAppointmentAsUpcoming(profileId, cloningId, when.toISOString()),
+    );
+    if (saved) {
+      setCloningId(null);
+      setCloneError(null);
+    }
+  }
   const editVaccination =
     adding === "vaccination" && editingId
       ? health.vaccinations.find((item) => item.id === editingId)
@@ -459,17 +585,28 @@ export function HealthTracking({
 
   function appointmentRows(items: Appointment[]) {
     return items.map((item) => {
-      const status = appointmentStatus(item);
+      const status = appointmentStatus(item, now);
+      const cancelledRow = status === "cancelled";
+      const locked = status === "done" || status === "cancelled";
       return (
         <RowShell
           key={item.id}
           name={item.title}
           canEdit={canEdit}
           busy={pending}
-          onEdit={() => openEdit("appointment", item.id)}
+          muted={cancelledRow}
+          onEdit={
+            locked ? undefined : () => openEdit("appointment", item.id)
+          }
           onDelete={() => askDelete("appointment", item.id, item.title)}
         >
-          <p className="truncate text-sm font-medium">{item.title}</p>
+          <p
+            className={`truncate text-sm font-medium ${
+              cancelledRow ? "text-muted-foreground line-through" : ""
+            }`}
+          >
+            {item.title}
+          </p>
           <p className="truncate text-xs text-muted-foreground">
             {[
               dateTime(item.starts_at),
@@ -481,18 +618,26 @@ export function HealthTracking({
           </p>
           <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
             <SourceBadge source={item.source === "document" ? "document" : "manual"} />
-            {status ? <StatusBadge>{status}</StatusBadge> : null}
+            <StatusBadge kind={status}>{STATUS_LABEL[status]}</StatusBadge>
             {canEdit && !item.cancelled_at ? (
               <Button
                 type="button"
                 variant="outline"
                 size="xs"
                 loading={pending}
-                onClick={() =>
+                onClick={() => {
+                  if (item.done_at) {
+                    setError(null);
+                    setCloneError(null);
+                    setAdding(null);
+                    setEditingId(null);
+                    setCloningId(item.id);
+                    return;
+                  }
                   void run(() =>
-                    setAppointmentDone(profileId, item.id, !item.done_at),
-                  )
-                }
+                    setAppointmentDone(profileId, item.id, true),
+                  );
+                }}
               >
                 {item.done_at ? "Viitoare" : "Efectuată"}
               </Button>
@@ -550,15 +695,237 @@ export function HealthTracking({
 
       <FormDialog
         open={listOpen}
-        title="Urmărire sănătate"
+        title={
+          cloningId
+            ? "Programare viitoare"
+            : adding
+              ? (editingId ? EDIT_TITLES : DIALOG_TITLES)[adding]
+              : "Urmărire sănătate"
+        }
         pending={pending}
-        onClose={closeList}
+        onClose={adding || cloningId ? closeFormPanel : closeList}
+        footer={
+          adding || cloningId ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={pending}
+                onClick={closeFormPanel}
+              >
+                Renunță
+              </Button>
+              <Button
+                type="button"
+                loading={pending}
+                onClick={() => {
+                  if (cloningId) {
+                    if (pending) {
+                      return;
+                    }
+                    const form = document.getElementById(cloneFormId);
+                    if (!(form instanceof HTMLFormElement)) {
+                      return;
+                    }
+                    if (!form.reportValidity()) {
+                      return;
+                    }
+                    void submitClone(new FormData(form));
+                    return;
+                  }
+                  saveFromForm();
+                }}
+              >
+                {pending
+                  ? "Se salvează…"
+                  : cloningId
+                    ? "Creează"
+                    : "Salvează"}
+              </Button>
+            </>
+          ) : undefined
+        }
       >
+        {cloningAppointment ? (
+          <form
+            key={cloningAppointment.id}
+            id={cloneFormId}
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (pending) {
+                return;
+              }
+              void submitClone(new FormData(event.currentTarget));
+            }}
+          >
+            <p className="text-sm text-muted-foreground">
+              Se creează o copie a programării{" "}
+              <span className="font-medium text-foreground">
+                {cloningAppointment.title}
+              </span>
+              . Originalul rămâne marcat ca efectuată.
+            </p>
+            {cloneError || error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {cloneError ?? error}
+              </p>
+            ) : null}
+            <div className="grid grid-cols-2 gap-2">
+              <Field id={`${cloneFormId}-date`} label="Data">
+                <Input
+                  id={`${cloneFormId}-date`}
+                  name="date"
+                  type="date"
+                  required
+                  min={todayValue()}
+                  defaultValue={tomorrowValue()}
+                />
+              </Field>
+              <Field id={`${cloneFormId}-time`} label="Ora">
+                <Input
+                  id={`${cloneFormId}-time`}
+                  name="time"
+                  type="time"
+                  defaultValue={cloningWhen?.time ?? "09:00"}
+                />
+              </Field>
+            </div>
+          </form>
+        ) : adding ? (
+          <form
+            key={`${adding}-${editingId ?? "new"}`}
+            id={formId}
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (pending) {
+                return;
+              }
+              void submit(new FormData(event.currentTarget));
+            }}
+          >
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            {adding === "appointment" ? (
+              <>
+                <Field id={`${formId}-title`} label="Titlu">
+                  <Input id={`${formId}-title`} name="title" required maxLength={160} autoComplete="off" placeholder="ex. Control cardiologie" defaultValue={editAppointment?.title ?? ""} />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field id={`${formId}-date`} label="Data">
+                    <Input id={`${formId}-date`} name="date" type="date" required defaultValue={editAppointmentWhen?.date ?? todayValue()} />
+                  </Field>
+                  <Field id={`${formId}-time`} label="Ora">
+                    <Input id={`${formId}-time`} name="time" type="time" defaultValue={editAppointmentWhen?.time ?? "09:00"} />
+                  </Field>
+                </div>
+                <Field id={`${formId}-doctor`} label="Medic">
+                  <Input id={`${formId}-doctor`} name="doctor" maxLength={160} autoComplete="off" defaultValue={editAppointment?.doctor ?? ""} />
+                </Field>
+                <Field id={`${formId}-location`} label="Loc">
+                  <Input id={`${formId}-location`} name="location" maxLength={200} autoComplete="off" defaultValue={editAppointment?.location ?? ""} />
+                </Field>
+              </>
+            ) : null}
+            {adding === "vaccination" ? (
+              <>
+                <Field id={`${formId}-vaccine`} label="Vaccin">
+                  <Input id={`${formId}-vaccine`} name="vaccineName" required maxLength={160} autoComplete="off" defaultValue={editVaccination?.vaccine_name ?? ""} />
+                </Field>
+                <div className="grid grid-cols-2 gap-2">
+                  <Field id={`${formId}-given`} label="Data">
+                    <Input id={`${formId}-given`} name="givenOn" type="date" required defaultValue={editVaccination?.given_on ?? todayValue()} />
+                  </Field>
+                  <Field id={`${formId}-dose-label`} label="Doza">
+                    <Input id={`${formId}-dose-label`} name="doseLabel" maxLength={80} autoComplete="off" placeholder="ex. doza 2" defaultValue={editVaccination?.dose_label ?? ""} />
+                  </Field>
+                </div>
+                <Field id={`${formId}-lot`} label="Lot">
+                  <Input id={`${formId}-lot`} name="lotNumber" maxLength={80} autoComplete="off" defaultValue={editVaccination?.lot_number ?? ""} />
+                </Field>
+                <Field id={`${formId}-admin`} label="Administrat de">
+                  <Input id={`${formId}-admin`} name="administeredBy" maxLength={160} autoComplete="off" defaultValue={editVaccination?.administered_by ?? ""} />
+                </Field>
+                <Field id={`${formId}-next`} label="Următoarea doză (dacă ți-a spus medicul)">
+                  <Input id={`${formId}-next`} name="nextDueOn" type="date" defaultValue={editVaccination?.next_due_on ?? ""} />
+                </Field>
+              </>
+            ) : null}
+            {adding === "measurement" ? (
+              <>
+                <Field id={`${formId}-kind`} label="Tip">
+                  <Select
+                    id={`${formId}-kind`}
+                    name="measurementKind"
+                    value={measurementKind}
+                    onChange={(event) =>
+                      setMeasurementKind(event.target.value as MeasurementKind)
+                    }
+                  >
+                    {MEASUREMENT_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {MEASUREMENT_LABELS[kind]}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+                {measurementKind === "other" ? (
+                  <Field id={`${formId}-label`} label="Denumire">
+                    <Input id={`${formId}-label`} name="label" maxLength={80} autoComplete="off" defaultValue={editMeasurement?.label ?? ""} />
+                  </Field>
+                ) : null}
+                <div className="grid grid-cols-2 gap-2">
+                  <Field id={`${formId}-value`} label="Valoare">
+                    <Input
+                      id={`${formId}-value`}
+                      name="value"
+                      required
+                      maxLength={40}
+                      autoComplete="off"
+                      inputMode="decimal"
+                      placeholder={measurementKind === "blood_pressure" ? "120/80" : ""}
+                      defaultValue={
+                        editMeasurement
+                          ? (editMeasurement.value_text ??
+                            (editMeasurement.value === null ? "" : String(editMeasurement.value)))
+                          : ""
+                      }
+                    />
+                  </Field>
+                  <Field id={`${formId}-unit`} label="Unitate">
+                    <Input
+                      key={measurementKind}
+                      id={`${formId}-unit`}
+                      name="unit"
+                      maxLength={20}
+                      autoComplete="off"
+                      defaultValue={
+                        editMeasurement && editMeasurement.kind === measurementKind
+                          ? (editMeasurement.unit ?? "")
+                          : MEASUREMENT_DEFAULT_UNITS[measurementKind]
+                      }
+                    />
+                  </Field>
+                </div>
+                <Field id={`${formId}-on`} label="Data">
+                  <Input id={`${formId}-on`} name="measuredOn" type="date" required defaultValue={editMeasurement?.measured_on ?? todayValue()} />
+                </Field>
+              </>
+            ) : null}
+            <Field id={`${formId}-notes`} label="Notă (opțional)">
+              <Textarea id={`${formId}-notes`} name="notes" maxLength={1000} className="min-h-20" defaultValue={editNotes} />
+            </Field>
+          </form>
+        ) : (
         <div className="flex flex-col gap-3">
           <p className="text-xs text-muted-foreground">
             Notate de familie, nu verificate de un medic.
           </p>
-          {error && adding === null ? (
+          {error ? (
             <p role="alert" className="text-sm text-destructive">
               {error}
             </p>
@@ -612,10 +979,25 @@ export function HealthTracking({
                       <TruncatedList empty="" items={appointmentRows(upcoming)} />
                     </>
                   ) : null}
-                  {past.length > 0 ? (
+                  {done.length > 0 ? (
                     <>
-                      <Subheading>Trecute / efectuate / anulate</Subheading>
-                      <TruncatedList empty="" items={appointmentRows(past)} />
+                      <Subheading>Efectuate</Subheading>
+                      <TruncatedList empty="" items={appointmentRows(done)} />
+                    </>
+                  ) : null}
+                  {cancelled.length > 0 ? (
+                    <>
+                      <Subheading>Anulate</Subheading>
+                      <TruncatedList
+                        empty=""
+                        items={appointmentRows(cancelled)}
+                      />
+                    </>
+                  ) : null}
+                  {overdue.length > 0 ? (
+                    <>
+                      <Subheading>Trecute</Subheading>
+                      <TruncatedList empty="" items={appointmentRows(overdue)} />
                     </>
                   ) : null}
                 </>
@@ -788,153 +1170,7 @@ export function HealthTracking({
             </div>
           ) : null}
         </div>
-      </FormDialog>
-
-      <FormDialog
-        open={adding !== null}
-        title={adding ? (editingId ? EDIT_TITLES : DIALOG_TITLES)[adding] : ""}
-        pending={pending}
-        onClose={close}
-        footer={
-          <>
-            <Button type="button" variant="outline" disabled={pending} onClick={close}>
-              Renunță
-            </Button>
-            <Button type="button" loading={pending} onClick={saveFromForm}>
-              {pending ? "Se salvează…" : "Salvează"}
-            </Button>
-          </>
-        }
-      >
-        {adding ? (
-          <form
-            key={`${adding}-${editingId ?? "new"}`}
-            id={formId}
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              if (pending) {
-                return;
-              }
-              void submit(new FormData(event.currentTarget));
-            }}
-          >
-            {error ? (
-              <p role="alert" className="text-sm text-destructive">
-                {error}
-              </p>
-            ) : null}
-            {adding === "appointment" ? (
-              <>
-                <Field id={`${formId}-title`} label="Titlu">
-                  <Input id={`${formId}-title`} name="title" required maxLength={160} autoComplete="off" placeholder="ex. Control cardiologie" defaultValue={editAppointment?.title ?? ""} />
-                </Field>
-                <div className="grid grid-cols-2 gap-2">
-                  <Field id={`${formId}-date`} label="Data">
-                    <Input id={`${formId}-date`} name="date" type="date" required defaultValue={editAppointmentWhen?.date ?? todayValue()} />
-                  </Field>
-                  <Field id={`${formId}-time`} label="Ora">
-                    <Input id={`${formId}-time`} name="time" type="time" defaultValue={editAppointmentWhen?.time ?? "09:00"} />
-                  </Field>
-                </div>
-                <Field id={`${formId}-doctor`} label="Medic">
-                  <Input id={`${formId}-doctor`} name="doctor" maxLength={160} autoComplete="off" defaultValue={editAppointment?.doctor ?? ""} />
-                </Field>
-                <Field id={`${formId}-location`} label="Loc">
-                  <Input id={`${formId}-location`} name="location" maxLength={200} autoComplete="off" defaultValue={editAppointment?.location ?? ""} />
-                </Field>
-              </>
-            ) : null}
-            {adding === "vaccination" ? (
-              <>
-                <Field id={`${formId}-vaccine`} label="Vaccin">
-                  <Input id={`${formId}-vaccine`} name="vaccineName" required maxLength={160} autoComplete="off" defaultValue={editVaccination?.vaccine_name ?? ""} />
-                </Field>
-                <div className="grid grid-cols-2 gap-2">
-                  <Field id={`${formId}-given`} label="Data">
-                    <Input id={`${formId}-given`} name="givenOn" type="date" required defaultValue={editVaccination?.given_on ?? todayValue()} />
-                  </Field>
-                  <Field id={`${formId}-dose-label`} label="Doza">
-                    <Input id={`${formId}-dose-label`} name="doseLabel" maxLength={80} autoComplete="off" placeholder="ex. doza 2" defaultValue={editVaccination?.dose_label ?? ""} />
-                  </Field>
-                </div>
-                <Field id={`${formId}-lot`} label="Lot">
-                  <Input id={`${formId}-lot`} name="lotNumber" maxLength={80} autoComplete="off" defaultValue={editVaccination?.lot_number ?? ""} />
-                </Field>
-                <Field id={`${formId}-admin`} label="Administrat de">
-                  <Input id={`${formId}-admin`} name="administeredBy" maxLength={160} autoComplete="off" defaultValue={editVaccination?.administered_by ?? ""} />
-                </Field>
-                <Field id={`${formId}-next`} label="Următoarea doză (dacă ți-a spus medicul)">
-                  <Input id={`${formId}-next`} name="nextDueOn" type="date" defaultValue={editVaccination?.next_due_on ?? ""} />
-                </Field>
-              </>
-            ) : null}
-            {adding === "measurement" ? (
-              <>
-                <Field id={`${formId}-kind`} label="Tip">
-                  <Select
-                    id={`${formId}-kind`}
-                    name="measurementKind"
-                    value={measurementKind}
-                    onChange={(event) =>
-                      setMeasurementKind(event.target.value as MeasurementKind)
-                    }
-                  >
-                    {MEASUREMENT_KINDS.map((kind) => (
-                      <option key={kind} value={kind}>
-                        {MEASUREMENT_LABELS[kind]}
-                      </option>
-                    ))}
-                  </Select>
-                </Field>
-                {measurementKind === "other" ? (
-                  <Field id={`${formId}-label`} label="Denumire">
-                    <Input id={`${formId}-label`} name="label" maxLength={80} autoComplete="off" defaultValue={editMeasurement?.label ?? ""} />
-                  </Field>
-                ) : null}
-                <div className="grid grid-cols-2 gap-2">
-                  <Field id={`${formId}-value`} label="Valoare">
-                    <Input
-                      id={`${formId}-value`}
-                      name="value"
-                      required
-                      maxLength={40}
-                      autoComplete="off"
-                      inputMode="decimal"
-                      placeholder={measurementKind === "blood_pressure" ? "120/80" : ""}
-                      defaultValue={
-                        editMeasurement
-                          ? (editMeasurement.value_text ??
-                            (editMeasurement.value === null ? "" : String(editMeasurement.value)))
-                          : ""
-                      }
-                    />
-                  </Field>
-                  <Field id={`${formId}-unit`} label="Unitate">
-                    <Input
-                      key={measurementKind}
-                      id={`${formId}-unit`}
-                      name="unit"
-                      maxLength={20}
-                      autoComplete="off"
-                      defaultValue={
-                        editMeasurement && editMeasurement.kind === measurementKind
-                          ? (editMeasurement.unit ?? "")
-                          : MEASUREMENT_DEFAULT_UNITS[measurementKind]
-                      }
-                    />
-                  </Field>
-                </div>
-                <Field id={`${formId}-on`} label="Data">
-                  <Input id={`${formId}-on`} name="measuredOn" type="date" required defaultValue={editMeasurement?.measured_on ?? todayValue()} />
-                </Field>
-              </>
-            ) : null}
-            <Field id={`${formId}-notes`} label="Notă (opțional)">
-              <Textarea id={`${formId}-notes`} name="notes" maxLength={1000} className="min-h-20" defaultValue={editNotes} />
-            </Field>
-          </form>
-        ) : null}
+        )}
       </FormDialog>
 
       <ConfirmDialog
