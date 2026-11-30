@@ -1,6 +1,6 @@
 import "server-only";
 
-import { useFamilyCache } from "@/lib/data-cache";
+import { usePeopleCache } from "@/lib/data-cache";
 import { createClient } from "@/lib/supabase/server";
 
 export type FamilyPerson = {
@@ -22,7 +22,7 @@ export async function loadFamilyPeople(
   familyId: string,
 ): Promise<{ people: FamilyPerson[]; error: string | null }> {
   "use cache: private";
-  useFamilyCache();
+  usePeopleCache();
   const supabase = await createClient();
   const full = await supabase
     .from("profiles")

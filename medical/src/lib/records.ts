@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { RecordKind } from "@/app/(app)/profiles/document-actions";
-import { useFamilyCache } from "@/lib/data-cache";
+import { useRecordCache } from "@/lib/data-cache";
 import { documentBody } from "@/lib/record-view";
 import { createClient } from "@/lib/supabase/server";
 
@@ -86,7 +86,7 @@ export async function loadFamilyRecord(
     typeof (documentData as { profile_id?: string }).profile_id === "string"
       ? (documentData as { profile_id: string }).profile_id
       : undefined;
-  useFamilyCache(profileIdForTag);
+  useRecordCache(profileIdForTag);
 
   const document = documentData as {
     id: string;

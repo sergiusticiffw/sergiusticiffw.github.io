@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidateMedicalData } from "@/lib/data-cache";
+import { revalidateRecords } from "@/lib/data-cache";
 
 import { requireProfileWriter } from "@/lib/auth";
 import { isUploadedFile, MAX_RECORD_FILES, readUploadedFile } from "@/lib/files";
@@ -555,7 +555,7 @@ async function countRecordFiles(
 }
 
 function revalidateRecord(profileId: string, recordId?: string) {
-  revalidateMedicalData(profileId, recordId);
+  revalidateRecords(profileId, recordId);
 }
 
 export async function addRecordFile(

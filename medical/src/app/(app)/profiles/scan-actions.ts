@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidateMedicalData } from "@/lib/data-cache";
+import { revalidateRecords } from "@/lib/data-cache";
 
 import { canWrite, getFamilyAccess, requireProfileWriter } from "@/lib/auth";
 import { readUploadedFiles } from "@/lib/files";
@@ -284,7 +284,7 @@ export async function saveDetectedDocument(
   }
 
   if (formData.get("finalize") === "1") {
-    revalidateMedicalData(person.id);
+    revalidateRecords(person.id);
   }
   return {
     saved: true,

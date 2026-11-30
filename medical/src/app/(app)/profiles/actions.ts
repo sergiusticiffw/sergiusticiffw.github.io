@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 
 import {
-  revalidateMedicalData,
+  revalidatePeople,
   revalidateProfileDocsCard,
 } from "@/lib/data-cache";
 
@@ -69,7 +69,7 @@ export async function createProfile(
     return { error: "Profilul nu a putut fi salvat." };
   }
 
-  revalidateMedicalData();
+  revalidatePeople();
   return { id: (data as { id: string }).id };
 }
 
@@ -138,7 +138,7 @@ export async function updateProfile(
     }
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidatePeople(parsedId.data);
   return {};
 }
 
@@ -197,6 +197,6 @@ export async function deleteProfile(id: string): Promise<ProfileActionResult> {
   }
 
   revalidateProfileDocsCard(parsedId.data);
-  revalidateMedicalData();
+  revalidatePeople();
   redirect("/profiles");
 }

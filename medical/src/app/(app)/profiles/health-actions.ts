@@ -1,7 +1,7 @@
 "use server";
 
 import { requireProfileWriter } from "@/lib/auth";
-import { revalidateMedicalData } from "@/lib/data-cache";
+import { revalidateProfilePage } from "@/lib/data-cache";
 import { createClient } from "@/lib/supabase/server";
 import {
   appointmentSchema,
@@ -170,7 +170,7 @@ export async function addHealthEntry(
     };
   }
 
-  revalidateMedicalData(profileId);
+  revalidateProfilePage(profileId);
   return { saved: true };
 }
 
@@ -210,7 +210,7 @@ export async function updateHealthEntry(
     return { error: "Înregistrarea nu mai există sau nu ai dreptul să o modifici." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }
 
@@ -241,7 +241,7 @@ export async function deleteHealthEntry(
     return { error: "Nu s-a putut șterge. Încearcă din nou." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }
 
@@ -276,7 +276,7 @@ export async function setAppointmentDone(
     return { error: "Nu s-a putut actualiza. Încearcă din nou." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }
 
@@ -327,7 +327,7 @@ export async function setAppointmentCancelled(
     return { error: "Nu s-a putut actualiza. Încearcă din nou." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }
 
@@ -370,7 +370,7 @@ export async function stopMedication(
     return { error: "Nu s-a putut opri medicamentul. Încearcă din nou." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }
 
@@ -401,6 +401,6 @@ export async function reactivateMedication(
     return { error: "Nu s-a putut reactiva medicamentul. Încearcă din nou." };
   }
 
-  revalidateMedicalData(parsedId.data);
+  revalidateProfilePage(parsedId.data);
   return { saved: true };
 }

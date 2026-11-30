@@ -10,7 +10,7 @@ import {
   parsePeriodHints,
   resolveProfiles,
 } from "@/lib/assistant/query";
-import { useFamilyCache } from "@/lib/data-cache";
+import { useRecordsIndexCache } from "@/lib/data-cache";
 import { parseRecordCategory } from "@/lib/record-category";
 import { createClient } from "@/lib/supabase/server";
 
@@ -601,7 +601,7 @@ export async function loadRecordsIndex(familyId: string): Promise<{
   error: string | null;
 }> {
   "use cache: private";
-  useFamilyCache();
+  useRecordsIndexCache();
   const supabase = await createClient();
   const [profilesResult, documentsResult, consultationsResult, labsResult] =
     await Promise.all([
@@ -859,7 +859,7 @@ export async function loadRecentRecords(
   error: string | null;
 }> {
   "use cache: private";
-  useFamilyCache();
+  useRecordsIndexCache();
   const pool = Math.max(limit * 4, 12);
   const supabase = await createClient();
   const [profilesResult, documentsResult, consultationsResult, labsResult] =

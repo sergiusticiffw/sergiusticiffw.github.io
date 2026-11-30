@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidateMedicalData } from "@/lib/data-cache";
+import { revalidateRecords } from "@/lib/data-cache";
 
 import { requireProfileWriter } from "@/lib/auth";
 import { readUploadedFiles } from "@/lib/files";
@@ -55,7 +55,7 @@ async function ownedProfile(profileId: string) {
 }
 
 function refresh(profileId: string) {
-  revalidateMedicalData(profileId);
+  revalidateRecords(profileId);
 }
 
 function isMissingColumn(code: string | undefined) {
