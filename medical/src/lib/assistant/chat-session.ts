@@ -1,15 +1,24 @@
 import type { AssistantTurn } from "@/lib/assistant/types";
 
 const LEGACY_CHAT_KEY = "medicalAssistantChat";
+const CHATS_KEY = "medicalAssistantChats";
 /** Which family member the chat is limited to. */
 export const SCOPE_STORAGE_KEY = "medicalAssistantProfileScope";
 const MAX_STORED_MESSAGES = 60;
+const FAMILY_SCOPE = "family";
 
 /** Auth user whose chat is bound on this device. Null = local-only / unbound. */
 let boundUserId: string | null = null;
 
+/** Scope currently mirrored in `chatSession` (family | person:uuid). */
+let activeScopeKey: string = FAMILY_SCOPE;
+
 function chatKey(userId: string | null) {
   return userId ? `${LEGACY_CHAT_KEY}:${userId}` : LEGACY_CHAT_KEY;
+}
+
+function chatsKey(userId: string | null) {
+  return userId ? `${CHATS_KEY}:${userId}` : CHATS_KEY;
 }
 
 function scopeKey(userId: string | null) {
@@ -37,12 +46,22 @@ function removeLegacyUnscoped() {
   }
   try {
     window.localStorage.removeItem(LEGACY_CHAT_KEY);
+    window.localStorage.removeItem(CHATS_KEY);
     window.localStorage.removeItem(SCOPE_STORAGE_KEY);
     window.sessionStorage.removeItem(LEGACY_CHAT_KEY);
+    window.sessionStorage.removeItem(CHATS_KEY);
     window.sessionStorage.removeItem(SCOPE_STORAGE_KEY);
   } catch {
     // ignore
   }
+}
+
+/** Map a profile tab id (or null = whole family) to a storage scope key. */
+export function toScopeKey(profileId: string | null | undefined): string {
+  if (typeof profileId === "string" && profileId.trim().length > 0) {
+    return `person:${profileId.trim()}`;
+  }
+  return FAMILY_SCOPE;
 }
 
 export function getBoundChatUserId() {
@@ -57,6 +76,7 @@ export function bindChatUser(userId: string | undefined | null) {
     return;
   }
   boundUserId = next;
+  activeScopeKey = toScopeKey(readAssistantScope());
 }
 
 export function readAssistantScope(): string | null {
@@ -78,7 +98,8 @@ export function writeAssistantScope(scope: string | null) {
   } catch {
     // ignore
   }
-  scheduleChatPush();
+  activeScopeKey = toScopeKey(scope);
+  scheduleChatPush({ profileScope: scope });
 }
 
 /** Removes every assistant trace from this device (logout, account change). Cloud prefs stay. */
@@ -93,9 +114,11 @@ export function clearAssistantDeviceData(userId?: string | null) {
     if (storage) {
       if (target) {
         storage.removeItem(chatKey(target));
+        storage.removeItem(chatsKey(target));
         storage.removeItem(scopeKey(target));
       }
       storage.removeItem(chatKey(null));
+      storage.removeItem(chatsKey(null));
       storage.removeItem(scopeKey(null));
     }
   } catch {
@@ -103,6 +126,7 @@ export function clearAssistantDeviceData(userId?: string | null) {
   }
   removeLegacyUnscoped();
   boundUserId = null;
+  activeScopeKey = FAMILY_SCOPE;
 }
 
 export const INTERRUPTED = "Întrerupt înainte să se termine răspunsul.";
@@ -116,8 +140,8 @@ export type StoredChat = {
 };
 
 export type AssistantPreferences = {
-  v: 1;
-  aiChat: StoredChat;
+  v: 2;
+  chatsByScope: Record<string, StoredChat>;
   profileScope: string | null;
 };
 
@@ -195,6 +219,20 @@ function parseStoredChat(raw: unknown): StoredChat {
   return markInterrupted({ messages, error, failedModel, awaiting });
 }
 
+function parseChatsByScope(raw: unknown): Record<string, StoredChat> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return {};
+  }
+  const out: Record<string, StoredChat> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (typeof key !== "string" || key.trim().length === 0) {
+      continue;
+    }
+    out[key] = parseStoredChat(value);
+  }
+  return out;
+}
+
 /** A question left without an answer (nav away / reload) becomes retryable. */
 export function markInterrupted(chat: StoredChat): StoredChat {
   const last = chat.messages.at(-1);
@@ -208,26 +246,75 @@ export function markInterrupted(chat: StoredChat): StoredChat {
   return { ...chat, awaiting: false };
 }
 
-function readStorage(): StoredChat {
+function readLegacySingleChat(): StoredChat | null {
   try {
-    removeLegacyUnscoped();
-    const stored = JSON.parse(store()?.getItem(chatKey(boundUserId)) || "null");
-    return parseStoredChat(stored);
+    const raw = store()?.getItem(chatKey(boundUserId));
+    if (!raw) {
+      return null;
+    }
+    return parseStoredChat(JSON.parse(raw));
   } catch {
-    return empty();
+    return null;
   }
+}
+
+function readChatsMap(): Record<string, StoredChat> {
+  removeLegacyUnscoped();
+  try {
+    const raw = store()?.getItem(chatsKey(boundUserId));
+    if (raw) {
+      return parseChatsByScope(JSON.parse(raw));
+    }
+  } catch {
+    // fall through to v1 migration
+  }
+
+  const legacy = readLegacySingleChat();
+  if (!legacy) {
+    return {};
+  }
+  // v1 had one shared chat across tabs — keep it under family.
+  const migrated = { [FAMILY_SCOPE]: legacy };
+  writeChatsMap(migrated);
+  try {
+    store()?.removeItem(chatKey(boundUserId));
+  } catch {
+    // ignore
+  }
+  return migrated;
+}
+
+function writeChatsMap(chats: Record<string, StoredChat>) {
+  try {
+    store()?.setItem(chatsKey(boundUserId), JSON.stringify(chats));
+  } catch {
+    // Storage full: keep chats in memory only.
+  }
+}
+
+function applyToSession(chat: StoredChat): StoredChat {
+  chatSession.messages = chat.messages;
+  chatSession.error = chat.error;
+  chatSession.failedModel = chat.failedModel;
+  chatSession.awaiting = chat.awaiting;
+  return chat;
 }
 
 export const chatSession: StoredChat =
   typeof window === "undefined" ? empty() : empty();
 
-export function loadChatSession(): StoredChat {
-  const stored = typeof window === "undefined" ? empty() : readStorage();
-  chatSession.messages = stored.messages;
-  chatSession.error = stored.error;
-  chatSession.failedModel = stored.failedModel;
-  chatSession.awaiting = stored.awaiting;
-  return stored;
+export function loadChatForScope(profileId: string | null): StoredChat {
+  activeScopeKey = toScopeKey(profileId);
+  const chats = readChatsMap();
+  const stored = parseStoredChat(chats[activeScopeKey]);
+  return applyToSession(stored);
+}
+
+/** Load the chat for the active profile tab into `chatSession`. */
+export function loadChatSession(profileId?: string | null): StoredChat {
+  const scope =
+    profileId !== undefined ? profileId : readAssistantScope();
+  return loadChatForScope(scope);
 }
 
 function snapshotChat(): StoredChat {
@@ -239,49 +326,82 @@ function snapshotChat(): StoredChat {
   };
 }
 
-function scheduleChatPush() {
+function scheduleChatPush(patch?: {
+  chatsByScope?: Record<string, StoredChat>;
+  profileScope?: string | null;
+}) {
   if (!boundUserId || typeof window === "undefined") {
     return;
   }
   void import("@/lib/assistant/preferences-sync")
     .then((m) =>
-      m.schedulePreferencesPush({
-        aiChat: readChatSessionForPrefs(),
-        profileScope: readAssistantScope(),
-      }),
+      m.schedulePreferencesPush(
+        patch ?? {
+          chatsByScope: { [activeScopeKey]: readChatSessionForPrefs() },
+          profileScope: readAssistantScope(),
+        },
+      ),
     )
     .catch(() => undefined);
 }
 
-export function saveChatSession() {
+/** Persist the in-memory session under a specific profile tab (or active). */
+export function saveChatForScope(profileId?: string | null) {
   if (typeof window === "undefined") {
     return;
   }
+  const key =
+    profileId !== undefined ? toScopeKey(profileId) : activeScopeKey;
   const data = snapshotChat();
-  try {
-    store()?.setItem(chatKey(boundUserId), JSON.stringify(data));
-  } catch {
-    // Storage full: keep the chat in memory only.
-  }
-  scheduleChatPush();
+  const chats = readChatsMap();
+  chats[key] = data;
+  writeChatsMap(chats);
+  scheduleChatPush({
+    chatsByScope: { [key]: data },
+    profileScope: readAssistantScope(),
+  });
 }
 
-/** Snapshot for user_preferences sync. */
+export function saveChatSession() {
+  saveChatForScope();
+}
+
+/** Snapshot of the active tab chat for user_preferences sync. */
 export function readChatSessionForPrefs(): StoredChat {
   return snapshotChat();
 }
 
-/** Apply chat blob from Supabase preferences (login pull). */
+/** Full local prefs blob (v2). */
+export function readLocalPreferences(): AssistantPreferences {
+  const chats = readChatsMap();
+  // Ensure the live session is reflected for the active scope.
+  chats[activeScopeKey] = snapshotChat();
+  return {
+    v: 2,
+    chatsByScope: chats,
+    profileScope: readAssistantScope(),
+  };
+}
+
+/**
+ * Apply a remote chats map. Does not change the active tab; call
+ * `loadChatSession` / `hydrateScopeFromPrefs` as needed by the caller.
+ */
+export function hydrateChatsFromPrefs(raw: unknown): void {
+  const next = parseChatsByScope(raw);
+  writeChatsMap(next);
+  const active = parseStoredChat(next[activeScopeKey]);
+  applyToSession(active);
+}
+
+/** @deprecated Prefer hydrateChatsFromPrefs — kept for migration callers. */
 export function hydrateChatSessionFromPrefs(raw: unknown): void {
-  const next = parseStoredChat(raw);
-  chatSession.messages = next.messages;
-  chatSession.error = next.error;
-  chatSession.failedModel = next.failedModel;
-  chatSession.awaiting = next.awaiting;
-  try {
-    store()?.setItem(chatKey(boundUserId), JSON.stringify(snapshotChat()));
-  } catch {
-    // ignore quota
+  // v1 single chat → family scope
+  const chats = readChatsMap();
+  chats[FAMILY_SCOPE] = parseStoredChat(raw);
+  writeChatsMap(chats);
+  if (activeScopeKey === FAMILY_SCOPE) {
+    applyToSession(chats[FAMILY_SCOPE]);
   }
 }
 
@@ -297,29 +417,70 @@ export function hydrateScopeFromPrefs(raw: unknown): void {
   } catch {
     // ignore
   }
+  activeScopeKey = toScopeKey(scope);
 }
 
-export function readLocalPreferences(): AssistantPreferences {
-  return {
-    v: 1,
-    aiChat: readChatSessionForPrefs(),
-    profileScope: readAssistantScope(),
-  };
+/** Clear only the active tab's chat (or a given profile tab). */
+export function clearChatForScope(profileId?: string | null, push = true) {
+  const key =
+    profileId !== undefined ? toScopeKey(profileId) : activeScopeKey;
+  if (key === activeScopeKey) {
+    chatSession.messages = [];
+    chatSession.error = null;
+    chatSession.failedModel = null;
+    chatSession.awaiting = false;
+  }
+  const chats = readChatsMap();
+  chats[key] = empty();
+  writeChatsMap(chats);
+  if (push) {
+    scheduleChatPush({
+      chatsByScope: { [key]: empty() },
+      profileScope: readAssistantScope(),
+    });
+  }
 }
 
 export function clearChatSession(push = true) {
-  chatSession.messages = [];
-  chatSession.error = null;
-  chatSession.failedModel = null;
-  chatSession.awaiting = false;
-  try {
-    store()?.removeItem(chatKey(boundUserId));
-  } catch {
-    // ignore
+  clearChatForScope(undefined, push);
+}
+
+/**
+ * Normalize remote or mixed-version preference JSON into v2.
+ * v1 `{ aiChat, profileScope }` → chats under `family`.
+ */
+export function normalizePreferences(raw: unknown): AssistantPreferences | null {
+  if (!raw || typeof raw !== "object") {
+    return null;
   }
-  if (push) {
-    scheduleChatPush();
+  const row = raw as Record<string, unknown>;
+  const profileScope =
+    typeof row.profileScope === "string" && row.profileScope.trim()
+      ? row.profileScope.trim()
+      : null;
+
+  if (row.v === 2 || (row.chatsByScope && typeof row.chatsByScope === "object")) {
+    return {
+      v: 2,
+      chatsByScope: parseChatsByScope(row.chatsByScope),
+      profileScope,
+    };
   }
+
+  // v1 or unknown with a single aiChat blob
+  if ("aiChat" in row) {
+    return {
+      v: 2,
+      chatsByScope: { [FAMILY_SCOPE]: parseStoredChat(row.aiChat) },
+      profileScope,
+    };
+  }
+
+  return {
+    v: 2,
+    chatsByScope: {},
+    profileScope,
+  };
 }
 
 if (typeof window !== "undefined") {

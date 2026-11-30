@@ -4,8 +4,10 @@
  */
 import {
   getBoundChatUserId,
-  hydrateChatSessionFromPrefs,
+  hydrateChatsFromPrefs,
   hydrateScopeFromPrefs,
+  loadChatSession,
+  normalizePreferences,
   readLocalPreferences,
   type AssistantPreferences,
   type StoredChat,
@@ -15,7 +17,8 @@ import { createClient } from "@/lib/supabase/client";
 const DEBOUNCE_MS = 500;
 
 export type PreferencesPatch = {
-  aiChat?: StoredChat;
+  /** Partial map — only scopes that changed. Merged over the base. */
+  chatsByScope?: Record<string, StoredChat>;
   profileScope?: string | null;
 };
 
@@ -34,37 +37,31 @@ function mergePreferences(
   patch: PreferencesPatch,
 ): AssistantPreferences {
   return {
-    v: 1,
-    aiChat: patch.aiChat ?? base.aiChat,
+    v: 2,
+    chatsByScope: {
+      ...base.chatsByScope,
+      ...(patch.chatsByScope ?? {}),
+    },
     profileScope:
       patch.profileScope !== undefined ? patch.profileScope : base.profileScope,
   };
 }
 
 function restorePending(patch: PreferencesPatch) {
-  pendingPatch = { ...patch, ...pendingPatch };
+  pendingPatch = {
+    chatsByScope: {
+      ...(patch.chatsByScope ?? {}),
+      ...(pendingPatch.chatsByScope ?? {}),
+    },
+    profileScope:
+      pendingPatch.profileScope !== undefined
+        ? pendingPatch.profileScope
+        : patch.profileScope,
+  };
 }
 
 function asRemotePreferences(raw: unknown): AssistantPreferences | null {
-  if (!raw || typeof raw !== "object") {
-    return null;
-  }
-  const row = raw as Record<string, unknown>;
-  return {
-    v: 1,
-    aiChat: (row.aiChat as StoredChat) ?? {
-      messages: [],
-      error: null,
-      failedModel: null,
-      awaiting: false,
-    },
-    profileScope:
-      typeof row.profileScope === "string"
-        ? row.profileScope
-        : row.profileScope === null
-          ? null
-          : null,
-  };
+  return normalizePreferences(raw);
 }
 
 /** Debounced push of local assistant prefs to Supabase. */
@@ -81,7 +78,16 @@ export function schedulePreferencesPush(patch?: PreferencesPatch): void {
   }
 
   if (patch) {
-    pendingPatch = { ...pendingPatch, ...patch };
+    pendingPatch = {
+      chatsByScope: {
+        ...(pendingPatch.chatsByScope ?? {}),
+        ...(patch.chatsByScope ?? {}),
+      },
+      profileScope:
+        patch.profileScope !== undefined
+          ? patch.profileScope
+          : pendingPatch.profileScope,
+    };
   }
 
   if (debounceTimer) {
@@ -127,10 +133,29 @@ export async function flushPreferencesPush(): Promise<boolean> {
         return false;
       }
 
+      // Merge with remote so another device's other scopes are not wiped.
+      const { data: existing } = await supabase
+        .from("user_preferences")
+        .select("preferences")
+        .eq("user_id", userId)
+        .maybeSingle();
+      const remote = asRemotePreferences(
+        existing && typeof existing === "object" && "preferences" in existing
+          ? (existing as { preferences: unknown }).preferences
+          : null,
+      );
+      const toWrite = mergePreferences(
+        remote ?? { v: 2, chatsByScope: {}, profileScope: null },
+        {
+          chatsByScope: next.chatsByScope,
+          profileScope: next.profileScope,
+        },
+      );
+
       const { error } = await supabase.from("user_preferences").upsert(
         {
           user_id: userId,
-          preferences: next,
+          preferences: toWrite,
           updated_at: new Date().toISOString(),
         },
         { onConflict: "user_id" },
@@ -198,8 +223,9 @@ export async function pullPreferences(
 
     applyingRemote = true;
     try {
-      hydrateChatSessionFromPrefs(remote.aiChat);
       hydrateScopeFromPrefs(remote.profileScope);
+      hydrateChatsFromPrefs(remote.chatsByScope);
+      loadChatSession(remote.profileScope);
     } finally {
       applyingRemote = false;
     }

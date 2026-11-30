@@ -11,9 +11,11 @@ import {
   bindChatUser,
   chatSession,
   clearChatSession,
+  loadChatForScope,
   loadChatSession,
   markInterrupted,
   readAssistantScope,
+  saveChatForScope,
   saveChatSession,
   writeAssistantScope,
 } from "@/lib/assistant/chat-session";
@@ -101,25 +103,25 @@ export function MedicalAssistant({
         return;
       }
 
-      const stored = loadChatSession();
-      setMessages(stored.messages);
-      setError(stored.error);
-      setFailedModel(stored.failedModel);
-      setPending(false);
-
       const requested =
         initialPersonId && people.some((person) => person.id === initialPersonId)
           ? initialPersonId
           : null;
-      const saved = requested ?? readAssistantScope();
-      if (saved && people.some((person) => person.id === saved)) {
-        setProfileScope(saved);
-        if (requested) {
-          writeAssistantScope(requested);
-        }
-      } else {
-        setProfileScope(null);
+      const saved = readAssistantScope();
+      const active =
+        requested ??
+        (saved && people.some((person) => person.id === saved) ? saved : null);
+
+      if (requested || !(saved && people.some((person) => person.id === saved))) {
+        writeAssistantScope(active);
       }
+
+      setProfileScope(active);
+      const stored = loadChatSession(active);
+      setMessages(stored.messages);
+      setError(stored.error);
+      setFailedModel(stored.failedModel);
+      setPending(false);
 
       try {
         setConsented(localStorage.getItem(consentKey(userId)) === "1");
@@ -164,8 +166,33 @@ export function MedicalAssistant({
   }, [messages, pending, error]);
 
   function chooseScope(next: string | null) {
-    setProfileScope(next);
+    if (next === profileScope) {
+      return;
+    }
+
+    const controller = abortRef.current;
+    abortRef.current = null;
+    controller?.abort();
+    clearSlowTimer();
+
+    chatSession.messages = messages;
+    chatSession.error = error;
+    chatSession.failedModel = failedModel;
+    chatSession.awaiting = pending;
+    if (pending) {
+      Object.assign(chatSession, markInterrupted(chatSession));
+    }
+    saveChatForScope(profileScope);
+
     writeAssistantScope(next);
+    const stored = loadChatForScope(next);
+    setProfileScope(next);
+    setMessages(stored.messages);
+    setError(stored.error);
+    setFailedModel(stored.failedModel);
+    setQuotaUntil(null);
+    setAttemptModel(null);
+    setPending(false);
   }
 
   function acceptConsent() {
