@@ -448,17 +448,20 @@ export function ProfileEntries({
                 className="h-11"
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={`consult-doctor-${profileId}`}>Medic</Label>
-              <Input
-                id={`consult-doctor-${profileId}`}
-                name="doctorName"
-                maxLength={200}
-                autoComplete="off"
-                className="h-11"
-                placeholder="ex. Dr. Popescu"
-              />
-            </div>
+            {entryCategory !== "Analiză" &&
+            entryCategory !== "Investigație" ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`consult-doctor-${profileId}`}>Medic</Label>
+                <Input
+                  id={`consult-doctor-${profileId}`}
+                  name="doctorName"
+                  maxLength={200}
+                  autoComplete="off"
+                  className="h-11"
+                  placeholder="ex. Dr. Popescu"
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2">
               <Label htmlFor={`consult-clinic-${profileId}`}>Clinică</Label>
               <Input
@@ -469,19 +472,21 @@ export function ProfileEntries({
                 className="h-11"
               />
             </div>
-            <div className="flex flex-col gap-2">
-              <Label htmlFor={`consult-specialty-${profileId}`}>
-                Specialitate
-              </Label>
-              <Input
-                id={`consult-specialty-${profileId}`}
-                name="specialty"
-                maxLength={200}
-                autoComplete="off"
-                className="h-11"
-                placeholder="ex. Pediatrie"
-              />
-            </div>
+            {entryCategory !== "Analiză" ? (
+              <div className="flex flex-col gap-2">
+                <Label htmlFor={`consult-specialty-${profileId}`}>
+                  Specialitate
+                </Label>
+                <Input
+                  id={`consult-specialty-${profileId}`}
+                  name="specialty"
+                  maxLength={200}
+                  autoComplete="off"
+                  className="h-11"
+                  placeholder="ex. Pediatrie"
+                />
+              </div>
+            ) : null}
             <div className="flex flex-col gap-2">
               <Label htmlFor={`consult-summary-${profileId}`}>Notă</Label>
               <Textarea
