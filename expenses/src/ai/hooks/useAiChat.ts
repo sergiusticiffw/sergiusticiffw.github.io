@@ -23,7 +23,7 @@ import {
   hasAiAccess,
   streamGenerate,
 } from '../client';
-import { AI_LIMITS, AI_MODELS } from '../config';
+import { AI_LIMITS, AI_MODELS, providerForModel } from '../config';
 import {
   ChatMessage,
   TransactionPrefill,
@@ -430,10 +430,9 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
             },
             tier: 'chat',
             preferModel,
-            // "Retry with gemini-…" must hit Gemini first, not the cascade head.
-            preferProvider: preferModel?.startsWith('gemini-')
-              ? 'gemini'
-              : undefined,
+            // "Retry with <model>" must hit that model's provider first,
+            // not the cascade head.
+            preferProvider: providerForModel(preferModel) ?? undefined,
             request: step.request,
             signal: controller.signal,
             onText: (text) => {

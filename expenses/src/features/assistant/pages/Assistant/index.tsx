@@ -33,7 +33,12 @@ import {
   useLoansEnabled,
   useNetWorthEnabled,
 } from '@stores/settingsStore';
-import { modelLabel, nextChatModel, nextRetryModel } from '../../../../ai/config';
+import {
+  modelLabel,
+  providerForModel,
+  retryTargetLabel,
+} from '../../../../ai/config';
+import { nextRetryTarget } from '../../../../ai/client';
 import {
   buildFamilyPrompts,
   buildNetWorthPrompts,
@@ -203,10 +208,16 @@ const AssistantMessage: React.FC<{
               className="inline-flex items-center gap-1.5 rounded-md border border-white/12 bg-white/[0.07] px-2.5 py-1.5 text-app-primary transition-colors hover:border-[var(--color-app-accent)] hover:text-[var(--color-app-accent)]"
             >
               <FiRefreshCw />
-              {t('assistant.slowRetryWith').replace(
-                '{model}',
-                modelLabel(slowAltModel) || slowAltModel
-              )}
+              {providerForModel(message.slowModel) !==
+              providerForModel(slowAltModel)
+                ? t('assistant.slowRetryWithProvider').replace(
+                    '{provider}',
+                    retryTargetLabel(slowAltModel)
+                  )
+                : t('assistant.slowRetryWith').replace(
+                    '{model}',
+                    retryTargetLabel(slowAltModel)
+                  )}
             </button>
           </div>
         )}
@@ -245,7 +256,7 @@ const AssistantMessage: React.FC<{
                 <FiRefreshCw />
                 {t('assistant.retryWith').replace(
                   '{model}',
-                  modelLabel(altModel) || altModel
+                  retryTargetLabel(altModel)
                 )}
               </button>
             )}
@@ -522,12 +533,18 @@ const Chat: React.FC<{
               (message.status === 'error' || message.status === 'stopped') &&
               online &&
               !busy;
+            const retryKeys = {
+              gemini: apiKey,
+              openrouter: openrouterApiKey,
+            };
             const altModel = canRetry
-              ? nextRetryModel(message.failedModel || message.model)
+              ? (nextRetryTarget(message.failedModel || message.model, retryKeys)
+                  ?.model ?? null)
               : null;
             const slowAltModel =
               message.status === 'streaming' && message.slowModel
-                ? nextChatModel(message.slowModel)
+                ? (nextRetryTarget(message.slowModel, retryKeys)?.model ??
+                  null)
                 : null;
             return message.role === 'user' ? (
               <UserMessage key={message.id} text={message.text} />

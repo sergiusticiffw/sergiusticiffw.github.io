@@ -1,3 +1,4 @@
+import { AI_MODELS, nextChatModel, providerForModel } from './config';
 import { streamGemini, testGeminiApiKey } from './providers/gemini';
 import {
   streamOpenRouter,
@@ -230,17 +231,12 @@ export async function streamGenerate({
     const id = candidates[i];
     const entry = settings.providers[id];
     const isLast = i === candidates.length - 1;
-    // Explicit Gemini model retry: do not soft-timeout Gemini — user asked for it.
-    const timeoutMs =
-      isLast || (preferModel?.startsWith('gemini-') && id === 'gemini')
-        ? null
-        : entry.timeoutMs;
+    // Explicit model retry: do not soft-timeout that provider — user asked for it.
+    const explicitModel =
+      preferModel && providerForModel(preferModel) === id ? preferModel : null;
+    const timeoutMs = isLast || explicitModel ? null : entry.timeoutMs;
     const modelPref =
-      preferModel && id === 'gemini'
-        ? preferModel
-        : entry.model === 'auto'
-          ? 'auto'
-          : entry.model;
+      explicitModel ?? (entry.model === 'auto' ? 'auto' : entry.model);
 
     if (previousProvider && previousReason) {
       if (!shouldFallback(previousReason, settings)) {
@@ -263,8 +259,9 @@ export async function streamGenerate({
             apiKey: keys.gemini,
             ...common,
             preferModel:
-              preferModel ||
-              (modelPref === 'auto' ? undefined : modelPref),
+              modelPref === 'auto' || providerForModel(modelPref) !== 'gemini'
+                ? undefined
+                : modelPref,
           });
         case 'openrouter':
           return streamOpenRouter({
@@ -379,6 +376,47 @@ export const describeAiError = (error: unknown): string => {
   return message
     ? `AI request failed: ${message}`
     : 'AI request failed. Try again.';
+};
+
+export type RetryTarget = {
+  model: string;
+  provider: AiProviderId;
+  /** True when the target is another provider, not a smaller model. */
+  switchesProvider: boolean;
+};
+
+/**
+ * Where "retry" should go after `after` failed or was slow: the next smaller
+ * Gemini model, or — once the list is exhausted — the next enabled provider
+ * that has a key. Null when nothing is left to try.
+ */
+export const nextRetryTarget = (
+  after: string | undefined,
+  keys: AiProviderKeys
+): RetryTarget | null => {
+  const current = providerForModel(after);
+  if (!current) return null;
+
+  if (current === 'gemini') {
+    const model = nextChatModel(after);
+    if (model) return { model, provider: 'gemini', switchesProvider: false };
+  }
+
+  const settings = getProviderSettings();
+  const resolved = resolveKeys({
+    apiKey: '',
+    keys,
+    tier: 'chat',
+    request: { contents: [] },
+  });
+  const index = settings.order.indexOf(current);
+  for (const id of settings.order.slice(index + 1)) {
+    if (!settings.providers[id]?.enabled || !keyFor(id, resolved)) continue;
+    const model =
+      id === 'gemini' ? AI_MODELS.chat[0] : AI_MODELS.openrouterChat[0];
+    return { model, provider: id, switchesProvider: true };
+  }
+  return null;
 };
 
 /** True when any configured provider key is available. */

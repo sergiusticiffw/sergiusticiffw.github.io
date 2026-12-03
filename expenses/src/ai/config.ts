@@ -38,6 +38,12 @@ export const modelLabel = (model?: string): string | null => {
   return model.replace(/^gemini-/, '');
 };
 
+/** Label for a retry button: provider name for OpenRouter, else the short model name. */
+export const retryTargetLabel = (model: string): string =>
+  providerForModel(model) === 'openrouter'
+    ? 'OpenRouter'
+    : modelLabel(model) || model;
+
 /** Next model in a Gemini tier after `after`, or the second model if none is given. */
 export const nextModel = (
   tier: AiModelTier,
@@ -60,6 +66,16 @@ export const nextChatModel = (after?: string): string | null =>
 export const nextRetryModel = (after?: string): string | null => {
   if (!after || !after.startsWith('gemini-')) return null;
   return nextChatModel(after);
+};
+
+/** Provider that serves `model`, from its id prefix. */
+export const providerForModel = (
+  model?: string
+): 'gemini' | 'openrouter' | null => {
+  if (!model) return null;
+  if (model.startsWith('gemini-')) return 'gemini';
+  if (model.startsWith('openrouter/')) return 'openrouter';
+  return null;
 };
 
 export const AI_LIMITS = {
