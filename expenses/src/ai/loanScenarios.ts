@@ -224,6 +224,66 @@ export const regularAfter = (result: ScenarioResult, date: string) =>
 export const nextRegular = (result: ScenarioResult) =>
   result.rows.find((row) => !row.paid && !row.extra) || null;
 
+export interface LoanProgressPoint {
+  /** Payment bar: installment amounts paid / all installment amounts, fees excluded. */
+  progressPercent: number;
+  /** Share of effective principal repaid. Matches the 25/50/75/100% dates on the loan page. */
+  principalRepaidPercent: number;
+  remainingPrincipal: number;
+  installmentsDue: number;
+  installmentsAlreadyPaid: number;
+  installmentsTotal: number;
+}
+
+const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
+const roundPercent = (value: number) => Math.round(value * 100) / 100;
+
+/** Progress of one schedule (current plan or a what-if) at a date. */
+export function progressOfResult(
+  result: ScenarioResult,
+  asOf: string,
+  fallbackPrincipal = 0
+): LoanProgressPoint | null {
+  const rows = [...result.rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (!rows.length) return null;
+
+  const total = rows.reduce((sum, row) => sum + row.installment, 0) + result.balloon;
+  const principal =
+    result.paydown?.effective_principal ||
+    fallbackPrincipal ||
+    rows[0].remaining + rows[0].principal;
+  const regularRows = rows.filter((row) => !row.extra);
+
+  let paid = 0;
+  let remaining = principal;
+  let due = 0;
+  for (const row of rows) {
+    if (row.date > asOf) break;
+    paid += row.installment;
+    remaining = row.remaining;
+    if (!row.extra) due++;
+  }
+
+  return {
+    progressPercent: total > 0 ? roundPercent(clampPercent((paid / total) * 100)) : 0,
+    principalRepaidPercent:
+      principal > 0 ? roundPercent(clampPercent((1 - remaining / principal) * 100)) : 0,
+    remainingPrincipal: Math.round(Math.max(0, remaining)),
+    installmentsDue: due,
+    installmentsAlreadyPaid: regularRows.filter((row) => row.paid).length,
+    installmentsTotal: regularRows.length,
+  };
+}
+
+/** Progress of the current schedule at a date. Same numbers as the assistant's get_loan_progress. */
+export function progressAtDate(
+  sim: LoanSimulator,
+  asOf: string,
+  fallbackPrincipal = 0
+): LoanProgressPoint | null {
+  return progressOfResult(sim.baseline(), asOf, fallbackPrincipal);
+}
+
 export class LoanSimulator {
   readonly loanData: PaydownInit;
   readonly startIso: string;

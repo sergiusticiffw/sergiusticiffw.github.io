@@ -634,11 +634,14 @@ const Loan: React.FC = () => {
         <h2 className="text-xs font-semibold text-white/50 uppercase tracking-wider mb-2 m-0">
           {t('loan.paymentProgress')}
         </h2>
-        <div className="mb-3">
+        <div className="mb-1">
           <span className="text-4xl font-extrabold text-white tracking-tight tabular-nums sm:text-3xl">
             {formatNumber(progress)}%
           </span>
         </div>
+        <p className="m-0 mb-3 text-xs leading-snug text-white/45">
+          {t('loan.paymentProgressHint')}
+        </p>
         <div
           role="progressbar"
           aria-label={t('loan.paymentProgress')}
@@ -654,6 +657,9 @@ const Loan: React.FC = () => {
         </div>
         {milestones.length > 0 && (
           <div className="mt-4 grid grid-cols-4 gap-2">
+            <p className="col-span-4 m-0 mb-1 text-xs leading-snug text-white/45">
+              {t('loan.milestones.principalCaption')}
+            </p>
             {milestones.map((m) => (
               <div key={m.id} className="min-w-0 text-center">
                 <div

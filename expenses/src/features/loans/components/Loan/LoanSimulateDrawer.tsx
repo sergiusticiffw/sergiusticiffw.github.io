@@ -7,6 +7,8 @@ import { formatNumber, getLocale, getLoanStatus } from '@shared/utils/utils';
 import type { ApiLoan, ApiPaymentItem, LoanPaymentsEntry } from '@shared/type/types';
 import {
   getLoanSimulator,
+  progressAtDate,
+  progressOfResult,
   type ExtraStrategy,
 } from '../../../../ai/loanScenarios';
 import {
@@ -85,6 +87,7 @@ const LoanSimulateDrawer = ({
       { id: 'recurring', label: t('simulate.mode.recurring') },
       { id: 'rate', label: t('simulate.mode.rate') },
       { id: 'finish_by', label: t('simulate.mode.finishBy') },
+      { id: 'progress', label: t('simulate.mode.progress') },
     ];
     if (activeLoanCount > 1) {
       base.push({ id: 'compare', label: t('simulate.mode.compare') });
@@ -106,6 +109,7 @@ const LoanSimulateDrawer = ({
     'monthly_extra'
   );
 
+  const [compareProgressDateInput, setCompareProgressDateInput] = useState('');
   const date = dateInput || simulator?.defaultDate() || '';
   const amount = parseAmount(amountInput);
   const rate = parseRate(rateInput);
@@ -298,6 +302,29 @@ const LoanSimulateDrawer = ({
         };
       }
 
+      if (mode === 'progress') {
+        if (!dateInTerm) {
+          return {
+            metrics: null,
+            recurring: null,
+            rateResult: null,
+            finish: null,
+            compareRows: [],
+            error: null,
+            prompt: t('simulate.outsideTerm'),
+          };
+        }
+        return {
+          metrics: null,
+          recurring: null,
+          rateResult: null,
+          finish: null,
+          compareRows: [],
+          error: null,
+          prompt: null,
+        };
+      }
+
       if (mode === 'finish_by') {
         if (!targetDate || targetDate < simulator.startIso) {
           return {
@@ -393,6 +420,24 @@ const LoanSimulateDrawer = ({
 
   const { metrics, recurring, rateResult, finish, compareRows, error, prompt } =
     run;
+
+  const progressPoint =
+    mode === 'progress' && dateInTerm ? progressAtDate(simulator, date) : null;
+
+  // Progress comparison uses its own date, kept inside the loan term.
+  const rawProgressDate = compareProgressDateInput || simulator.defaultDate();
+  const progressDate =
+    rawProgressDate < simulator.startIso
+      ? simulator.startIso
+      : rawProgressDate > simulator.endIso
+        ? simulator.endIso
+        : rawProgressDate;
+  const baselineProgress = metrics
+    ? progressOfResult(metrics.baseline, progressDate)
+    : null;
+  const scenarioProgress = metrics
+    ? progressOfResult(metrics.scenario, progressDate)
+    : null;
 
   const strategyOptions: {
     value: ExtraStrategy;
@@ -574,7 +619,9 @@ const LoanSimulateDrawer = ({
         {mode !== 'compare' && (
           <div className="form-group">
             <label htmlFor="simulate-date">
-              {mode === 'finish_by'
+              {mode === 'progress'
+                ? t('simulate.asOfDate')
+                : mode === 'finish_by'
                 ? t('simulate.fromDate')
                 : mode === 'rate'
                   ? t('simulate.effectiveDate')
@@ -749,6 +796,38 @@ const LoanSimulateDrawer = ({
           </div>
         )}
 
+        {progressPoint && (
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-2 gap-2 text-sm">
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.progressBar')}</p>
+                <p className="m-0 mt-1 text-lg font-semibold tabular-nums text-[var(--color-app-accent)]">
+                  {formatNumber(progressPoint.progressPercent)}%
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.principalRepaid')}</p>
+                <p className="m-0 mt-1 text-lg font-semibold tabular-nums text-app-primary">
+                  {formatNumber(progressPoint.principalRepaidPercent)}%
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.remainingPrincipal')}</p>
+                <p className="m-0 mt-1 tabular-nums text-app-primary">
+                  {formatNumber(progressPoint.remainingPrincipal)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.installmentsDue')}</p>
+                <p className="m-0 mt-1 tabular-nums text-app-primary">
+                  {progressPoint.installmentsDue} / {progressPoint.installmentsTotal}
+                </p>
+              </div>
+            </div>
+            <p className="m-0 text-xs leading-snug text-app-muted">{t('simulate.progressNote')}</p>
+          </div>
+        )}
+
         {metrics && (
           <div className="rounded-xl border border-white/10 bg-white/5 p-4">
             <div className="grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-3 text-sm">
@@ -792,6 +871,65 @@ const LoanSimulateDrawer = ({
                   : '-'}
               </span>
             </div>
+
+            {baselineProgress && scenarioProgress && (
+              <>
+                <div className="form-group mt-4">
+                  <label htmlFor="simulate-progress-date">
+                    {t('simulate.progressDate')}
+                  </label>
+                  <input
+                    id="simulate-progress-date"
+                    className="form-input"
+                    type="date"
+                    value={progressDate}
+                    min={simulator.startIso}
+                    max={simulator.endIso}
+                    onChange={(e) => setCompareProgressDateInput(e.target.value)}
+                  />
+                </div>
+                <div className="mt-2 grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-3 text-sm">
+                  <span />
+                  <span className="text-xs font-semibold uppercase tracking-wide text-app-muted">
+                    {t('simulate.current')}
+                  </span>
+                  <span className="text-xs font-semibold uppercase tracking-wide text-app-muted">
+                    {scenarioColumnLabel}
+                  </span>
+                  <span className="text-app-secondary">{t('simulate.progressBar')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(baselineProgress.progressPercent)}%
+                  </span>
+                  <span className="text-right tabular-nums text-[var(--color-app-accent)]">
+                    {formatNumber(scenarioProgress.progressPercent)}%
+                  </span>
+
+                  <span className="text-app-secondary">{t('simulate.principalRepaid')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(baselineProgress.principalRepaidPercent)}%
+                  </span>
+                  <span className="text-right tabular-nums text-[var(--color-app-accent)]">
+                    {formatNumber(scenarioProgress.principalRepaidPercent)}%
+                  </span>
+
+                  <span className="text-app-secondary">{t('simulate.remainingPrincipal')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(baselineProgress.remainingPrincipal)}
+                  </span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(scenarioProgress.remainingPrincipal)}
+                  </span>
+
+                  <span className="text-app-secondary">{t('simulate.installmentsDue')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {baselineProgress.installmentsDue}
+                  </span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {scenarioProgress.installmentsDue}
+                  </span>
+                </div>
+              </>
+            )}
 
             <div className="mt-4 space-y-2 border-t border-white/10 pt-3 text-sm">
               {metrics.interestSaved > 0 && (
@@ -935,6 +1073,22 @@ const LoanSimulateDrawer = ({
                     </span>
                     <p className="m-0 text-app-primary">
                       {row.paysOff ? t('common.yes') : t('common.no')}
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-app-muted">
+                      {t('simulate.progressBar')}
+                    </span>
+                    <p className="m-0 tabular-nums text-app-primary">
+                      {formatNumber(row.progressBar)}%
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-app-muted">
+                      {t('simulate.principalRepaid')}
+                    </span>
+                    <p className="m-0 tabular-nums text-app-primary">
+                      {formatNumber(row.principalRepaid)}%
                     </p>
                   </div>
                 </div>

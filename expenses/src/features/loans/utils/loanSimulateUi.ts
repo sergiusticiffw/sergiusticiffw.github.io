@@ -12,6 +12,7 @@ import {
   getLoanSimulator,
   monthsBetween,
   nextRegular,
+  progressOfResult,
   regularAfter,
 } from '../../../ai/loanScenarios';
 import type { ApiLoan, ApiPaymentItem, LoanPaymentsEntry } from '@shared/type/types';
@@ -22,6 +23,7 @@ export type SimulateMode =
   | 'recurring'
   | 'rate'
   | 'finish_by'
+  | 'progress'
   | 'compare';
 
 export interface CompareMetrics {
@@ -73,6 +75,9 @@ export interface CompareLoanRow {
   installmentDrop: number;
   paysOff: boolean;
   isCurrent: boolean;
+  /** Payment bar and principal repaid on the payment date, after the extra (shorter term). */
+  progressBar: number;
+  principalRepaid: number;
 }
 
 const remainingNow = (sim: LoanSimulator) => {
@@ -299,6 +304,7 @@ export const compareLoansForExtra = (
     const term = sim.runExtra({ date: payDate, amount }, 'reduce_term');
     const inst = sim.runExtra({ date: payDate, amount }, 'reduce_installment');
     const applied = term.applied[0];
+    const afterExtra = progressOfResult(term, applied);
     const before = regularAfter(baseline, applied);
     const after = regularAfter(inst, applied);
     const balance = remainingNow(sim);
@@ -320,6 +326,8 @@ export const compareLoansForExtra = (
         before && after ? Math.max(0, before.installment - after.installment) : 0,
       paysOff: amount >= balance - 1,
       isCurrent: String(loan.id) === String(currentLoanId),
+      progressBar: afterExtra?.progressPercent ?? 0,
+      principalRepaid: afterExtra?.principalRepaidPercent ?? 0,
     });
   }
 

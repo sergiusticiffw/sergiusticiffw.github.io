@@ -85,6 +85,15 @@ const translations = {
     'simulate.mode.rate': 'New rate',
     'simulate.mode.finishBy': 'Finish by',
     'simulate.mode.compare': 'Which loan',
+    'simulate.mode.progress': 'Progress',
+    'simulate.asOfDate': 'As of',
+    'simulate.progressBar': 'Payment bar',
+    'simulate.principalRepaid': 'Principal repaid',
+    'simulate.remainingPrincipal': 'Principal left',
+    'simulate.installmentsDue': 'Installments due by then',
+    'simulate.progressDate': 'Progress on',
+    'simulate.progressNote':
+      'The bar is the share of installment amounts (interest included, fees excluded). Principal repaid is the share of the loan principal, the same as the 25/50/75/100% dates. A future date assumes every installment is paid on time.',
     'simulate.amount': 'Extra payment amount',
     'simulate.recurringAmount': 'Extra each time',
     'simulate.date': 'Payment date',
@@ -1138,6 +1147,10 @@ const translations = {
     'loan.paid': 'Paid',
     'loan.remaining': 'Remaining',
     'loan.paymentProgress': 'Payment Progress',
+    'loan.paymentProgressHint':
+      'Share of the total installment amount paid so far (interest included, fees excluded).',
+    'loan.milestones.principalCaption':
+      'Principal repaid: the date each share of the loan principal is paid off.',
     'loan.nextPayment': 'Next Payment',
     'loan.nextPaymentRegular': 'Regular',
     'loan.paymentHistory': 'Payment History',
@@ -1447,6 +1460,15 @@ const translations = {
     'simulate.mode.rate': 'Dobândă nouă',
     'simulate.mode.finishBy': 'Termină până',
     'simulate.mode.compare': 'Care credit',
+    'simulate.mode.progress': 'Progres',
+    'simulate.asOfDate': 'La data',
+    'simulate.progressBar': 'Bara de plată',
+    'simulate.principalRepaid': 'Principal rambursat',
+    'simulate.remainingPrincipal': 'Principal rămas',
+    'simulate.installmentsDue': 'Rate scadente până atunci',
+    'simulate.progressDate': 'Progres la data',
+    'simulate.progressNote':
+      'Bara e partea din suma ratelor (dobânda inclusă, comisioanele excluse). Principalul rambursat e partea din principal, aceleași procente ca datele 25/50/75/100%. O dată viitoare presupune că toate ratele se plătesc la timp.',
     'simulate.amount': 'Suma plății extra',
     'simulate.recurringAmount': 'Extra de fiecare dată',
     'simulate.date': 'Data plății',
@@ -2520,6 +2542,10 @@ const translations = {
     'loan.paid': 'Plătit',
     'loan.remaining': 'Rămas',
     'loan.paymentProgress': 'Progresul Plății',
+    'loan.paymentProgressHint':
+      'Partea din suma totală a ratelor plătită până acum (dobânda inclusă, comisioanele excluse).',
+    'loan.milestones.principalCaption':
+      'Principal rambursat: data la care se achită fiecare procent din principalul creditului.',
     'loan.nextPayment': 'Următoarea Plată',
     'loan.nextPaymentRegular': 'Regular',
     'loan.paymentHistory': 'Istoricul Plăților',

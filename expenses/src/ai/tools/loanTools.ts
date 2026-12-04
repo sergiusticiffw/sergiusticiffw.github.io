@@ -18,6 +18,7 @@ import {
   isPlannedItem,
   monthsBetween,
   nextRegular,
+  progressAtDate,
   regularAfter,
 } from '../loanScenarios';
 
@@ -208,6 +209,26 @@ export const loanToolDeclarations: GeminiFunctionDeclaration[] = [
         from: { type: 'string', description: 'YYYY-MM-DD or YYYY-MM. Without from/to only unpaid rows.' },
         to: { type: 'string', description: 'YYYY-MM-DD or YYYY-MM.' },
         limit: { type: 'integer', description: 'Max rows, default 50.' },
+      },
+    },
+  },
+  {
+    name: 'get_loan_progress',
+    description:
+      'Loan progress at a date. progressPercent is the payment-progress bar on the loan page: money paid in installments divided by all installment money (fees excluded). It is not the count of installments. principalRepaidPercent is the share of principal repaid. The 25/50/75/100% dates under the bar on the loan page are principal milestones and match principalRepaidPercent, not progressPercent. targetPercent finds dates on progressPercent (the bar), not principal milestones. installmentsDueByDate / installmentsTotal is only a count and must not be presented as the bar. Use for "what % will the bar show in May 2028" or "when does the bar reach 50%".',
+    parameters: {
+      type: 'object',
+      properties: {
+        loan: loanParam,
+        date: {
+          type: 'string',
+          description:
+            'Date to evaluate: YYYY-MM-DD, YYYY-MM (end of that month) or YYYY (end of that year). Default today.',
+        },
+        targetPercent: {
+          type: 'number',
+          description: 'Optional 1-100. Returns the date this progress % is reached.',
+        },
       },
     },
   },
@@ -960,6 +981,65 @@ const amortizationSchedule = (ctx: LoanToolContext, args: Args): ToolResult => {
   };
 };
 
+const loanProgress = (ctx: LoanToolContext, args: Args): ToolResult => {
+  const resolved = resolveLoan(ctx, args.loan, { activeOnly: false });
+  if (isError(resolved)) return resolved.error;
+  const { snapshot, sim } = resolved;
+  const today = localToday();
+  const asOf = args.date ? endOfPeriod(args.date) : today;
+  if (!asOf) return fail('date must be YYYY, YYYY-MM or YYYY-MM-DD');
+  const targetPercent = args.targetPercent == null ? null : Number(args.targetPercent);
+  if (targetPercent != null && !(targetPercent > 0 && targetPercent <= 100)) {
+    return fail('targetPercent must be between 0 and 100');
+  }
+
+  const base = sim.baseline();
+  const rows = [...base.rows].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  if (!rows.length) return fail(`${snapshot.name} has no schedule rows.`);
+
+  const point = progressAtDate(
+    sim,
+    snapshot.status === 'completed' ? '9999-12-31' : asOf,
+    snapshot.principal
+  );
+  if (!point) return fail(`${snapshot.name} has no schedule rows.`);
+  const total = rows.reduce((sum, row) => sum + row.installment, 0) + base.balloon;
+  const clamp = (value: number) => Math.max(0, Math.min(100, value));
+  const round1 = (value: number) => round(value, 2);
+
+  let reached: { date: string; progress: number } | null = null;
+  if (targetPercent != null) {
+    let paid = 0;
+    for (const row of rows) {
+      paid += row.installment;
+      const progress = total > 0 ? clamp((paid / total) * 100) : 0;
+      if (progress + 1e-9 >= targetPercent) {
+        reached = { date: row.date, progress: round1(progress) };
+        break;
+      }
+    }
+    if (!reached && rows.length) reached = { date: base.payoffDate, progress: 100 };
+  }
+
+  return {
+    loan: snapshot.name,
+    status: snapshot.status,
+    asOf,
+    isFuture: asOf > today,
+    progressPercent: point.progressPercent,
+    principalRepaidPercent: point.principalRepaidPercent,
+    remainingPrincipalAtDate: point.remainingPrincipal,
+    installmentsDueByDate: point.installmentsDue,
+    installmentsAlreadyPaid: point.installmentsAlreadyPaid,
+    installmentsTotal: point.installmentsTotal,
+    ...(snapshot.status === 'active' && { progressOnLoanPageToday: snapshot.progress }),
+    contractEnd: sim.endIso,
+    projectedPayoff: base.payoffDate,
+    ...(reached && { targetPercent, targetReachedOn: reached.date }),
+    note: 'progressPercent is the bar on the loan page: sum of installment amounts up to the date, divided by the sum of every installment amount (fees excluded). Do not equate it with installmentsDueByDate / installmentsTotal. principalRepaidPercent is principal repaid; the 25/50/75/100% dates on the loan page match it. A future date assumes every scheduled installment is paid on time, with no new rate change or extra payment beyond those already on the loan.',
+  };
+};
+
 const allocateExtraPayment = (ctx: LoanToolContext, args: Args): ToolResult => {
   const amount = Number(args.amount);
   if (!(amount > 0)) return fail('amount must be positive');
@@ -1079,6 +1159,7 @@ export const loanToolExecutors: Record<string, (ctx: LoanToolContext, args: Args
   simulate_rate_change: simulateRateChange,
   simulate_loan_scenario: simulateLoanScenario,
   get_amortization_schedule: amortizationSchedule,
+  get_loan_progress: loanProgress,
   allocate_extra_payment: allocateExtraPayment,
   compare_prepay_vs_invest: comparePrepayVsInvest,
 };
@@ -1091,6 +1172,7 @@ export const LOAN_TOOL_LABELS: Record<string, string> = {
   simulate_rate_change: 'Simulating a rate change',
   simulate_loan_scenario: 'Simulating combined loan changes',
   get_amortization_schedule: 'Reading the schedule',
+  get_loan_progress: 'Calculating loan progress',
   allocate_extra_payment: 'Comparing loans',
   compare_prepay_vs_invest: 'Comparing prepay and invest',
 };

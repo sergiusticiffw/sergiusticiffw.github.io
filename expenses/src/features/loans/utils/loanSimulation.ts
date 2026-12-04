@@ -117,6 +117,10 @@ export function getUpcomingPayments(
   return results;
 }
 
+/**
+ * Dates when the loan's PRINCIPAL reaches 25/50/75/100% repaid.
+ * This is not the payment-progress bar (which counts installment amounts, interest included).
+ */
 export function calculateMilestones(
   schedule: PaymentLog[],
   totalPrincipal: number,
