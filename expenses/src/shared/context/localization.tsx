@@ -91,6 +91,8 @@ const translations = {
     'simulate.principalRepaid': 'Principal repaid',
     'simulate.remainingPrincipal': 'Principal left',
     'simulate.installmentsDue': 'Installments due by then',
+    'simulate.remainingInterest': 'Remaining interest',
+    'simulate.dailyInterest': 'Daily interest',
     'simulate.progressDate': 'Progress on',
     'simulate.progressNote':
       'The bar is the share of installment amounts (interest included, fees excluded). Principal repaid is the share of the loan principal, the same as the 25/50/75/100% dates. A future date assumes every installment is paid on time.',
@@ -1466,6 +1468,8 @@ const translations = {
     'simulate.principalRepaid': 'Principal rambursat',
     'simulate.remainingPrincipal': 'Principal rămas',
     'simulate.installmentsDue': 'Rate scadente până atunci',
+    'simulate.remainingInterest': 'Dobândă rămasă',
+    'simulate.dailyInterest': 'Dobândă zilnică',
     'simulate.progressDate': 'Progres la data',
     'simulate.progressNote':
       'Bara e partea din suma ratelor (dobânda inclusă, comisioanele excluse). Principalul rambursat e partea din principal, aceleași procente ca datele 25/50/75/100%. O dată viitoare presupune că toate ratele se plătesc la timp.',

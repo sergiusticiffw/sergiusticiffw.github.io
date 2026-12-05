@@ -230,6 +230,12 @@ export interface LoanProgressPoint {
   /** Share of effective principal repaid. Matches the 25/50/75/100% dates on the loan page. */
   principalRepaidPercent: number;
   remainingPrincipal: number;
+  /** Interest still due after asOf (same idea as Remaining Interest on the loan page). */
+  remainingInterest: number;
+  /** Approx daily interest at asOf: remaining principal × rate / 365. */
+  dailyInterest: number;
+  /** Effective annual rate (%) in force on asOf. */
+  rate: number;
   installmentsDue: number;
   installmentsAlreadyPaid: number;
   installmentsTotal: number;
@@ -237,6 +243,7 @@ export interface LoanProgressPoint {
 
 const clampPercent = (value: number) => Math.max(0, Math.min(100, value));
 const roundPercent = (value: number) => Math.round(value * 100) / 100;
+const money = (value: number) => Math.round(Math.max(0, value) * 100) / 100;
 
 /** Progress of one schedule (current plan or a what-if) at a date. */
 export function progressOfResult(
@@ -257,11 +264,17 @@ export function progressOfResult(
   let paid = 0;
   let remaining = principal;
   let due = 0;
+  let rate = rows[0].rate || 0;
+  let remainingInterest = 0;
   for (const row of rows) {
-    if (row.date > asOf) break;
-    paid += row.installment;
-    remaining = row.remaining;
-    if (!row.extra) due++;
+    if (row.date <= asOf) {
+      paid += row.installment;
+      remaining = row.remaining;
+      if (row.rate > 0) rate = row.rate;
+      if (!row.extra) due++;
+      continue;
+    }
+    remainingInterest += row.interest;
   }
 
   return {
@@ -269,6 +282,9 @@ export function progressOfResult(
     principalRepaidPercent:
       principal > 0 ? roundPercent(clampPercent((1 - remaining / principal) * 100)) : 0,
     remainingPrincipal: Math.round(Math.max(0, remaining)),
+    remainingInterest: money(remainingInterest),
+    dailyInterest: money(Math.max(0, remaining) * (rate / 100) / 365),
+    rate,
     installmentsDue: due,
     installmentsAlreadyPaid: regularRows.filter((row) => row.paid).length,
     installmentsTotal: regularRows.length,

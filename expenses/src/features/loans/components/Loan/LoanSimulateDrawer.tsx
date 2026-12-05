@@ -823,6 +823,18 @@ const LoanSimulateDrawer = ({
                   {progressPoint.installmentsDue} / {progressPoint.installmentsTotal}
                 </p>
               </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.remainingInterest')}</p>
+                <p className="m-0 mt-1 tabular-nums text-app-primary">
+                  {formatNumber(progressPoint.remainingInterest)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
+                <p className="m-0 text-xs text-app-muted">{t('simulate.dailyInterest')}</p>
+                <p className="m-0 mt-1 tabular-nums text-app-primary">
+                  {formatNumber(progressPoint.dailyInterest)}
+                </p>
+              </div>
             </div>
             <p className="m-0 text-xs leading-snug text-app-muted">{t('simulate.progressNote')}</p>
           </div>
@@ -926,6 +938,22 @@ const LoanSimulateDrawer = ({
                   </span>
                   <span className="text-right tabular-nums text-app-primary">
                     {scenarioProgress.installmentsDue}
+                  </span>
+
+                  <span className="text-app-secondary">{t('simulate.remainingInterest')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(baselineProgress.remainingInterest)}
+                  </span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(scenarioProgress.remainingInterest)}
+                  </span>
+
+                  <span className="text-app-secondary">{t('simulate.dailyInterest')}</span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(baselineProgress.dailyInterest)}
+                  </span>
+                  <span className="text-right tabular-nums text-app-primary">
+                    {formatNumber(scenarioProgress.dailyInterest)}
                   </span>
                 </div>
               </>
