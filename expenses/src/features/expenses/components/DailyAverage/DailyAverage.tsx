@@ -35,7 +35,7 @@ const DailyAverage = () => {
           (cat.value === '5' && item.name === 'Household Items/Supplies') ||
           (cat.value === '6' && item.name === 'Housing') ||
           (cat.value === '7' && item.name === 'Medical / Healthcare') ||
-          (cat.value === '9' && item.name === 'Transportation') ||
+          (cat.value === '9' && item.name === 'Transport') ||
           (cat.value === '10' && item.name === 'Utilities') ||
           (cat.value === '1' && item.name === 'Clothing') ||
           (cat.value === '12' && item.name === 'Family') ||
