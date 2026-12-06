@@ -129,6 +129,7 @@ const Charts = () => {
             setDateRange(null);
           }}
           onFilterPanelOpenChange={setFilterPanelOpen}
+          hideSearch={true}
         />
       </div>
 
