@@ -1013,6 +1013,7 @@ const translations = {
     'charts.dailyAverageTrends': 'Daily average trends',
     'charts.monthlyAverageTrends': 'Monthly Average Trends',
     'charts.monthlyTotals': 'Monthly Totals',
+    'charts.clickToToggle': 'click to toggle',
     'charts.spendingsByCategory': 'By Category',
 
     // Forms
