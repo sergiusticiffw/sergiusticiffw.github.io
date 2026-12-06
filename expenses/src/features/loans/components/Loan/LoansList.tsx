@@ -136,7 +136,7 @@ const LoansList: React.FC<LoansListProps> = ({
         >
           <div className="flex-1 min-w-0 flex flex-col gap-2 relative z-[1]">
             <div className="flex items-start gap-3 w-full justify-between">
-              <div className="text-[0.96rem] font-semibold text-app-primary leading-tight break-words">
+              <div className="text-[0.96rem] font-semibold text-app-primary leading-tight break-words line-clamp-2 flex-1">
                 {loan.title ?? ''}
               </div>
               <div
@@ -256,10 +256,7 @@ const LoansList: React.FC<LoansListProps> = ({
             className="flex items-center justify-between w-full mt-3 py-2 px-1 bg-transparent border-none cursor-pointer text-sm font-semibold text-app-muted hover:text-app-secondary transition-colors [&_svg]:text-base"
           >
             <span>
-              {t('loans.completedSection').replace(
-                '{count}',
-                String(completedLoans.length)
-              )}
+              {t('loans.completedLoans')} ({completedLoans.length})
             </span>
             {showCompleted ? <FiChevronUp aria-hidden /> : <FiChevronDown aria-hidden />}
           </button>

@@ -71,9 +71,18 @@ function TransactionsList({
   const [sortField, setSortField] = useState<SortField>(initialSortField);
   const [sortDirection, setSortDirection] =
     useState<SortDirection>(initialSortDirection);
-  const { language, t } = useLocalization();
+  const { language, t} = useLocalization();
   const catalog = useTagCatalog();
   const isDesktop = isDesktopLayout();
+  
+  // Check if a transaction is future-dated
+  const isFutureDated = (dateStr: string) => {
+    const txDate = new Date(dateStr + 'T23:59:59');
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    return txDate > today;
+  };
+  
   // Keep internal sort state aligned with prop-driven defaults (optional).
   useEffect(() => {
     setSortField(initialSortField);
@@ -273,36 +282,51 @@ function TransactionsList({
                     {t('payment.simulated')}
                   </span>
                 )}
+                {isFutureDated(transaction.dt) && (
+                  <span className="inline-block text-[0.65rem] font-semibold text-blue-400 bg-blue-400/15 px-2 py-0.5 rounded-full uppercase tracking-wide">
+                    {t('common.upcoming')}
+                  </span>
+                )}
               </div>
             ) : (
               <>
-                <div className="text-[0.9375rem] sm:text-body text-app-primary leading-snug break-words">
-                  <TagDisplay
-                    description={transaction.dsc || ''}
-                    suggestions={
-                      variant === 'income'
-                        ? activeTags(catalog, INCOME_TAG_KEY)
-                        : activeTags(catalog, transaction.cat || '')
-                    }
-                    normalizeTag={
-                      variant === 'income' ? undefined : normalizeTag
-                    }
-                    getTagLabel={(suggestion) => {
-                      if (variant === 'income') {
-                        const key = `income.tags.${suggestion}`;
-                        const translated = t(key);
-                        return translated !== key ? translated : suggestion;
+                <div className="flex items-start gap-2">
+                  <div className="text-[0.9375rem] sm:text-body text-app-primary leading-snug break-words flex-1">
+                    <TagDisplay
+                      description={transaction.dsc || ''}
+                      suggestions={
+                        variant === 'income'
+                          ? activeTags(catalog, INCOME_TAG_KEY)
+                          : activeTags(catalog, transaction.cat || '')
                       }
-                      const translationKey = getSuggestionTranslationKey(
-                        suggestion,
-                        transaction.cat
-                      );
-                      const translated = t(translationKey);
-                      return translated !== translationKey
-                        ? translated
-                        : suggestion;
-                    }}
-                  />
+                      normalizeTag={
+                        variant === 'income' ? undefined : normalizeTag
+                      }
+                      getTagLabel={(suggestion) => {
+                        if (variant === 'income') {
+                          const key = `income.tags.${suggestion}`;
+                          const translated = t(key);
+                          return translated !== key ? translated : suggestion;
+                        }
+                        const translationKey = getSuggestionTranslationKey(
+                          suggestion,
+                          transaction.cat
+                        );
+                        const translated = t(translationKey);
+                        return translated !== translationKey
+                          ? translated
+                          : suggestion;
+                      }}
+                      translationKeyPrefix={
+                        variant === 'income' ? 'income.tags' : 'suggestions'
+                      }
+                    />
+                  </div>
+                  {isFutureDated(transaction.dt) && (
+                    <span className="inline-block text-[0.65rem] font-semibold text-blue-400 bg-blue-400/15 px-2 py-0.5 rounded-full uppercase tracking-wide shrink-0">
+                      {t('common.upcoming')}
+                    </span>
+                  )}
                 </div>
               </>
             )}

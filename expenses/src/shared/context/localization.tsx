@@ -208,6 +208,7 @@ const translations = {
     'common.active': 'Active',
     'common.completed': 'Completed',
     'common.pending': 'Pending',
+    'common.upcoming': 'Upcoming',
     'common.loadMore': 'Load More',
     'common.remaining': 'remaining',
     'common.showing': 'Showing',
@@ -962,6 +963,7 @@ const translations = {
     'theme.amber': 'Amber',
 
     // Login
+    'login.signIn': 'Sign in',
     'login.pleaseLogin':
       'Please login using Google in order to access app functionality.',
     'login.errors': 'We have some errors',
@@ -970,6 +972,8 @@ const translations = {
     'login.subtitle':
       'Sign in with Google to access expenses, income and loans.',
     'login.chooseBackend': 'Account type',
+    'login.classicDrupal': 'Classic (Drupal)',
+    'login.newSupabase': 'New (Supabase)',
     'login.backendDrupal': 'Classic',
     'login.backendSupabase': 'New',
     'login.backendDrupalHint': 'Use your existing Drupal account and data.',
@@ -1220,6 +1224,7 @@ const translations = {
     'loans.remainingWithInterest': 'Remaining (incl. interest)',
     'loans.paidOff': 'Paid off',
     'loans.completedSection': 'Completed ({count})',
+    'loans.completedLoans': 'Completed',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Date',
@@ -1588,6 +1593,7 @@ const translations = {
     'common.active': 'Activ',
     'common.completed': 'Completat',
     'common.pending': 'În așteptare',
+    'common.upcoming': 'Viitor',
     'common.loadMore': 'Încarcă Mai Multe',
     'common.remaining': 'rămase',
     'common.showing': 'Se afișează',
@@ -2359,6 +2365,7 @@ const translations = {
     'theme.amber': 'Chihlimbar',
 
     // Login
+    'login.signIn': 'Conectare',
     'login.pleaseLogin':
       'Te rog să te conectezi folosind Google pentru a accesa funcționalitatea aplicației.',
     'login.errors': 'Avem câteva erori',
@@ -2367,6 +2374,8 @@ const translations = {
     'login.subtitle':
       'Conectează-te cu Google pentru a accesa cheltuielile, veniturile și împrumuturile.',
     'login.chooseBackend': 'Tip cont',
+    'login.classicDrupal': 'Clasic (Drupal)',
+    'login.newSupabase': 'Nou (Supabase)',
     'login.backendDrupal': 'Clasic',
     'login.backendSupabase': 'Nou',
     'login.backendDrupalHint': 'Folosește contul și datele Drupal existente.',
@@ -2620,6 +2629,7 @@ const translations = {
     'loans.remainingWithInterest': 'Rămas (incl. dobândă)',
     'loans.paidOff': 'Achitat integral',
     'loans.completedSection': 'Finalizate ({count})',
+    'loans.completedLoans': 'Finalizate',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Data',

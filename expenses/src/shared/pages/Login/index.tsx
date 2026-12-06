@@ -153,7 +153,7 @@ const Login = () => {
           </div>
           <div className="flex flex-col gap-2">
             <h1 className="text-[var(--color-text-primary)] text-2xl md:text-[1.75rem] font-semibold tracking-tight">
-              {t('login.pleaseLogin')}
+              {t('login.signIn')}
             </h1>
             <p className="text-[var(--color-text-muted)] text-sm md:text-base leading-relaxed max-w-[320px] mx-auto">
               {t('login.subtitle')}
@@ -161,7 +161,7 @@ const Login = () => {
           </div>
 
           <div className="w-full flex flex-col gap-2">
-            <p className="text-[var(--color-text-muted)] text-xs font-medium uppercase tracking-wide">
+            <p className="text-[var(--color-text-muted)] text-xs font-semibold uppercase tracking-wider">
               {t('login.chooseBackend')}
             </p>
             <div
@@ -180,7 +180,7 @@ const Login = () => {
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
-                {t('login.backendDrupal')}
+                {t('login.classicDrupal')}
               </button>
               <button
                 type="button"
@@ -193,10 +193,10 @@ const Login = () => {
                     : 'text-[var(--color-text-muted)] hover:text-[var(--color-text-primary)]'
                 }`}
               >
-                {t('login.backendSupabase')}
+                {t('login.newSupabase')}
               </button>
             </div>
-            <p className="text-[var(--color-text-muted)] text-xs leading-relaxed">
+            <p className="text-[var(--color-text-secondary)] text-xs leading-relaxed">
               {providerKind === 'supabase'
                 ? t('login.backendSupabaseHint')
                 : t('login.backendDrupalHint')}
