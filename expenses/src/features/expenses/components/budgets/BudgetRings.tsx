@@ -35,16 +35,24 @@ const prefersReducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const useAnimatedRatio = (ratio: number, active = true, delay = 0) => {
-  const [value, setValue] = useState(0);
-  const valueRef = useRef(0);
+  const [value, setValue] = useState(ratio);
+  const valueRef = useRef(ratio);
+  const initialized = useRef(false);
 
   useEffect(() => {
     if (!active) {
-      valueRef.current = 0;
-      setValue(0);
+      if (!initialized.current) {
+        // First render while inactive: show target immediately
+        valueRef.current = Math.max(0, ratio);
+        setValue(Math.max(0, ratio));
+      } else {
+        valueRef.current = 0;
+        setValue(0);
+      }
       return;
     }
 
+    initialized.current = true;
     const from = valueRef.current;
     const to = Math.max(0, ratio);
     if (prefersReducedMotion() || Math.abs(from - to) < 0.0005) {
