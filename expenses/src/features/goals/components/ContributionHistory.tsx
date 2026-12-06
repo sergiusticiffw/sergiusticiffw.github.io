@@ -138,7 +138,7 @@ const ContributionHistory = ({
                     }
                   >
                     <span className="tabular-nums text-app-muted">
-                      {new Date(entry.createdAt).toLocaleDateString()}
+                      {formatDate(entry.createdAt)}
                     </span>
                     <div className="flex items-center gap-2">
                       <span

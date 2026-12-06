@@ -3,6 +3,7 @@ import { useLocalization } from '@shared/context/localization';
 import { useExpenseData } from '@stores/expenseStore';
 import { FiCalendar, FiGrid, FiSearch, FiTag, FiX } from 'react-icons/fi';
 import { useFilterFocus } from '@shared/hooks/useFilterFocus';
+import { formatDate } from '@shared/utils/formatters';
 import {
   getSuggestionTranslationKey,
   extractHashtags,
@@ -109,11 +110,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
 
   const dateRangeLabel = useMemo(() => {
     if (!dateRange?.start || !dateRange?.end) return '';
-    const fmt = (s: string) => {
-      const d = new Date(s + 'T12:00:00');
-      return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    };
-    return `${fmt(dateRange.start)} – ${fmt(dateRange.end)}`;
+    return `${formatDate(dateRange.start)} – ${formatDate(dateRange.end)}`;
   }, [dateRange]);
 
   // Get all available tags from transaction data (or category suggestions)
