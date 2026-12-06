@@ -2419,6 +2419,7 @@ const translations = {
     'charts.monthlyAverageTrend': 'Tendința Mediei Lunare',
     'charts.monthlyComparison': 'Comparația Lunară',
     'charts.monthlyTotals': 'Totaluri Lunare',
+    'charts.clickToToggle': 'clic pentru a comuta',
     'charts.spendingsByCategory': 'Pe Categorie',
 
     // Forms
