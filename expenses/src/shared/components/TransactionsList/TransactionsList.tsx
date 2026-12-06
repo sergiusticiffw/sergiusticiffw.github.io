@@ -404,6 +404,13 @@ function TransactionsList({
                 )}
                 onClick={() => handleSort('date')}
                 aria-pressed={sortField === 'date'}
+                aria-sort={
+                  sortField === 'date'
+                    ? sortDirection === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                }
               >
                 {t('common.date')} {getSortIcon('date')}
               </button>
@@ -415,6 +422,13 @@ function TransactionsList({
                 )}
                 onClick={() => handleSort('amount')}
                 aria-pressed={sortField === 'amount'}
+                aria-sort={
+                  sortField === 'amount'
+                    ? sortDirection === 'asc'
+                      ? 'ascending'
+                      : 'descending'
+                    : 'none'
+                }
               >
                 {t('common.amount')} {getSortIcon('amount')}
               </button>
