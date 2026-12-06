@@ -8,10 +8,10 @@ export const PAGE_CONTAINER_CLASS =
   // Increased bottom padding to clear FABs + bottom nav
   'pb-[calc(180px+env(safe-area-inset-bottom,0))] ' +
   'md:px-6 md:pb-[calc(160px+env(safe-area-inset-bottom,0))] ' +
-  'lg:px-8 lg:pb-[calc(140px+env(safe-area-inset-bottom,0))] ' +
-  // Desktop: wider layout, reduced padding since less content covered
-  'min-[1280px]:max-w-[1400px] min-[1280px]:mx-auto min-[1280px]:text-[15px] min-[1280px]:pb-[calc(120px+env(safe-area-inset-bottom,0))] ' +
-  'min-[1600px]:max-w-[1600px] ' +
+  'lg:px-8 lg:pb-8 lg:pl-[256px] ' +
+  // Desktop: wider layout, sidebar navigation replaces bottom nav
+  'min-[1280px]:max-w-none min-[1280px]:mx-0 min-[1280px]:text-[15px] min-[1280px]:pb-8 ' +
+  'min-[1600px]:max-w-none ' +
   '[&_*]:box-border overflow-touch';
 
 /** Buton primar submit (înlocuie .btn-submit) – folosit în formulare și drawer footer */
