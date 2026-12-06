@@ -399,6 +399,29 @@ const BudgetRings: React.FC<BudgetRingsProps> = ({
     []
   );
 
+  // Dismiss tooltips on scroll or touchend
+  useEffect(() => {
+    if (!tipId) return;
+
+    const handleScroll = () => {
+      if (tipId) setTipId(null);
+      if (tipTimer.current) window.clearTimeout(tipTimer.current);
+    };
+
+    const handleTouchEnd = () => {
+      if (tipId) setTipId(null);
+      if (tipTimer.current) window.clearTimeout(tipTimer.current);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [tipId]);
+
   const showTip = (id: string, hold: boolean) => {
     if (tipTimer.current) window.clearTimeout(tipTimer.current);
     setTipId(id);
