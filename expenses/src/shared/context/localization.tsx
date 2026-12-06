@@ -1225,6 +1225,8 @@ const translations = {
     'loans.paidOff': 'Paid off',
     'loans.completedSection': 'Completed ({count})',
     'loans.completedLoans': 'Completed',
+    'loans.confirmDelete': 'Are you sure you want to delete {{title}}? This action cannot be undone.',
+    'loans.thisLoan': 'this loan',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Date',
@@ -2630,6 +2632,8 @@ const translations = {
     'loans.paidOff': 'Achitat integral',
     'loans.completedSection': 'Finalizate ({count})',
     'loans.completedLoans': 'Finalizate',
+    'loans.confirmDelete': 'Sigur doriți să ștergeți {{title}}? Această acțiune nu poate fi anulată.',
+    'loans.thisLoan': 'acest împrumut',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Data',
