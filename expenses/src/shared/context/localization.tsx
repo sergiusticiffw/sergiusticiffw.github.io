@@ -27,7 +27,8 @@ const translations = {
     'ux.dateRequired': 'Choose a date.',
     'ux.categoryRequired': 'Choose a category.',
     'ux.vsLastMonth': 'vs last month',
-    'ux.vsLastMonthSoFar': 'vs same point last month',
+    'ux.vsLastMonthSoFar': 'less than same point last month',
+    'ux.vsLastMonthSoFarMore': 'more than same point last month',
     'ux.loanNotFound': 'Loan not found',
     'ux.loanNotFoundDesc':
       'This loan may have been deleted or is not available on this account.',
@@ -1405,7 +1406,8 @@ const translations = {
     'ux.dateRequired': 'Alege o dată.',
     'ux.categoryRequired': 'Alege o categorie.',
     'ux.vsLastMonth': 'față de luna trecută',
-    'ux.vsLastMonthSoFar': 'față de aceeași zi din luna trecută',
+    'ux.vsLastMonthSoFar': 'mai puțin decât aceeași zi din luna trecută',
+    'ux.vsLastMonthSoFarMore': 'mai mult decât aceeași zi din luna trecută',
     'ux.loanNotFound': 'Împrumutul nu a fost găsit',
     'ux.loanNotFoundDesc':
       'Împrumutul poate fi șters sau nu este disponibil în acest cont.',

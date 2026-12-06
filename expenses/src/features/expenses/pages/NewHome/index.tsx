@@ -395,7 +395,7 @@ const NewHome = () => {
       ? (((deltaCurrent - deltaPrevious) / deltaPrevious) * 100).toFixed(1)
       : null;
   const deltaSuffix = paceAdjusted
-    ? t('ux.vsLastMonthSoFar')
+    ? (Number(deltaPct) >= 0 ? t('ux.vsLastMonthSoFarMore') : t('ux.vsLastMonthSoFar'))
     : t('ux.vsLastMonth');
 
   const deleteItem = useMemo(() => {
@@ -578,7 +578,7 @@ const NewHome = () => {
                 amount={formatNumber(displayTotal, { showCurrency: true, currency })}
                 deltaLabel={
                   deltaPct != null
-                    ? `${Number(deltaPct) >= 0 ? '+' : ''}${deltaPct}% ${deltaSuffix}`
+                    ? `${Math.abs(Number(deltaPct))}% ${deltaSuffix}`
                     : undefined
                 }
                 deltaPositive={
