@@ -2679,6 +2679,7 @@ const translations = {
     'transactionForm.title': 'Adaugă Tranzacție',
     'transactionForm.editTitle': 'Editează Tranzacția',
     'transactionForm.amount': 'Suma',
+    'transactionForm.amountHint': 'Introdu suma în {{currency}}',
     'transactionForm.category': 'Categorie',
     'transactionForm.description': 'Descriere',
     'transactionForm.date': 'Data',
