@@ -1216,6 +1216,7 @@ const translations = {
     'loans.loans': 'loans',
     'loans.paid': 'Paid',
     'loans.remaining': 'Remaining',
+    'loans.remainingWithInterest': 'Remaining (incl. interest)',
     'loans.paidOff': 'Paid off',
     'loans.completedSection': 'Completed ({count})',
     // Amortization
@@ -2614,6 +2615,7 @@ const translations = {
     'loans.loans': 'împrumuturi',
     'loans.paid': 'Plătit',
     'loans.remaining': 'Rămas',
+    'loans.remainingWithInterest': 'Rămas (incl. dobândă)',
     'loans.paidOff': 'Achitat integral',
     'loans.completedSection': 'Finalizate ({count})',
     // Amortization

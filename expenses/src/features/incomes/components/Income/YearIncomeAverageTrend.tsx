@@ -234,19 +234,25 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
       <span className="block text-[#e0e0e3] text-xl uppercase tracking-wide mt-5 mb-4 font-semibold text-center">
         {t('income.totalIncomePerYear')}:
       </span>
+      {/* Scroll hint for mobile */}
+      {!isFiltered && (
+        <p className="text-xs text-white/50 text-center mb-2 sm:hidden">
+          ← Scroll to see all columns →
+        </p>
+      )}
       <div
-        className="w-full min-w-0 overflow-x-auto sm:overflow-visible"
+        className="w-full min-w-0 overflow-x-auto sm:overflow-visible rounded-lg"
         style={{ WebkitOverflowScrolling: 'touch' }}
       >
         <div className={tableWrapper}>
-        <table className="w-full min-w-[320px] sm:min-w-0 border-collapse sm:table-auto">
+        <table className="w-full min-w-[500px] sm:min-w-0 border-collapse sm:table-auto">
           <colgroup>
-            <col className="w-[14%] sm:w-auto" />
-            <col className="w-[28%] sm:w-auto" />
+            <col className="w-[80px] sm:w-auto" />
+            <col className="w-[120px] sm:w-auto" />
             {!isFiltered && (
               <>
-                <col className="w-[28%] sm:w-auto" />
-                <col className="w-[30%] sm:w-auto" />
+                <col className="w-[120px] sm:w-auto" />
+                <col className="w-[140px] sm:w-auto" />
               </>
             )}
           </colgroup>

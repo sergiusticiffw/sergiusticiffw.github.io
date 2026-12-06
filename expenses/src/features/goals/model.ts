@@ -102,8 +102,12 @@ export const normalizeEmergencyFund = (
   };
 };
 
-export const currentMonthKey = (today = new Date()) =>
-  `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}`;
+export const currentMonthKey = (today = new Date()) => {
+  // Use local date components to avoid timezone issues
+  const year = today.getFullYear();
+  const month = today.getMonth() + 1; // 1-12
+  return `${year}-${String(month).padStart(2, '0')}`;
+};
 
 export const createContribution = (
   amount: number,
@@ -217,7 +221,9 @@ export const newerEmergencyFund = (
 };
 
 const monthKey = (dt: string) => {
-  const date = new Date(dt);
+  // Parse date string safely - YYYY-MM-DD format
+  // Use local date to avoid timezone issues
+  const date = new Date(dt + 'T12:00:00'); // Add noon time to avoid timezone edge cases
   if (Number.isNaN(date.getTime())) return null;
   const y = date.getFullYear();
   const m = String(date.getMonth() + 1).padStart(2, '0');

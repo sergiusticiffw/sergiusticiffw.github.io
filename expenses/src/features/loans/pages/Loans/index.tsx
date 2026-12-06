@@ -244,10 +244,9 @@ const Loans: FC = () => {
       (paydown.remaining_principal ?? 0) +
       (paydown.unpaid_interest ?? 0);
     if (totalInstallments <= 0) return 0;
-    return Math.max(
-      0,
-      Math.min(100, (installmentsPaidAmount / totalInstallments) * 100)
-    );
+    // Round to 2 decimal places for consistency
+    const progress = (installmentsPaidAmount / totalInstallments) * 100;
+    return Math.max(0, Math.min(100, Math.round(progress * 100) / 100));
   };
 
   const getLoanAmounts = (loan: ApiLoan): LoanAmounts => {

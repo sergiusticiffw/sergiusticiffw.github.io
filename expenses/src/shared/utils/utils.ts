@@ -677,30 +677,37 @@ export function processDataSync(data: TransactionOrIncomeItem[]) {
 // Re-export from dependency-free module (avoids indexedDB ↔ utils init cycle)
 export { processLoans, processPayments } from './loanSort';
 
-export const formatNumber = (value: unknown): string => {
+export const formatNumber = (value: unknown, options?: { showCurrency?: boolean; currency?: string }): string => {
   // Get user's language preference from localStorage or default to 'en'
   const language = localStorage.getItem('language') || 'en';
   const locale = language === 'ro' ? 'ro-RO' : 'en-US';
+  const { showCurrency = false, currency = 'MDL' } = options || {};
 
+  let numValue: number;
+  
   if (typeof value === 'number') {
-    // Handle numbers directly
-    return value.toLocaleString(locale, {
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 2,
-    });
+    numValue = value;
   } else if (typeof value === 'string') {
-    // Parse the string as a number
-    const parsedValue = parseFloat(value);
-    if (!isNaN(parsedValue)) {
-      return parsedValue.toLocaleString(locale, {
-        minimumFractionDigits: 0,
-        maximumFractionDigits: 2,
-      });
+    numValue = parseFloat(value);
+    if (isNaN(numValue)) {
+      return '-';
     }
+  } else {
+    return '-';
   }
 
-  // Handle invalid input
-  return '-';
+  // Format the number without space in negative sign
+  const formatted = numValue.toLocaleString(locale, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  }).replace(/\s*−\s*/g, '−').replace(/\s*-\s*/g, '−');
+
+  // Add currency if requested
+  if (showCurrency && currency) {
+    return `${formatted} ${currency}`;
+  }
+
+  return formatted;
 };
 
 export const getCategory: Record<string, string> = categories.reduce<

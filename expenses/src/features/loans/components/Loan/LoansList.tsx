@@ -196,7 +196,7 @@ const LoansList: React.FC<LoansListProps> = ({
                     {formatNumber(amounts.paid ?? 0)}
                   </span>
                   {' · '}
-                  {t('loans.remaining')}{' '}
+                  {t('loans.remainingWithInterest')}{' '}
                   <span className="text-app-secondary font-medium">
                     {formatNumber(amounts.remaining)}
                   </span>
