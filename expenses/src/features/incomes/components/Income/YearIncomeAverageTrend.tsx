@@ -234,6 +234,23 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
       <span className="block text-[#e0e0e3] text-xl uppercase tracking-wide mt-5 mb-4 font-semibold text-center">
         {t('income.totalIncomePerYear')}:
       </span>
+      {/* Icon legend */}
+      {!isFiltered && (
+        <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 mb-3 text-xs text-white/60">
+          <span className="flex items-center gap-1.5">
+            <span className="text-green-400">✓</span>
+            <span>Good savings (&gt;20%)</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-yellow-400">⚠</span>
+            <span>Low savings (0-20%)</span>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="text-red-400">✕</span>
+            <span>Overspending</span>
+          </span>
+        </div>
+      )}
       {/* Scroll hint for mobile */}
       {!isFiltered && (
         <p className="text-xs text-white/50 text-center mb-2 sm:hidden">

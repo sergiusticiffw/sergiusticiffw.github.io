@@ -5,12 +5,12 @@
 export const PAGE_CONTAINER_CLASS =
   'h-full w-full max-w-full overflow-x-hidden overflow-y-auto relative box-border ' +
   'bg-[var(--color-app-bg)] pt-0 px-4 ' +
-  // Increased bottom padding to clear FABs + bottom nav (180px + safe area)
+  // Increased bottom padding to clear FABs + bottom nav
   'pb-[calc(180px+env(safe-area-inset-bottom,0))] ' +
-  'md:px-6 md:pb-[calc(170px+env(safe-area-inset-bottom,0))] ' +
-  'lg:px-8 ' +
-  // Desktop: wider layout, left margin for future sidebar, larger base font
-  'min-[1280px]:max-w-[1400px] min-[1280px]:mx-auto min-[1280px]:text-[15px] ' +
+  'md:px-6 md:pb-[calc(160px+env(safe-area-inset-bottom,0))] ' +
+  'lg:px-8 lg:pb-[calc(140px+env(safe-area-inset-bottom,0))] ' +
+  // Desktop: wider layout, reduced padding since less content covered
+  'min-[1280px]:max-w-[1400px] min-[1280px]:mx-auto min-[1280px]:text-[15px] min-[1280px]:pb-[calc(120px+env(safe-area-inset-bottom,0))] ' +
   'min-[1600px]:max-w-[1600px] ' +
   '[&_*]:box-border overflow-touch';
 

@@ -96,9 +96,16 @@ export const formatCompactNumber = (value: number): string => {
 /**
  * Format a date in DD.MM.YYYY format (Romanian/Moldovan standard)
  * @param date - Date string (YYYY-MM-DD) or Date object
+ * @param options - Formatting options
  */
-export const formatDate = (date: string | Date): string => {
-  const dateObj = typeof date === 'string' ? new Date(date) : date;
+export const formatDate = (
+  date: string | Date,
+  options?: { addTime?: boolean }
+): string => {
+  // Parse date string safely - add noon offset to avoid timezone issues
+  const dateObj = typeof date === 'string' 
+    ? new Date(date.includes('T') ? date : `${date}T12:00:00`)
+    : date;
 
   if (isNaN(dateObj.getTime())) {
     return '-';
@@ -108,7 +115,15 @@ export const formatDate = (date: string | Date): string => {
   const month = String(dateObj.getMonth() + 1).padStart(2, '0');
   const year = dateObj.getFullYear();
 
-  return `${day}.${month}.${year}`;
+  const formatted = `${day}.${month}.${year}`;
+  
+  if (options?.addTime) {
+    const hours = String(dateObj.getHours()).padStart(2, '0');
+    const minutes = String(dateObj.getMinutes()).padStart(2, '0');
+    return `${formatted} ${hours}:${minutes}`;
+  }
+
+  return formatted;
 };
 
 /**

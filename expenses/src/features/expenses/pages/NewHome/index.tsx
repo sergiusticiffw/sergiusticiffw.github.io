@@ -5,6 +5,7 @@ import { useExpenseData } from '@stores/expenseStore';
 import { useNotification } from '@shared/context/notification';
 import { useLocalization } from '@shared/context/localization';
 import { useChartsThemeSync } from '@shared/context/highcharts';
+import { useSettingsCurrency } from '@stores/settingsStore';
 import {
   buildNavigableMonths,
   deleteNode,
@@ -72,6 +73,7 @@ const NewHome = () => {
   const { t, language } = useLocalization();
   const { token } = useAuthState();
   const { data, dataDispatch } = useExpenseData();
+  const currency = useSettingsCurrency();
   const noData = data.groupedData === null;
   const loading = data.loading;
   const [searchText, setSearchText] = useState(data.textFilter ?? '');
@@ -573,7 +575,7 @@ const NewHome = () => {
                 label={
                   isCurrentMonth ? t('home.spentThisMonth') : t('ux.spent')
                 }
-                amount={formatNumber(displayTotal)}
+                amount={formatNumber(displayTotal, { showCurrency: true, currency })}
                 deltaLabel={
                   deltaPct != null
                     ? `${Number(deltaPct) >= 0 ? '+' : ''}${deltaPct}% ${deltaSuffix}`
@@ -599,13 +601,13 @@ const NewHome = () => {
               )}
             >
               <StatCard
-                value={formatNumber(displayIncome)}
+                value={formatNumber(displayIncome, { showCurrency: true, currency })}
                 label={t('common.income')}
               />
               <StatCard
-                value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit)}`}
+                value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit, { showCurrency: true, currency })}`}
                 label={t('ux.net')}
-                labelHidden
+                labelHidden={false}
                 tone={displayProfit < 0 ? 'negative' : undefined}
                 hint={
                   displayIncome > 0
