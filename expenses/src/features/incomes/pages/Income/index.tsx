@@ -317,6 +317,14 @@ const Income = () => {
         sum + parseFloat(item.sum || '0'),
       0
     ) || 0;
+  const currentMonthTotal = useMemo(
+    () =>
+      currentMonthIncome.reduce(
+        (sum, item) => sum + parseFloat(item.sum || '0'),
+        0
+      ),
+    [currentMonthIncome]
+  );
   const totalRecords = filteredIncomeData?.length || 0;
 
   const months = useMemo(() => {
@@ -437,11 +445,17 @@ const Income = () => {
         onFilterPanelOpenChange={setFilterPanelOpen}
       />
 
-      {/* Income Stats Cards */}
+      {/* Income Stats Cards — calendar mode scopes total to the month in view */}
       <StatsGrid columns={2} filtered={false} className="gap-2 mb-4 sm:gap-2">
         <StatCard
-          value={formatNumber(totalIncome)}
-          label={t('income.totalIncome')}
+          value={formatNumber(
+            activeView === 'calendar' ? currentMonthTotal : totalIncome
+          )}
+          label={
+            activeView === 'calendar'
+              ? t('income.monthlyIncome')
+              : t('income.totalIncome')
+          }
         />
         <StatCard
           value={formatNumber(averageIncome)}
