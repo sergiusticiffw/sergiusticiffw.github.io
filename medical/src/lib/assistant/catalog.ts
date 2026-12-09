@@ -587,6 +587,8 @@ export type RecordIndexItem = {
   title: string;
   category: string | null;
   snippet: string;
+  doctorName: string | null;
+  specialty: string | null;
   search: string;
   fileCount: number;
 };
@@ -761,6 +763,8 @@ export async function loadRecordsIndex(familyId: string): Promise<{
       title,
       category,
       snippet,
+      doctorName: consultation?.doctor_name?.trim() || null,
+      specialty: consultation?.specialty?.trim() || null,
       search: indexSearch(
         [
           title,
@@ -789,6 +793,8 @@ export async function loadRecordsIndex(familyId: string): Promise<{
       title,
       category: "Consultație",
       snippet,
+      doctorName: item.doctor_name?.trim() || null,
+      specialty: item.specialty?.trim() || null,
       search: indexSearch(
         [
           title,
@@ -817,6 +823,8 @@ export async function loadRecordsIndex(familyId: string): Promise<{
       title,
       category,
       snippet: "",
+      doctorName: null,
+      specialty: null,
       search: indexSearch(
         [
           title,
@@ -880,7 +888,7 @@ export async function loadRecentRecords(
       supabase
         .from("consultations")
         .select(
-          "id, profile_id, source_document_id, consultation_date, doctor_name, summary",
+          "id, profile_id, source_document_id, consultation_date, doctor_name, specialty, summary",
         )
         .is("source_document_id", null)
         .order("consultation_date", { ascending: false })
@@ -902,10 +910,28 @@ export async function loadRecentRecords(
     };
   }
 
+  let consultationsData = consultationsResult.data;
+  let consultationsError = consultationsResult.error;
+  if (missingColumn(consultationsError?.code)) {
+    const retry = await supabase
+      .from("consultations")
+      .select(
+        "id, profile_id, source_document_id, consultation_date, doctor_name, summary",
+      )
+      .is("source_document_id", null)
+      .order("consultation_date", { ascending: false })
+      .limit(pool);
+    consultationsError = retry.error;
+    consultationsData = (retry.data ?? []).map((row) => ({
+      ...row,
+      specialty: null,
+    }));
+  }
+
   const listError =
     profilesResult.error ??
     documentsResult.error ??
-    consultationsResult.error ??
+    consultationsError ??
     labsResult.error;
   if (listError) {
     console.error("loadRecentRecords", listError.code);
@@ -936,12 +962,13 @@ export async function loadRecentRecords(
   );
 
   const consultations = (
-    (consultationsResult.data ?? []) as {
+    (consultationsData ?? []) as {
       id: string;
       profile_id: string;
       source_document_id: string | null;
       consultation_date: string;
       doctor_name: string | null;
+      specialty: string | null;
       summary: string | null;
     }[]
   ).filter((item) => profileIds.has(item.profile_id));
@@ -962,11 +989,21 @@ export async function loadRecentRecords(
   for (const id of primaryIds) {
     fileCountByPrimary.set(id, 1);
   }
+  const linkedConsultations = new Map<
+    string,
+    { doctor_name: string | null; specialty: string | null }
+  >();
   if (primaryIds.length > 0) {
-    const extras = await supabase
-      .from("medical_documents")
-      .select("id, record_id")
-      .in("record_id", primaryIds);
+    const [extras, linked] = await Promise.all([
+      supabase
+        .from("medical_documents")
+        .select("id, record_id")
+        .in("record_id", primaryIds),
+      supabase
+        .from("consultations")
+        .select("source_document_id, doctor_name, specialty")
+        .in("source_document_id", primaryIds),
+    ]);
     if (!extras.error) {
       for (const row of (extras.data ?? []) as {
         id: string;
@@ -978,6 +1015,30 @@ export async function loadRecentRecords(
           (fileCountByPrimary.get(row.record_id) ?? 1) + 1,
         );
       }
+    }
+    let linkedRows = linked.data;
+    if (missingColumn(linked.error?.code)) {
+      const retry = await supabase
+        .from("consultations")
+        .select("source_document_id, doctor_name")
+        .in("source_document_id", primaryIds);
+      linkedRows = (retry.data ?? []).map((row) => ({
+        ...row,
+        specialty: null,
+      }));
+    }
+    for (const row of (linkedRows ?? []) as {
+      source_document_id: string | null;
+      doctor_name: string | null;
+      specialty: string | null;
+    }[]) {
+      if (!row.source_document_id || linkedConsultations.has(row.source_document_id)) {
+        continue;
+      }
+      linkedConsultations.set(row.source_document_id, {
+        doctor_name: row.doctor_name,
+        specialty: row.specialty,
+      });
     }
   }
 
@@ -995,6 +1056,9 @@ export async function loadRecentRecords(
         .filter(Boolean)
         .join(" · ");
     const category = parseRecordCategory(item.category || "Consultație");
+    const consultation = linkedConsultations.get(item.id);
+    const doctorName = consultation?.doctor_name?.trim() || null;
+    const specialty = consultation?.specialty?.trim() || null;
     records.push({
       id: item.id,
       profileId: item.profile_id,
@@ -1003,8 +1067,18 @@ export async function loadRecentRecords(
       title,
       category,
       snippet: "",
+      doctorName,
+      specialty,
       search: indexSearch(
-        `${title} ${category} ${names.get(item.profile_id) ?? ""}`,
+        [
+          title,
+          category,
+          names.get(item.profile_id) ?? "",
+          doctorName,
+          specialty,
+        ]
+          .filter(Boolean)
+          .join(" "),
       ),
       fileCount: fileCountByPrimary.get(item.id) ?? 1,
     });
@@ -1013,6 +1087,8 @@ export async function loadRecentRecords(
   for (const item of consultations) {
     const title = ["Consultație", item.doctor_name].filter(Boolean).join(" · ");
     const snippet = redactIndex(item.summary ?? "").slice(0, 220);
+    const doctorName = item.doctor_name?.trim() || null;
+    const specialty = item.specialty?.trim() || null;
     records.push({
       id: item.id,
       profileId: item.profile_id,
@@ -1021,8 +1097,19 @@ export async function loadRecentRecords(
       title,
       category: "Consultație",
       snippet,
+      doctorName,
+      specialty,
       search: indexSearch(
-        `${title} Consultație ${names.get(item.profile_id) ?? ""} ${snippet}`,
+        [
+          title,
+          "Consultație",
+          names.get(item.profile_id) ?? "",
+          doctorName,
+          specialty,
+          snippet,
+        ]
+          .filter(Boolean)
+          .join(" "),
       ),
       fileCount: 0,
     });
@@ -1039,6 +1126,8 @@ export async function loadRecentRecords(
       title,
       category,
       snippet: "",
+      doctorName: null,
+      specialty: null,
       search: indexSearch(
         `${title} ${category} ${names.get(item.profile_id) ?? ""}`,
       ),

@@ -68,6 +68,7 @@ export type MedicalConsultation = {
   source_document_id: string | null;
   consultation_date: string;
   doctor_name: string | null;
+  specialty: string | null;
   summary: string | null;
 };
 
@@ -399,6 +400,9 @@ function ProfileRecords({
       document,
       ...documents.filter((item) => item.record_id === document.id),
     ];
+    const consultation = consultations.find(
+      (item) => item.source_document_id === document.id,
+    );
     return {
       id: document.id,
       date: document.document_date,
@@ -411,12 +415,13 @@ function ProfileRecords({
           .filter(Boolean)
           .join(" · "),
       body:
-        consultations.find((item) => item.source_document_id === document.id)
-          ?.summary ??
+        consultation?.summary ??
         labTests
           .filter((item) => item.source_document_id === document.id)
           .map((item) => item.test_name)
           .join(" · "),
+      doctorName: consultation?.doctor_name?.trim() || null,
+      specialty: consultation?.specialty?.trim() || null,
       category: parseRecordCategory(
         document.category ||
           (labTests.some((item) => item.source_document_id === document.id)
@@ -445,6 +450,8 @@ function ProfileRecords({
             firstLine ||
             ["Consultație", item.doctor_name].filter(Boolean).join(" · "),
           body: rest,
+          doctorName: item.doctor_name?.trim() || null,
+          specialty: item.specialty?.trim() || null,
           category: parseRecordCategory("Consultație"),
           source: "manual" as RecordSource,
           fileCount: 0,
@@ -457,6 +464,8 @@ function ProfileRecords({
         date: item.sample_date,
         title: item.test_name || "Analiză",
         body: "",
+        doctorName: null as string | null,
+        specialty: null as string | null,
         category: parseRecordCategory("Analiză"),
         source: "manual" as RecordSource,
         fileCount: 0,
@@ -483,7 +492,12 @@ function ProfileRecords({
     if (typeFilter && record.category !== typeFilter) {
       return false;
     }
-    return !needle || foldText(`${record.title} ${record.body}`).includes(needle);
+    return (
+      !needle ||
+      foldText(
+        `${record.title} ${record.body} ${record.doctorName ?? ""} ${record.specialty ?? ""}`,
+      ).includes(needle)
+    );
   });
   const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
   const current = Math.min(page, pageCount - 1);
@@ -596,6 +610,8 @@ function ProfileRecords({
                         date: record.date,
                         category: record.category,
                         snippet: record.body,
+                        doctorName: record.doctorName,
+                        specialty: record.specialty,
                         fileCount: record.fileCount,
                       }}
                     />

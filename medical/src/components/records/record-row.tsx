@@ -8,6 +8,8 @@ export type RecordRowData = {
   date: string | null;
   category?: string | null;
   snippet?: string | null;
+  doctorName?: string | null;
+  specialty?: string | null;
   fileCount?: number;
   profileName?: string | null;
 };
@@ -28,6 +30,10 @@ export function RecordRow({
     record.category,
     showPerson ? record.profileName : null,
   ].filter(Boolean);
+  const clinician = [record.doctorName, record.specialty]
+    .map((value) => value?.trim())
+    .filter(Boolean)
+    .join(" · ");
 
   return (
     <Link
@@ -39,6 +45,11 @@ export function RecordRow({
       <span className="line-clamp-2 text-base font-medium">
         {record.title || "Fără titlu"}
       </span>
+      {clinician ? (
+        <span className="line-clamp-1 text-sm text-muted-foreground">
+          {clinician}
+        </span>
+      ) : null}
       {record.snippet ? (
         <span className="line-clamp-2 text-sm text-muted-foreground">
           {record.snippet}

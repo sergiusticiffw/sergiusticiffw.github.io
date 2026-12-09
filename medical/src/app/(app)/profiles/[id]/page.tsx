@@ -86,7 +86,7 @@ async function ProfileSection({
       supabase
         .from("consultations")
         .select(
-          "id, profile_id, source_document_id, consultation_date, doctor_name, summary",
+          "id, profile_id, source_document_id, consultation_date, doctor_name, specialty, summary",
         )
         .eq("profile_id", id)
         .order("consultation_date", { ascending: false }),
@@ -186,10 +186,30 @@ async function ProfileSection({
       : null;
   }
 
+  let consultationsError = consultationsResult.error;
+  let consultationsData = consultationsResult.data;
+  if (
+    consultationsError?.code === "42703" ||
+    consultationsError?.code === "PGRST204"
+  ) {
+    const retry = await supabase
+      .from("consultations")
+      .select(
+        "id, profile_id, source_document_id, consultation_date, doctor_name, summary",
+      )
+      .eq("profile_id", id)
+      .order("consultation_date", { ascending: false });
+    consultationsError = retry.error;
+    consultationsData = (retry.data ?? []).map((row) => ({
+      ...row,
+      specialty: null,
+    }));
+  }
+
   const listError =
     profileError ??
     documentsError ??
-    consultationsResult.error ??
+    consultationsError ??
     labsResult.error ??
     connectionResult.error;
   if (listError || docsCard.error) {
@@ -236,12 +256,13 @@ async function ProfileSection({
     <ProfileDetail
       profile={profile}
       documents={documents}
-      consultations={(consultationsResult.data ?? []) as {
+      consultations={(consultationsData ?? []) as {
         id: string;
         profile_id: string;
         source_document_id: string | null;
         consultation_date: string;
         doctor_name: string | null;
+        specialty: string | null;
         summary: string | null;
       }[]}
       labTests={(labsResult.data ?? []) as {

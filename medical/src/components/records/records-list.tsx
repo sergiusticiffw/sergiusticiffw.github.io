@@ -24,6 +24,8 @@ export type RecordListItem = {
   title: string;
   category?: string | null;
   snippet: string;
+  doctorName?: string | null;
+  specialty?: string | null;
   search: string;
   fileCount: number;
 };
@@ -144,7 +146,9 @@ export function RecordsList({
       }
       return (
         record.search ||
-        foldText(`${record.title} ${record.profileName} ${record.snippet}`)
+        foldText(
+          `${record.title} ${record.profileName} ${record.snippet} ${record.doctorName ?? ""} ${record.specialty ?? ""}`,
+        )
       ).includes(needle);
     });
   }, [records, urlQuery, personId, category, month]);
@@ -300,6 +304,8 @@ export function RecordsList({
                         date: record.date,
                         category: parseRecordCategory(record.category),
                         snippet: record.snippet,
+                        doctorName: record.doctorName,
+                        specialty: record.specialty,
                         fileCount: record.fileCount,
                         profileName: record.profileName,
                       }}

@@ -229,6 +229,8 @@ async function OverviewSection() {
                     date: record.date,
                     category: record.category,
                     snippet: record.snippet,
+                    doctorName: record.doctorName,
+                    specialty: record.specialty,
                     fileCount: record.fileCount,
                     profileName: record.profileName,
                   }}
