@@ -1109,7 +1109,7 @@ export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_family_shared_totals',
     description:
-      'Combined family spend on shared categories only (aggregates). Omit month/from/to for ALL-TIME (full history in the household aggregates). Or pass month (YYYY-MM), or from/to months, and optional category ids. Returns the total, number of months and the monthly average. groupBy: member (who contributed most — prefer for ranking), category (default for one month), month, or omit for month x category over a range. Prefer this for family totals, averages, all-time contribution ranking and trends.',
+      'Combined family spend on shared categories only (aggregates). DEFAULT tool when the user asks about Utilities or any shared category spend (totals, averages, trends, who contributed) unless they explicitly want personal-only figures. Omit month/from/to for ALL-TIME (full history in the household aggregates). Or pass month (YYYY-MM), or from/to months, and optional category ids. Returns the total, number of months and the monthly average. groupBy: member (who contributed most — prefer for ranking), category (default for one month), month, or omit for month x category over a range. Prefer this for family totals, averages, all-time contribution ranking and trends.',
     parameters: {
       type: 'object',
       properties: {
@@ -1137,7 +1137,7 @@ export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_family_member_contribution',
     description:
-      'Per-member contribution to a shared category (aggregates only — no transaction details). Requires category id or name. Optional month YYYY-MM (omit for all time).',
+      'Per-member contribution to a shared category (aggregates only — no transaction details). Use with get_family_shared_totals when the user asks who paid / who contributed for Utilities or another shared category. Requires category id or name. Optional month YYYY-MM (omit for all time).',
     parameters: {
       type: 'object',
       properties: {
