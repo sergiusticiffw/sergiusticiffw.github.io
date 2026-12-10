@@ -280,56 +280,6 @@ const NewHome = () => {
     selectedTag !== '' ||
     hasDateRangeFilter;
 
-  // Auto-navigate to first month with filtered data
-  useEffect(() => {
-    if (
-      hasFilters &&
-      filteredTransactions.length === 0 &&
-      months.length > 0 &&
-      items.groupedData
-    ) {
-      // Search for first month with matching transactions
-      for (let i = 0; i < months.length; i++) {
-        const monthTransactions = items.groupedData[months[i]] || [];
-
-        // If category is filtered, items.groupedData already contains only that category
-        // So we only need to filter by text search if it exists
-        let matchingTransactions = monthTransactions;
-        if (searchText !== '') {
-          const searchLower = searchText.toLowerCase();
-          matchingTransactions = monthTransactions.filter(
-            (transaction: TransactionOrIncomeItem) => {
-              const descriptionMatch =
-                transaction.dsc?.toLowerCase().includes(searchLower) || false;
-
-              const categoryLabel =
-                localizedCategories.find((cat) => cat.value === transaction.cat)
-                  ?.label || '';
-              const categoryMatch = categoryLabel
-                .toLowerCase()
-                .includes(searchLower);
-
-              return descriptionMatch || categoryMatch;
-            }
-          );
-        }
-
-        if (matchingTransactions.length > 0) {
-          setCurrentMonthIndex(i);
-          break;
-        }
-      }
-    }
-  }, [
-    searchText,
-    selectedCategory,
-    hasFilters,
-    filteredTransactions.length,
-    months,
-    items.groupedData,
-    localizedCategories,
-  ]);
-
   // Calculate stats based on filtered transactions
   const filteredTotal = filteredTransactions.reduce(
     (sum, transaction) =>
