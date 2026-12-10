@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { expenseStore, useExpenseChartView } from '@stores/expenseStore';
 import { useStore } from '@tanstack/react-store';
 import { useSettingsCurrency } from '@stores/settingsStore';
@@ -25,6 +25,7 @@ import {
 import { getCategoryColor } from '@shared/ui/CategoryIcon';
 import CategoryDonutBreakdown from './CategoryDonutBreakdown';
 import FamilySharedBreakdown from './FamilySharedBreakdown';
+import { useFamilySharedTotals } from './useFamilySharedTotals';
 import type { TransactionOrIncomeItem } from '@shared/type/types';
 
 const YearAverageTrend = () => {
@@ -34,12 +35,41 @@ const YearAverageTrend = () => {
     useStore(expenseStore, (s) => s.totalIncomePerYear) ?? {};
   const filteredRaw = useStore(expenseStore, (s) => s.filtered_raw);
   const dateRange = useStore(expenseStore, (s) => s.dateRange);
+  const categoryFilter = useStore(expenseStore, (s) => s.category ?? '');
+  const textFilter = useStore(expenseStore, (s) => s.textFilter ?? '');
+  const selectedTag = useStore(expenseStore, (s) => s.selectedTag ?? '');
   const currency = useSettingsCurrency();
   const { t } = useLocalization();
   const monthNames = getMonthNames();
   const localizedCategories = getCategories();
+  const { household, sharedCategoryIds } = useFamilySharedTotals();
   const [openYear, setOpenYear] = useState<string | null>(null);
   const [openTotalSpent, setOpenTotalSpent] = useState(false);
+
+  const hasDateRange = !!(dateRange?.start && dateRange?.end);
+  const hasFilters = !!(
+    categoryFilter ||
+    textFilter.trim() ||
+    selectedTag.trim() ||
+    hasDateRange
+  );
+  // With filters: only expand when the filter maps to a family shared category.
+  const canExpand = useMemo(() => {
+    if (!hasFilters) return true;
+    if (!household || sharedCategoryIds.size === 0) return false;
+    if (categoryFilter && !sharedCategoryIds.has(String(categoryFilter))) {
+      return false;
+    }
+    return true;
+  }, [hasFilters, household, sharedCategoryIds, categoryFilter]);
+  const showDonut = !hasFilters;
+
+  useEffect(() => {
+    if (!canExpand) {
+      setOpenYear(null);
+      setOpenTotalSpent(false);
+    }
+  }, [canExpand]);
 
   const items = view?.totalsPerYearAndMonth ?? null;
   const totalPerYear = view?.totalPerYear ?? {};
@@ -155,11 +185,13 @@ const YearAverageTrend = () => {
   );
 
   const toggleYear = (year: string) => {
+    if (!canExpand) return;
     setOpenTotalSpent(false);
     setOpenYear((prev) => (prev === year ? null : year));
   };
 
   const toggleTotalSpent = () => {
+    if (!canExpand) return;
     setOpenYear(null);
     setOpenTotalSpent((prev) => !prev);
   };
@@ -179,25 +211,29 @@ const YearAverageTrend = () => {
                   1) *
                 -100;
               sumIncome += parseFloat(totalIncomePerYear[year] as string);
-              const isOpen = openYear === year;
+              const isOpen = canExpand && openYear === year;
               const pieData = categoryPieByYear[year] ?? [];
               return (
                 <React.Fragment key={year}>
                   <tr
-                    className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02] cursor-pointer"
+                    className={`border-b border-white/5 last:border-b-0 hover:bg-white/[0.02] ${
+                      canExpand ? 'cursor-pointer' : ''
+                    }`}
                     onClick={() => toggleYear(year)}
-                    aria-expanded={isOpen}
+                    aria-expanded={canExpand ? isOpen : undefined}
                   >
                     <td className="py-3 px-4 text-white font-medium text-[0.95rem] align-middle">
                       <div className="flex items-center gap-2">
                         {getFinancialStabilityIcon(savingsPercent, isFiltered)}{' '}
                         <span>{year}</span>
-                        <FiChevronDown
-                          className={`text-white/50 shrink-0 transition-transform duration-200 ${
-                            isOpen ? 'rotate-180' : ''
-                          }`}
-                          aria-hidden
-                        />
+                        {canExpand ? (
+                          <FiChevronDown
+                            className={`text-white/50 shrink-0 transition-transform duration-200 ${
+                              isOpen ? 'rotate-180' : ''
+                            }`}
+                            aria-hidden
+                          />
+                        ) : null}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
@@ -212,10 +248,12 @@ const YearAverageTrend = () => {
                           year={year}
                           embedded
                         />
-                        <CategoryDonutBreakdown
-                          data={pieData}
-                          currency={currency}
-                        />
+                        {showDonut ? (
+                          <CategoryDonutBreakdown
+                            data={pieData}
+                            currency={currency}
+                          />
+                        ) : null}
                       </td>
                     </tr>
                   )}
@@ -223,9 +261,11 @@ const YearAverageTrend = () => {
               );
             })}
             <tr
-              className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02] bg-white/[0.02] cursor-pointer"
+              className={`border-b border-white/5 last:border-b-0 hover:bg-white/[0.02] bg-white/[0.02] ${
+                canExpand ? 'cursor-pointer' : ''
+              }`}
               onClick={toggleTotalSpent}
-              aria-expanded={openTotalSpent}
+              aria-expanded={canExpand ? openTotalSpent : undefined}
             >
               <td className="py-3 px-4 text-white font-medium text-[0.95rem] align-middle">
                 <div className="flex items-center gap-2">
@@ -234,26 +274,30 @@ const YearAverageTrend = () => {
                     isFiltered
                   )}
                   <span>{t('charts.totalSpent')}</span>
-                  <FiChevronDown
-                    className={`text-white/50 shrink-0 transition-transform duration-200 ${
-                      openTotalSpent ? 'rotate-180' : ''
-                    }`}
-                    aria-hidden
-                  />
+                  {canExpand ? (
+                    <FiChevronDown
+                      className={`text-white/50 shrink-0 transition-transform duration-200 ${
+                        openTotalSpent ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden
+                    />
+                  ) : null}
                 </div>
               </td>
               <td className="py-3 px-4 text-right text-white font-semibold text-[0.95rem] tabular-nums align-middle">
                 {formatNumber(totalSpent)}
               </td>
             </tr>
-            {openTotalSpent && (
+            {canExpand && openTotalSpent && (
               <tr className="border-b border-white/5">
                 <td colSpan={2} className="px-2 pb-3 pt-0">
                   <FamilySharedBreakdown mode="all" embedded />
-                  <CategoryDonutBreakdown
-                    data={categoryPieAllTime}
-                    currency={currency}
-                  />
+                  {showDonut ? (
+                    <CategoryDonutBreakdown
+                      data={categoryPieAllTime}
+                      currency={currency}
+                    />
+                  ) : null}
                 </td>
               </tr>
             )}
