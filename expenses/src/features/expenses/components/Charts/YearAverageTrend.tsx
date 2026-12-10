@@ -24,7 +24,9 @@ import {
 } from '@shared/utils/highchartsHelpers';
 import { getCategoryColor } from '@shared/ui/CategoryIcon';
 import CategoryDonutBreakdown from './CategoryDonutBreakdown';
+import FamilySharedBreakdown from './FamilySharedBreakdown';
 import type { TransactionOrIncomeItem } from '@shared/type/types';
+
 const YearAverageTrend = () => {
   const view = useExpenseChartView();
   const raw = useStore(expenseStore, (s) => s.raw);
@@ -95,7 +97,8 @@ const YearAverageTrend = () => {
 
     source.forEach((item) => {
       if (item.type !== 'transaction' || !item.cat) return;
-      totalsByCat[item.cat] = (totalsByCat[item.cat] || 0) + (parseFloat(item.sum) || 0);
+      totalsByCat[item.cat] =
+        (totalsByCat[item.cat] || 0) + (parseFloat(item.sum) || 0);
     });
 
     return Object.entries(totalsByCat)
@@ -204,7 +207,15 @@ const YearAverageTrend = () => {
                   {isOpen && (
                     <tr className="border-b border-white/5">
                       <td colSpan={2} className="px-2 pb-3 pt-0">
-                        <CategoryDonutBreakdown data={pieData} currency={currency} />
+                        <FamilySharedBreakdown
+                          mode="year"
+                          year={year}
+                          embedded
+                        />
+                        <CategoryDonutBreakdown
+                          data={pieData}
+                          currency={currency}
+                        />
                       </td>
                     </tr>
                   )}
@@ -238,7 +249,11 @@ const YearAverageTrend = () => {
             {openTotalSpent && (
               <tr className="border-b border-white/5">
                 <td colSpan={2} className="px-2 pb-3 pt-0">
-                  <CategoryDonutBreakdown data={categoryPieAllTime} currency={currency} />
+                  <FamilySharedBreakdown mode="all" embedded />
+                  <CategoryDonutBreakdown
+                    data={categoryPieAllTime}
+                    currency={currency}
+                  />
                 </td>
               </tr>
             )}

@@ -20,8 +20,6 @@ import MonthlyAverageTrend from '@features/expenses/components/Charts/MonthlyAve
 import DailyAverage from '@features/expenses/components/DailyAverage/DailyAverage';
 import DailyAverageTrend from '@features/expenses/components/Charts/DailyAverageTrend';
 import LastTwoMonthsAverage from '@features/expenses/components/Home/LastTwoMonthsAverage';
-import FamilySharedYear from '@features/expenses/components/Charts/FamilySharedYear';
-import FamilySharedAllTime from '@features/expenses/components/Charts/FamilySharedAllTime';
 import FamilyIncomeShare from '@features/expenses/components/Charts/FamilyIncomeShare';
 import { fetchExpenses as fetchExpensesService } from '@features/expenses/api/expenses';
 import { useApiClient } from '@shared/hooks/useApiClient';
@@ -165,8 +163,6 @@ const Charts = () => {
 
           {getDataProviderKind() === 'supabase' && (
             <div className="p-0 border-none bg-transparent flex flex-col gap-8">
-              <FamilySharedYear />
-              <FamilySharedAllTime />
               <FamilyIncomeShare />
             </div>
           )}

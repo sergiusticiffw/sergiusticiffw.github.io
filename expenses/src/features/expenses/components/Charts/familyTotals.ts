@@ -389,6 +389,30 @@ export const memberSpendForCategory = (
     .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label));
 };
 
+/** Per-member spend across all (already scoped) category rows. */
+export const memberSpendCombined = (
+  rows: FamilyCategoryMemberTotal[],
+  labelFor: (userId: string) => { label: string; isYou?: boolean }
+): MemberCategorySpend[] => {
+  const totals = new Map<string, number>();
+  for (const row of rows) {
+    if (row.total <= 0) continue;
+    totals.set(row.user_id, (totals.get(row.user_id) || 0) + row.total);
+  }
+  return [...totals.entries()]
+    .map(([userId, amount]) => {
+      const meta = labelFor(userId);
+      return {
+        userId,
+        label: meta.label,
+        amount,
+        isYou: meta.isYou,
+      };
+    })
+    .filter((row) => row.amount > 0)
+    .sort((a, b) => b.amount - a.amount || a.label.localeCompare(b.label));
+};
+
 /** Personal-only member breakdown when Charts search/tag filters are active. */
 export const personalMemberSpendForCategory = (
   items: AiItem[],
