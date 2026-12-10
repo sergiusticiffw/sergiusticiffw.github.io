@@ -1109,7 +1109,7 @@ export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_family_shared_totals',
     description:
-      'Combined family spend on shared categories only (aggregates). DEFAULT tool when the user asks about Utilities or any shared category spend (totals, averages, trends, who contributed) unless they explicitly want personal-only figures. Omit month/from/to for ALL-TIME (full history in the household aggregates). Or pass month (YYYY-MM), or from/to months, and optional category ids. Returns the total, number of months and the monthly average. groupBy: member (who contributed most — prefer for ranking), category (default for one month), month, or omit for month x category over a range. Prefer this for family totals, averages, all-time contribution ranking and trends.',
+      'Combined family spend on shared categories only (aggregates). When the user asks about Utilities or any shared category spend, use this AND also a personal aggregate for the same category so the answer can show both family-shared and personal figures (unless they explicitly want only one). Omit month/from/to for ALL-TIME (full history in the household aggregates). Or pass month (YYYY-MM), or from/to months, and optional category ids. Returns the total, number of months and the monthly average. groupBy: member (who contributed most — prefer for ranking), category (default for one month), month, or omit for month x category over a range. Prefer this for family totals, averages, all-time contribution ranking and trends.',
     parameters: {
       type: 'object',
       properties: {
