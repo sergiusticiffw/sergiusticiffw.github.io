@@ -20,12 +20,17 @@ import {
 /** Red circle X = negative savings; green circle check = good positive; yellow triangle ! = low positive */
 export const getFinancialStabilityIcon = (
   savingsRate: number,
-  isFiltered = false
+  isFiltered = false,
+  /** Accessible name; when omitted the icon is aria-hidden. */
+  label?: string
 ) => {
   if (isFiltered) return null;
-  if (savingsRate > 10) return <FiCheckCircle color="#16a34a" />;
-  if (savingsRate > 0) return <FiAlertTriangle color="#eab308" />;
-  return <FiXCircle color="#dc2626" />;
+  const a11y = label
+    ? { role: 'img' as const, 'aria-label': label }
+    : { 'aria-hidden': true as const };
+  if (savingsRate > 10) return <FiCheckCircle color="#16a34a" {...a11y} />;
+  if (savingsRate > 0) return <FiAlertTriangle color="#eab308" {...a11y} />;
+  return <FiXCircle color="#dc2626" {...a11y} />;
 };
 
 export const getIconForCategory = (category: string) => {

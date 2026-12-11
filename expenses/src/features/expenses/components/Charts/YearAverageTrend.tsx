@@ -28,6 +28,15 @@ import FamilySharedBreakdown from './FamilySharedBreakdown';
 import { useFamilySharedTotals } from './useFamilySharedTotals';
 import type { TransactionOrIncomeItem } from '@shared/type/types';
 
+const savingsLabel = (
+  rate: number,
+  t: (key: string) => string
+): string => {
+  if (rate > 10) return t('charts.savingsHealthy');
+  if (rate > 0) return t('charts.savingsLow');
+  return t('charts.savingsNegative');
+};
+
 const YearAverageTrend = () => {
   const view = useExpenseChartView();
   const raw = useStore(expenseStore, (s) => s.raw);
@@ -196,14 +205,35 @@ const YearAverageTrend = () => {
     setOpenTotalSpent((prev) => !prev);
   };
 
+  const formatAmount = (amount: number | string) => formatNumber(amount);
+
+  const totalPanelId = 'year-total-spent-panel';
+
   return (
     <>
       <HighchartsReact highcharts={Highcharts} options={options} />
-      <span className="block text-[#e0e0e3] text-xl uppercase tracking-wide mt-5 mb-4 font-semibold text-center">
-        {t('charts.totalSpentPerYear')}:
-      </span>
+      <h3 className="m-0 block text-[#e0e0e3] text-xl uppercase tracking-wide mt-5 mb-4 font-semibold text-center">
+        {t('charts.totalSpentPerYear')}
+      </h3>
       <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
         <table className="w-full border-collapse">
+          <caption className="sr-only">{t('charts.totalSpentPerYear')}</caption>
+          <thead>
+            <tr className="border-b border-white/10">
+              <th
+                scope="col"
+                className="py-2.5 px-4 text-left text-xs font-semibold uppercase tracking-wide text-white/50"
+              >
+                {t('charts.colYear')}
+              </th>
+              <th
+                scope="col"
+                className="py-2.5 px-4 text-right text-xs font-semibold uppercase tracking-wide text-white/50"
+              >
+                {t('charts.colAmount')}
+              </th>
+            </tr>
+          </thead>
           <tbody>
             {Object.entries(totalPerYear).map(([year, amount]) => {
               const savingsPercent =
@@ -213,6 +243,8 @@ const YearAverageTrend = () => {
               sumIncome += parseFloat(totalIncomePerYear[year] as string);
               const isOpen = canExpand && openYear === year;
               const pieData = categoryPieByYear[year] ?? [];
+              const panelId = `year-panel-${year}`;
+              const stability = savingsLabel(savingsPercent, t);
               return (
                 <React.Fragment key={year}>
                   <tr
@@ -220,12 +252,39 @@ const YearAverageTrend = () => {
                       canExpand ? 'cursor-pointer' : ''
                     }`}
                     onClick={() => toggleYear(year)}
+                    onKeyDown={(e) => {
+                      if (!canExpand) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleYear(year);
+                      }
+                    }}
+                    tabIndex={canExpand ? 0 : undefined}
                     aria-expanded={canExpand ? isOpen : undefined}
+                    aria-controls={isOpen ? panelId : undefined}
+                    aria-label={
+                      canExpand
+                        ? `${isOpen ? t('charts.collapseYear') : t('charts.expandYear')}`.replace(
+                            '{year}',
+                            year
+                          ) + `, ${formatAmount(amount as number)}`
+                        : undefined
+                    }
+                    title={
+                      canExpand ? undefined : t('charts.expandDisabledHint')
+                    }
                   >
-                    <td className="py-3 px-4 text-white font-medium text-[0.95rem] align-middle">
+                    <th
+                      scope="row"
+                      className="py-3 px-4 text-left text-[0.95rem] font-medium text-white align-middle"
+                    >
                       <div className="flex items-center gap-2">
-                        {getFinancialStabilityIcon(savingsPercent, isFiltered)}{' '}
-                        <span>{year}</span>
+                        {getFinancialStabilityIcon(
+                          savingsPercent,
+                          isFiltered,
+                          stability
+                        )}
+                        <span aria-hidden>{year}</span>
                         {canExpand ? (
                           <FiChevronDown
                             className={`text-white/50 shrink-0 transition-transform duration-200 ${
@@ -235,25 +294,35 @@ const YearAverageTrend = () => {
                           />
                         ) : null}
                       </div>
-                    </td>
+                    </th>
                     <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
-                      {formatNumber(amount)}
+                      <span aria-hidden>{formatAmount(amount as number)}</span>
                     </td>
                   </tr>
                   {isOpen && (
                     <tr className="border-b border-white/5">
                       <td colSpan={2} className="px-2 pb-3 pt-0">
-                        <FamilySharedBreakdown
-                          mode="year"
-                          year={year}
-                          embedded
-                        />
-                        {showDonut ? (
-                          <CategoryDonutBreakdown
-                            data={pieData}
-                            currency={currency}
+                        <div
+                          id={panelId}
+                          role="region"
+                          aria-label={t('charts.yearDetails').replace(
+                            '{year}',
+                            year
+                          )}
+                        >
+                          <FamilySharedBreakdown
+                            mode="year"
+                            year={year}
+                            embedded
                           />
-                        ) : null}
+                          {showDonut ? (
+                            <CategoryDonutBreakdown
+                              data={pieData}
+                              currency={currency}
+                              ariaLabel={t('charts.categoryBreakdown')}
+                            />
+                          ) : null}
+                        </div>
                       </td>
                     </tr>
                   )}
@@ -265,15 +334,34 @@ const YearAverageTrend = () => {
                 canExpand ? 'cursor-pointer' : ''
               }`}
               onClick={toggleTotalSpent}
+              onKeyDown={(e) => {
+                if (!canExpand) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  toggleTotalSpent();
+                }
+              }}
+              tabIndex={canExpand ? 0 : undefined}
               aria-expanded={canExpand ? openTotalSpent : undefined}
+              aria-controls={openTotalSpent ? totalPanelId : undefined}
+              aria-label={
+                canExpand
+                  ? `${openTotalSpent ? t('charts.collapseTotal') : t('charts.expandTotal')}, ${formatAmount(totalSpent)}`
+                  : undefined
+              }
+              title={canExpand ? undefined : t('charts.expandDisabledHint')}
             >
-              <td className="py-3 px-4 text-white font-medium text-[0.95rem] align-middle">
+              <th
+                scope="row"
+                className="py-3 px-4 text-left text-[0.95rem] font-medium text-white align-middle"
+              >
                 <div className="flex items-center gap-2">
                   {getFinancialStabilityIcon(
                     (totalSpent / sumIncome - 1) * -100,
-                    isFiltered
+                    isFiltered,
+                    savingsLabel((totalSpent / sumIncome - 1) * -100, t)
                   )}
-                  <span>{t('charts.totalSpent')}</span>
+                  <span aria-hidden>{t('charts.totalSpent')}</span>
                   {canExpand ? (
                     <FiChevronDown
                       className={`text-white/50 shrink-0 transition-transform duration-200 ${
@@ -283,28 +371,38 @@ const YearAverageTrend = () => {
                     />
                   ) : null}
                 </div>
-              </td>
+              </th>
               <td className="py-3 px-4 text-right text-white font-semibold text-[0.95rem] tabular-nums align-middle">
-                {formatNumber(totalSpent)}
+                <span aria-hidden>{formatAmount(totalSpent)}</span>
               </td>
             </tr>
             {canExpand && openTotalSpent && (
               <tr className="border-b border-white/5">
                 <td colSpan={2} className="px-2 pb-3 pt-0">
-                  <FamilySharedBreakdown mode="all" embedded />
-                  {showDonut ? (
-                    <CategoryDonutBreakdown
-                      data={categoryPieAllTime}
-                      currency={currency}
-                    />
-                  ) : null}
+                  <div
+                    id={totalPanelId}
+                    role="region"
+                    aria-label={t('charts.totalDetails')}
+                  >
+                    <FamilySharedBreakdown mode="all" embedded />
+                    {showDonut ? (
+                      <CategoryDonutBreakdown
+                        data={categoryPieAllTime}
+                        currency={currency}
+                        ariaLabel={t('charts.categoryBreakdown')}
+                      />
+                    ) : null}
+                  </div>
                 </td>
               </tr>
             )}
             <tr className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
-              <td className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle">
+              <th
+                scope="row"
+                className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
+              >
                 {t('charts.totalDaysMonths')}
-              </td>
+              </th>
               <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-1 sm:gap-3">
                   <span>
@@ -318,9 +416,12 @@ const YearAverageTrend = () => {
               </td>
             </tr>
             <tr className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
-              <td className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle">
+              <th
+                scope="row"
+                className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
+              >
                 {t('charts.totalItems')}
-              </td>
+              </th>
               <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
                 {formatNumber(itms.length)} {t('charts.items')}
               </td>
@@ -328,18 +429,24 @@ const YearAverageTrend = () => {
           </tbody>
         </table>
       </div>
-      <span className="block text-[#e0e0e3] text-xl uppercase tracking-wide mt-6 mb-4 font-semibold text-center">
+      <h3 className="m-0 block text-[#e0e0e3] text-xl uppercase tracking-wide mt-6 mb-4 font-semibold text-center">
         {t('charts.monthly')}
-      </span>
+      </h3>
       <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
         <table className="w-full border-collapse">
+          <caption className="sr-only">{t('charts.monthly')}</caption>
           <tbody>
             <tr className="hover:bg-white/[0.02]">
-              <td className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle">
+              <th
+                scope="row"
+                className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
+              >
                 {t('charts.monthlyAverage')}
-              </td>
+              </th>
               <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
-                {formatNumber(monthlyAverage)}
+                <span aria-label={formatAmount(monthlyAverage)}>
+                  {formatAmount(monthlyAverage)}
+                </span>
               </td>
             </tr>
           </tbody>
