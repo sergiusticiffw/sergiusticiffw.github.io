@@ -129,6 +129,9 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
                 </span>
                 <span className="shrink-0 text-[0.95rem] font-medium tabular-nums text-white">
                   {formatNumber(row.amount)}
+                  <span className="font-normal text-white/40">
+                    {` · ${Math.round(pct)}%`}
+                  </span>
                 </span>
               </div>
               <div
@@ -174,6 +177,9 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
                             </span>
                             <span className="shrink-0 text-xs font-semibold tabular-nums text-white">
                               {formatNumber(member.amount)}
+                              <span className="font-normal text-white/40">
+                                {` · ${Math.round(memberPct)}%`}
+                              </span>
                             </span>
                           </div>
                           <div
