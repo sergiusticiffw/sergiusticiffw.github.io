@@ -5,6 +5,7 @@ import { useExpenseData } from '@stores/expenseStore';
 import { useNotification } from '@shared/context/notification';
 import { useLocalization } from '@shared/context/localization';
 import { useChartsThemeSync } from '@shared/context/highcharts';
+import { useSettingsCurrency } from '@stores/settingsStore';
 import {
   buildNavigableMonths,
   deleteNode,
@@ -72,6 +73,7 @@ const NewHome = () => {
   const { t, language } = useLocalization();
   const { token } = useAuthState();
   const { data, dataDispatch } = useExpenseData();
+  const currency = useSettingsCurrency();
   const noData = data.groupedData === null;
   const loading = data.loading;
   const [searchText, setSearchText] = useState(data.textFilter ?? '');
@@ -343,7 +345,7 @@ const NewHome = () => {
       ? (((deltaCurrent - deltaPrevious) / deltaPrevious) * 100).toFixed(1)
       : null;
   const deltaSuffix = paceAdjusted
-    ? t('ux.vsLastMonthSoFar')
+    ? (Number(deltaPct) >= 0 ? t('ux.vsLastMonthSoFarMore') : t('ux.vsLastMonthSoFar'))
     : t('ux.vsLastMonth');
 
   const deleteItem = useMemo(() => {
@@ -511,61 +513,70 @@ const NewHome = () => {
         />
       ) : (
         <>
-          <div {...monthSwipeHandlers}>
-            <div className="pt-6">
-              <HeroSpendCard
-                title={
-                  currentMonth
-                    ? localizeMonthKey(currentMonth, language)
-                    : t('home.title')
-                }
-                meta={`${filteredTransactions.length} ${filteredTransactions.length === 1 ? t('common.transaction') : t('common.transactions')}`}
-                label={
-                  isCurrentMonth ? t('home.spentThisMonth') : t('ux.spent')
-                }
-                amount={formatNumber(displayTotal)}
-                deltaLabel={
-                  deltaPct != null
-                    ? `${Number(deltaPct) >= 0 ? '+' : ''}${deltaPct}% ${deltaSuffix}`
-                    : undefined
-                }
-                deltaPositive={
-                  deltaPct != null ? Number(deltaPct) <= 0 : undefined
-                }
-                footer={
-                  !hasFilters && isCurrentMonth && daysLeft != null
-                    ? `${daysLeft} ${t('home.daysLeft')}`
-                    : undefined
-                }
-              />
+          {/* Two-column layout on desktop (lg+), single column on mobile */}
+          <div className="lg:grid lg:grid-cols-[400px_1fr] lg:gap-8 lg:items-start">
+            {/* Left column: Hero + Stats + Budget Rings (desktop: sticky) */}
+            <div className="lg:sticky lg:top-6 lg:flex lg:flex-col lg:gap-5">
+              <div {...monthSwipeHandlers}>
+                <div className="pt-6">
+                  <HeroSpendCard
+                    title={
+                      currentMonth
+                        ? localizeMonthKey(currentMonth, language)
+                        : t('home.title')
+                    }
+                    meta={`${filteredTransactions.length} ${filteredTransactions.length === 1 ? t('common.transaction') : t('common.transactions')}`}
+                    label={
+                      isCurrentMonth ? t('home.spentThisMonth') : t('ux.spent')
+                    }
+                    amount={formatNumber(displayTotal, { showCurrency: true, currency })}
+                    deltaLabel={
+                      deltaPct != null
+                        ? `${Math.abs(Number(deltaPct))}% ${deltaSuffix}`
+                        : undefined
+                    }
+                    deltaPositive={
+                      deltaPct != null ? Number(deltaPct) <= 0 : undefined
+                    }
+                    footer={
+                      !hasFilters && isCurrentMonth && daysLeft != null
+                        ? `${daysLeft} ${t('home.daysLeft')}`
+                        : undefined
+                    }
+                  />
+                </div>
+
+                <StatsGrid
+                  columns={2}
+                  filtered={false}
+                  className={cn(
+                    'gap-2 mb-4 sm:gap-2',
+                    hasFilters && 'opacity-60'
+                  )}
+                >
+                  <StatCard
+                    value={formatNumber(displayIncome, { showCurrency: true, currency })}
+                    label={t('common.income')}
+                  />
+                  <StatCard
+                    value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit, { showCurrency: true, currency })}`}
+                    label={t('ux.net')}
+                    labelHidden={false}
+                    tone={displayProfit < 0 ? 'negative' : undefined}
+                    hint={
+                      displayIncome > 0
+                        ? `${t('ux.savingsRate')} ${Math.round((displayProfit / displayIncome) * 100)}%`
+                        : undefined
+                    }
+                  />
+                </StatsGrid>
+
+                <BudgetRings monthLabel={currentMonth} visible={!hasFilters} />
+              </div>
             </div>
 
-            <StatsGrid
-              columns={2}
-              filtered={false}
-              className={cn(
-                'gap-2 mb-4 sm:gap-2',
-                hasFilters && 'opacity-60'
-              )}
-            >
-              <StatCard
-                value={formatNumber(displayIncome)}
-                label={t('common.income')}
-              />
-              <StatCard
-                value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit)}`}
-                label={t('ux.net')}
-                labelHidden
-                tone={displayProfit < 0 ? 'negative' : undefined}
-                hint={
-                  displayIncome > 0
-                    ? `${t('ux.savingsRate')} ${Math.round((displayProfit / displayIncome) * 100)}%`
-                    : undefined
-                }
-              />
-            </StatsGrid>
-
-            <BudgetRings monthLabel={currentMonth} visible={!hasFilters} />
+            {/* Right column: Filters + Transactions */}
+            <div className="lg:min-w-0">
 
             {/* Search / filters — before view tabs */}
             <div className="mb-6">
@@ -684,6 +695,7 @@ const NewHome = () => {
                 </div>
               </div>
             )}
+            </div>
           </div>
 
           {/* Month nav: always on list; on calendar only md+ (mobile uses swipe). Hidden when filter panel open */}

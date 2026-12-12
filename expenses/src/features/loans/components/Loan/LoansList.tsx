@@ -136,7 +136,7 @@ const LoansList: React.FC<LoansListProps> = ({
         >
           <div className="flex-1 min-w-0 flex flex-col gap-2 relative z-[1]">
             <div className="flex items-start gap-3 w-full justify-between">
-              <div className="text-[0.96rem] font-semibold text-app-primary leading-tight break-words">
+              <div className="text-[0.96rem] font-semibold text-app-primary leading-tight break-words line-clamp-2 flex-1">
                 {loan.title ?? ''}
               </div>
               <div
@@ -196,7 +196,7 @@ const LoansList: React.FC<LoansListProps> = ({
                     {formatNumber(amounts.paid ?? 0)}
                   </span>
                   {' · '}
-                  {t('loans.remaining')}{' '}
+                  {t('loans.remainingWithInterest')}{' '}
                   <span className="text-app-secondary font-medium">
                     {formatNumber(amounts.remaining)}
                   </span>
@@ -206,7 +206,7 @@ const LoansList: React.FC<LoansListProps> = ({
             <ItemSyncIndicator status={isPending ? 'pending' : undefined} />
           </div>
           {isDesktop && (
-            <div className="shrink-0 flex flex-col gap-2 ml-1">
+            <div className="shrink-0 flex flex-col gap-3 ml-1">
               <button
                 type="button"
                 onClick={(e) => {
@@ -225,9 +225,14 @@ const LoansList: React.FC<LoansListProps> = ({
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  onDelete(loan.id);
+                  const confirmed = window.confirm(
+                    t('loans.confirmDelete', { title: loan.title || t('loans.thisLoan') })
+                  );
+                  if (confirmed) {
+                    onDelete(loan.id);
+                  }
                 }}
-                className="p-2 rounded-lg text-app-muted/70 bg-black/20 border border-white/10 hover:text-app-primary hover:bg-white/10 hover:border-white/20 transition-colors [&_svg]:text-[1rem]"
+                className="p-2 rounded-lg text-app-muted/70 bg-black/20 border border-white/10 hover:text-red-400 hover:bg-white/10 hover:border-red-400/30 transition-colors [&_svg]:text-[1rem]"
                 aria-label="Delete"
                 title="Delete"
               >
@@ -256,10 +261,7 @@ const LoansList: React.FC<LoansListProps> = ({
             className="flex items-center justify-between w-full mt-3 py-2 px-1 bg-transparent border-none cursor-pointer text-sm font-semibold text-app-muted hover:text-app-secondary transition-colors [&_svg]:text-base"
           >
             <span>
-              {t('loans.completedSection').replace(
-                '{count}',
-                String(completedLoans.length)
-              )}
+              {t('loans.completedLoans')} ({completedLoans.length})
             </span>
             {showCompleted ? <FiChevronUp aria-hidden /> : <FiChevronDown aria-hidden />}
           </button>

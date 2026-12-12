@@ -3,6 +3,7 @@ import { useLocalization } from '@shared/context/localization';
 import { useExpenseData } from '@stores/expenseStore';
 import { FiCalendar, FiGrid, FiSearch, FiTag, FiX } from 'react-icons/fi';
 import { useFilterFocus } from '@shared/hooks/useFilterFocus';
+import { formatDate } from '@shared/utils/formatters';
 import {
   getSuggestionTranslationKey,
   extractHashtags,
@@ -25,6 +26,7 @@ interface TransactionFiltersProps {
   onDateRangeChange: (value: DateRangeValue) => void;
   onClearFilters: () => void;
   onFilterPanelOpenChange?: (open: boolean) => void;
+  hideSearch?: boolean;
 }
 
 const TransactionFilters: React.FC<TransactionFiltersProps> = ({
@@ -39,6 +41,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   onDateRangeChange,
   onClearFilters,
   onFilterPanelOpenChange,
+  hideSearch = false,
 }) => {
   const { t } = useLocalization();
   const { data } = useExpenseData();
@@ -107,11 +110,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
 
   const dateRangeLabel = useMemo(() => {
     if (!dateRange?.start || !dateRange?.end) return '';
-    const fmt = (s: string) => {
-      const d = new Date(s + 'T12:00:00');
-      return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    };
-    return `${fmt(dateRange.start)} – ${fmt(dateRange.end)}`;
+    return `${formatDate(dateRange.start)} – ${formatDate(dateRange.end)}`;
   }, [dateRange]);
 
   // Get all available tags from transaction data (or category suggestions)
@@ -226,7 +225,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
       }`}
       role="search"
     >
-      <div className={searchBar}>
+      {!hideSearch && <div className={searchBar}>
         <FiSearch
           className="pointer-events-none text-app-placeholder/70 text-lg shrink-0 relative top-px"
           aria-hidden
@@ -307,9 +306,9 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
             <span className="text-xs font-medium hidden sm:inline">{t('filters.clear')}</span>
           </button>
         )}
-      </div>
+      </div>}
 
-      {isFilterFocused && (
+      {!hideSearch && isFilterFocused && (
         <div
           className="flex flex-col gap-0 min-h-0 max-h-[min(480px,65vh)] overflow-x-hidden w-full max-w-full overflow-y-auto rounded-2xl border border-white/[0.1] bg-white/[0.06] shadow-[0_8px_32px_rgba(0,0,0,0.4)] animate-[slideDown_0.2s_ease-out]
             [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-white/[0.04] [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-white/30"

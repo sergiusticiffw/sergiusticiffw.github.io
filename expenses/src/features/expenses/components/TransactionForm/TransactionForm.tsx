@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { useExpenseData } from '@stores/expenseStore';
+import { useSettingsCurrency } from '@stores/settingsStore';
 import { useLocalization } from '@shared/context/localization';
 import { getCategories } from '@shared/utils/constants';
 import { getSuggestionTranslationKey } from '@shared/utils/utils';
@@ -31,6 +32,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
 }) => {
   const { t } = useLocalization();
   const { dataDispatch } = useExpenseData();
+  const currency = useSettingsCurrency();
 
   const initialState = {
     field_amount: '',
@@ -183,6 +185,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           inputMode="decimal"
           isValid={getFieldValidation('field_amount', formState)}
           ariaLabel={t('transactionForm.amount')}
+          hint={t('transactionForm.amountHint', { currency })}
         />
 
         <FormField

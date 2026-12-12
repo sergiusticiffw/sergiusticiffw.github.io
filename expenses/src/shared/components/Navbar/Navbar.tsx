@@ -24,10 +24,10 @@ type NavItemProps = {
 };
 
 const NAV_ITEM_CLASS =
-  'text-app-muted h-full w-full min-w-0 flex flex-col items-center justify-center gap-1 px-0.5 transition-colors duration-200 hover:text-app-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-app-accent)] [&.active]:!text-[var(--color-app-accent)] [&.active_svg]:[stroke-width:2.5]';
+  'text-app-muted h-full w-full min-w-0 flex flex-col items-center justify-center gap-0.5 px-0.5 transition-colors duration-200 hover:text-app-secondary focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--color-app-accent)] [&.active]:!text-[var(--color-app-accent)] [&.active_svg]:[stroke-width:2.5] lg:flex-row lg:justify-start lg:gap-3 lg:px-4 lg:py-3 lg:rounded-xl lg:hover:bg-app-surface-hover';
 
 const NavItem = ({ to, label, icon, exact, forceActive }: NavItemProps) => (
-  <li className="h-full flex-1 min-w-0 flex items-center justify-center">
+  <li className="h-full flex-1 min-w-0 flex items-center justify-center lg:h-auto lg:flex-none lg:w-full">
     <Link
       to={to}
       aria-label={label}
@@ -37,8 +37,11 @@ const NavItem = ({ to, label, icon, exact, forceActive }: NavItemProps) => (
       activeProps={{ className: 'active' }}
       className={`${forceActive ? 'active ' : ''}${NAV_ITEM_CLASS}`}
     >
-      <span className="text-[22px] leading-none" aria-hidden="true">
+      <span className="text-[20px] leading-none lg:text-[22px]" aria-hidden="true">
         {icon}
+      </span>
+      <span className="text-[9px] leading-tight font-medium uppercase tracking-wider lg:text-sm lg:normal-case lg:tracking-normal lg:font-semibold">
+        {label}
       </span>
     </Link>
   </li>
@@ -57,9 +60,9 @@ const Navbar = () => {
   return (
     <nav
       aria-label={t('ux.mainNavigation')}
-      className="fixed left-0 right-0 bottom-0 z-[9999] isolate touch-none backdrop-blur-[12px] bg-[var(--color-app-bg)] border-t border-white/[0.08] shadow-[0_-4px_24px_rgba(0,0,0,0.3)] py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0))] h-[calc(64px+env(safe-area-inset-bottom,0))] w-full max-w-[100vw] [-webkit-backface-visibility:hidden] [backface-visibility:hidden] min-[1024px]:max-w-[1100px] min-[1024px]:left-1/2 min-[1024px]:-translate-x-1/2 min-[1024px]:right-auto"
+      className="fixed left-0 right-0 bottom-0 z-[9999] isolate touch-none backdrop-blur-[12px] bg-[var(--color-app-bg)] border-t border-white/[0.08] shadow-[0_-4px_24px_rgba(0,0,0,0.3)] py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom,0))] h-[calc(64px+env(safe-area-inset-bottom,0))] w-full max-w-[100vw] [-webkit-backface-visibility:hidden] [backface-visibility:hidden] min-[1280px]:max-w-[1400px] min-[1280px]:left-1/2 min-[1280px]:-translate-x-1/2 min-[1280px]:right-auto min-[1600px]:max-w-[1600px] lg:left-0 lg:right-auto lg:top-0 lg:bottom-0 lg:w-[240px] lg:h-full lg:border-t-0 lg:border-r lg:py-6 lg:pb-6 lg:translate-x-0 lg:max-w-none lg:shadow-[4px_0_24px_rgba(0,0,0,0.3)]"
     >
-      <ul className="m-0 list-none p-0 h-full flex items-center justify-around gap-1">
+      <ul className="m-0 list-none p-0 h-full flex items-center justify-around gap-1 lg:flex-col lg:items-stretch lg:justify-start lg:gap-1 lg:px-3">
         <NavItem
           to="/expenses"
           label={t('nav.home')}

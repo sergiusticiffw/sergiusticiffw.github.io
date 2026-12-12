@@ -69,7 +69,8 @@ function RootComponent() {
     <div className="h-dvh w-full max-w-full flex flex-col overflow-hidden bg-[var(--color-app-bg)]">
       <SyncStatusIndicator />
       <MigrationProgress />
-      <Navbar />
+      {/* Hide nav when not logged in */}
+      {token && <Navbar />}
       <main
         className="main-content flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-[calc(95px+env(safe-area-inset-bottom,0px))] w-full relative block scroll-smooth bg-[var(--color-app-bg)] overflow-touch"
       >

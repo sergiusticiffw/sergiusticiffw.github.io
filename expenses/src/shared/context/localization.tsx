@@ -27,7 +27,8 @@ const translations = {
     'ux.dateRequired': 'Choose a date.',
     'ux.categoryRequired': 'Choose a category.',
     'ux.vsLastMonth': 'vs last month',
-    'ux.vsLastMonthSoFar': 'vs same point last month',
+    'ux.vsLastMonthSoFar': 'less than same point last month',
+    'ux.vsLastMonthSoFarMore': 'more than same point last month',
     'ux.loanNotFound': 'Loan not found',
     'ux.loanNotFoundDesc':
       'This loan may have been deleted or is not available on this account.',
@@ -207,6 +208,7 @@ const translations = {
     'common.active': 'Active',
     'common.completed': 'Completed',
     'common.pending': 'Pending',
+    'common.upcoming': 'Upcoming',
     'common.loadMore': 'Load More',
     'common.remaining': 'remaining',
     'common.showing': 'Showing',
@@ -233,7 +235,7 @@ const translations = {
     'nav.income': 'Income',
     'nav.charts': 'Charts',
     'nav.loans': 'Loans',
-    'nav.goals': 'Goals',
+    'nav.goals': 'Emergency fund',
     'nav.netWorth': 'Net worth',
     'nav.assistant': 'Assistant',
     'nav.profile': 'Profile',
@@ -961,6 +963,7 @@ const translations = {
     'theme.amber': 'Amber',
 
     // Login
+    'login.signIn': 'Sign in',
     'login.pleaseLogin':
       'Please login using Google in order to access app functionality.',
     'login.errors': 'We have some errors',
@@ -969,6 +972,8 @@ const translations = {
     'login.subtitle':
       'Sign in with Google to access expenses, income and loans.',
     'login.chooseBackend': 'Account type',
+    'login.classicDrupal': 'Classic (Drupal)',
+    'login.newSupabase': 'New (Supabase)',
     'login.backendDrupal': 'Classic',
     'login.backendSupabase': 'New',
     'login.backendDrupalHint': 'Use your existing Drupal account and data.',
@@ -1025,6 +1030,7 @@ const translations = {
     'charts.dailyAverageTrends': 'Daily average trends',
     'charts.monthlyAverageTrends': 'Monthly Average Trends',
     'charts.monthlyTotals': 'Monthly Totals',
+    'charts.clickToToggle': 'click to toggle',
     'charts.spendingsByCategory': 'By Category',
 
     // Forms
@@ -1233,8 +1239,12 @@ const translations = {
     'loans.loans': 'loans',
     'loans.paid': 'Paid',
     'loans.remaining': 'Remaining',
+    'loans.remainingWithInterest': 'Remaining (incl. interest)',
     'loans.paidOff': 'Paid off',
     'loans.completedSection': 'Completed ({count})',
+    'loans.completedLoans': 'Completed',
+    'loans.confirmDelete': 'Are you sure you want to delete {{title}}? This action cannot be undone.',
+    'loans.thisLoan': 'this loan',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Date',
@@ -1278,6 +1288,7 @@ const translations = {
     'transactionForm.title': 'Add Transaction',
     'transactionForm.editTitle': 'Edit Transaction',
     'transactionForm.amount': 'Amount',
+    'transactionForm.amountHint': 'Enter amount in {{currency}}',
     'transactionForm.category': 'Category',
     'transactionForm.description': 'Description',
     'transactionForm.date': 'Date',
@@ -1421,7 +1432,8 @@ const translations = {
     'ux.dateRequired': 'Alege o dată.',
     'ux.categoryRequired': 'Alege o categorie.',
     'ux.vsLastMonth': 'față de luna trecută',
-    'ux.vsLastMonthSoFar': 'față de aceeași zi din luna trecută',
+    'ux.vsLastMonthSoFar': 'mai puțin decât aceeași zi din luna trecută',
+    'ux.vsLastMonthSoFarMore': 'mai mult decât aceeași zi din luna trecută',
     'ux.loanNotFound': 'Împrumutul nu a fost găsit',
     'ux.loanNotFoundDesc':
       'Împrumutul poate fi șters sau nu este disponibil în acest cont.',
@@ -1602,6 +1614,7 @@ const translations = {
     'common.active': 'Activ',
     'common.completed': 'Completat',
     'common.pending': 'În așteptare',
+    'common.upcoming': 'Viitor',
     'common.loadMore': 'Încarcă Mai Multe',
     'common.remaining': 'rămase',
     'common.showing': 'Se afișează',
@@ -1628,7 +1641,7 @@ const translations = {
     'nav.income': 'Venituri',
     'nav.charts': 'Grafice',
     'nav.loans': 'Împrumuturi',
-    'nav.goals': 'Obiective',
+    'nav.goals': 'Fond de urgență',
     'nav.netWorth': 'Avere netă',
     'nav.assistant': 'Asistent',
     'nav.profile': 'Profil',
@@ -2373,6 +2386,7 @@ const translations = {
     'theme.amber': 'Chihlimbar',
 
     // Login
+    'login.signIn': 'Conectare',
     'login.pleaseLogin':
       'Te rog să te conectezi folosind Google pentru a accesa funcționalitatea aplicației.',
     'login.errors': 'Avem câteva erori',
@@ -2381,6 +2395,8 @@ const translations = {
     'login.subtitle':
       'Conectează-te cu Google pentru a accesa cheltuielile, veniturile și împrumuturile.',
     'login.chooseBackend': 'Tip cont',
+    'login.classicDrupal': 'Clasic (Drupal)',
+    'login.newSupabase': 'Nou (Supabase)',
     'login.backendDrupal': 'Clasic',
     'login.backendSupabase': 'Nou',
     'login.backendDrupalHint': 'Folosește contul și datele Drupal existente.',
@@ -2437,6 +2453,7 @@ const translations = {
     'charts.monthlyAverageTrend': 'Tendința Mediei Lunare',
     'charts.monthlyComparison': 'Comparația Lunară',
     'charts.monthlyTotals': 'Totaluri Lunare',
+    'charts.clickToToggle': 'clic pentru a comuta',
     'charts.spendingsByCategory': 'Pe Categorie',
 
     // Forms
@@ -2648,8 +2665,12 @@ const translations = {
     'loans.loans': 'împrumuturi',
     'loans.paid': 'Plătit',
     'loans.remaining': 'Rămas',
+    'loans.remainingWithInterest': 'Rămas (incl. dobândă)',
     'loans.paidOff': 'Achitat integral',
     'loans.completedSection': 'Finalizate ({count})',
+    'loans.completedLoans': 'Finalizate',
+    'loans.confirmDelete': 'Sigur doriți să ștergeți {{title}}? Această acțiune nu poate fi anulată.',
+    'loans.thisLoan': 'acest împrumut',
     // Amortization
     'amortization.total': 'Total',
     'amortization.date': 'Data',
@@ -2694,6 +2715,7 @@ const translations = {
     'transactionForm.title': 'Adaugă Tranzacție',
     'transactionForm.editTitle': 'Editează Tranzacția',
     'transactionForm.amount': 'Suma',
+    'transactionForm.amountHint': 'Introdu suma în {{currency}}',
     'transactionForm.category': 'Categorie',
     'transactionForm.description': 'Descriere',
     'transactionForm.date': 'Data',
