@@ -369,5 +369,23 @@ export function createDrupalDataProvider(): DataProvider {
         error: new Error('Family accounts require Supabase'),
       };
     },
+    async listFamilyTagTotals() {
+      return {
+        success: false,
+        error: new Error('Family accounts require Supabase'),
+      };
+    },
+    async listFamilyTagMemberTotals() {
+      return {
+        success: false,
+        error: new Error('Family accounts require Supabase'),
+      };
+    },
+    async listFamilyTagDailyTotals() {
+      return {
+        success: false,
+        error: new Error('Family accounts require Supabase'),
+      };
+    },
   };
 }

@@ -4,6 +4,8 @@ import type {
   FamilyCategoryDailyTotal,
   FamilyCategoryMemberTotal,
   FamilyCategoryTotal,
+  FamilyTagMemberTotal,
+  FamilyTagTotal,
   Household,
   HouseholdActivityItem,
   HouseholdCategoryGoal,
@@ -104,6 +106,14 @@ export interface DataProvider {
   listFamilyIncomeMemberTotals(): Promise<
     ProviderResult<FamilyCategoryMemberTotal[]>
   >;
+  /** Shared-category monthly totals grouped by hashtag (aggregates only). */
+  listFamilyTagTotals(): Promise<ProviderResult<FamilyTagTotal[]>>;
+  listFamilyTagMemberTotals(): Promise<ProviderResult<FamilyTagMemberTotal[]>>;
+  /** Day×member totals for one YYYY-MM and one hashtag (calendar). */
+  listFamilyTagDailyTotals(
+    month: string,
+    tag: string
+  ): Promise<ProviderResult<FamilyCategoryDailyTotal[]>>;
 }
 
 export type { TransactionRecord, LoanRecord, PaymentRecord };

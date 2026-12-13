@@ -751,7 +751,7 @@ const translations = {
     'family.bannerPersonalFallback':
       'Showing your shared-category totals only. Combined family totals were unavailable.',
     'family.bannerPersonalFilter':
-      'Search or tag filters use your own expenses only — partner contribution is hidden.',
+      'Search uses your own expenses only — partner contribution is hidden.',
     'family.scopeGroup': 'Budget scope',
     'family.inviteWaiting': 'waiting for sign-in',
     'family.displayName': 'Your display name',
@@ -2163,7 +2163,7 @@ const translations = {
     'family.bannerPersonalFallback':
       'Se afișează doar totalurile tale pe categoriile comune. Totalurile combinate ale familiei nu au fost disponibile.',
     'family.bannerPersonalFilter':
-      'Filtrele de căutare/etichetă folosesc doar cheltuielile tale — contribuția partenerului e ascunsă.',
+      'Căutarea folosește doar cheltuielile tale — contribuția partenerului e ascunsă.',
     'family.scopeGroup': 'Domeniu buget',
     'family.inviteWaiting': 'așteaptă autentificarea',
     'family.displayName': 'Numele tău afișat',

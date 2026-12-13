@@ -24,6 +24,8 @@ export type {
   FamilyCategoryTotal,
   FamilyCategoryDailyTotal,
   FamilyCategoryMemberTotal,
+  FamilyTagTotal,
+  FamilyTagMemberTotal,
 } from './types';
 export {
   createProviders,

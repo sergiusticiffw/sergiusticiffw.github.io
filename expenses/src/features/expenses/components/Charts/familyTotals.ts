@@ -3,6 +3,8 @@ import type {
   FamilyCategoryDailyTotal,
   FamilyCategoryMemberTotal,
   FamilyCategoryTotal,
+  FamilyTagMemberTotal,
+  FamilyTagTotal,
 } from '../../../../data';
 
 export type MemberCategorySpend = {
@@ -90,10 +92,61 @@ export const filterFamilyAggregateItems = (
   });
 };
 
+/** Hashtag token as stored on family aggregates (`travel-funds`). */
+export const normalizeFamilyTag = (tag: string): string =>
+  String(tag || '')
+    .replace(/^#/, '')
+    .trim()
+    .toLowerCase();
+
+export const itemHasFamilyTag = (item: AiItem, tag: string): boolean => {
+  const normalized = normalizeFamilyTag(tag);
+  if (!normalized) return false;
+  const source = `${item.desc || ''} ${item.search || ''}`;
+  const pattern = new RegExp(
+    `#${normalized.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
+    'i'
+  );
+  return pattern.test(source);
+};
+
+export const tagTotalsToAiItems = (
+  totals: FamilyTagTotal[],
+  tag: string
+): AiItem[] => {
+  const normalized = normalizeFamilyTag(tag);
+  if (!normalized) return [];
+  return totalsToAiItems(
+    totals
+      .filter((row) => row.tag === normalized)
+      .map((row) => ({
+        category_id: row.category_id,
+        month: row.month,
+        total: row.total,
+      }))
+  );
+};
+
+export const memberTotalsForTag = (
+  rows: FamilyTagMemberTotal[],
+  tag: string
+): FamilyCategoryMemberTotal[] => {
+  const normalized = normalizeFamilyTag(tag);
+  if (!normalized) return [];
+  return rows
+    .filter((row) => row.tag === normalized)
+    .map((row) => ({
+      category_id: row.category_id,
+      month: row.month,
+      user_id: row.user_id,
+      total: row.total,
+    }));
+};
+
 /**
  * Resolve items for family charts.
- * Search/tag need personal row details → use personalItems (typically from filtered_raw).
- * Otherwise use family aggregates filtered by category + dateRange.
+ * Free-text search needs personal row details → personalItems.
+ * Tag filter uses household hashtag aggregates when RPC succeeded.
  */
 export const resolveFamilyChartItems = (options: {
   familyItems: AiItem[];
@@ -103,6 +156,8 @@ export const resolveFamilyChartItems = (options: {
   textFilter?: string;
   selectedTag?: string;
   dateRange?: { start: string; end: string } | null;
+  tagTotals?: FamilyTagTotal[];
+  tagRpcOk?: boolean;
 }): AiItem[] => {
   const {
     familyItems,
@@ -112,13 +167,45 @@ export const resolveFamilyChartItems = (options: {
     textFilter = '',
     selectedTag = '',
     dateRange = null,
+    tagTotals = [],
+    tagRpcOk = false,
   } = options;
 
-  if (textFilter.trim() || selectedTag.trim()) {
+  if (textFilter.trim()) {
     return sharedTotalsFromItems(personalItems, shared);
   }
 
+  if (selectedTag.trim()) {
+    if (tagRpcOk) {
+      return filterFamilyAggregateItems(tagTotalsToAiItems(tagTotals, selectedTag), {
+        category,
+        dateRange,
+      });
+    }
+    return sharedTotalsFromItems(
+      personalItems.filter((item) => itemHasFamilyTag(item, selectedTag)),
+      shared
+    );
+  }
+
   return filterFamilyAggregateItems(familyItems, { category, dateRange });
+};
+
+export const resolveFamilyMemberTotals = (options: {
+  memberTotals: FamilyCategoryMemberTotal[];
+  tagMemberTotals?: FamilyTagMemberTotal[];
+  selectedTag?: string;
+  tagRpcOk?: boolean;
+}): FamilyCategoryMemberTotal[] => {
+  const {
+    memberTotals,
+    tagMemberTotals = [],
+    selectedTag = '',
+    tagRpcOk = false,
+  } = options;
+  if (!selectedTag.trim()) return memberTotals;
+  if (!tagRpcOk) return [];
+  return memberTotalsForTag(tagMemberTotals, selectedTag);
 };
 
 /** Collapse AiItems to category spend for one YYYY-MM month. */

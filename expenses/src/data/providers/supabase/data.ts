@@ -887,5 +887,44 @@ export function createSupabaseDataProvider(): DataProvider {
         };
       }
     },
+
+    async listFamilyTagTotals() {
+      if (!isOnline()) return failOffline();
+      try {
+        const { supabase } = await ensureAuth();
+        return householdApi.listFamilyTagTotals(supabase);
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
+
+    async listFamilyTagMemberTotals() {
+      if (!isOnline()) return failOffline();
+      try {
+        const { supabase } = await ensureAuth();
+        return householdApi.listFamilyTagMemberTotals(supabase);
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
+
+    async listFamilyTagDailyTotals(month: string, tag: string) {
+      if (!isOnline()) return failOffline();
+      try {
+        const { supabase } = await ensureAuth();
+        return householdApi.listFamilyTagDailyTotals(supabase, month, tag);
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
   };
 }

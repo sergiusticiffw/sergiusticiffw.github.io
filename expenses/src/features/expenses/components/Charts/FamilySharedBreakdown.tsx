@@ -21,6 +21,7 @@ import {
   memberSpendCombined,
   monthlyAverage,
   resolveFamilyChartItems,
+  resolveFamilyMemberTotals,
   type MemberCategorySpend,
 } from './familyTotals';
 import FamilyTotalsBanner from './FamilyTotalsBanner';
@@ -56,6 +57,9 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
     household,
     familyItems,
     memberTotals,
+    tagTotals,
+    tagMemberTotals,
+    tagRpcOk,
     sharedCategoryIds,
     loading,
     totalsSource,
@@ -66,14 +70,17 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
   const selectedTag = useStore(expenseStore, (s) => s.selectedTag ?? '');
   const dateRange = useStore(expenseStore, (s) => s.dateRange ?? null);
   const filteredRaw = useStore(expenseStore, (s) => s.filtered_raw);
-  const personalOnly = !!(textFilter.trim() || selectedTag.trim());
+  const personalOnly = !!(
+    textFilter.trim() ||
+    (selectedTag.trim() && !tagRpcOk)
+  );
 
   const personalFilteredItems = useMemo(() => {
-    if (!textFilter.trim() && !selectedTag.trim()) return [];
+    if (!textFilter.trim() && !(selectedTag.trim() && !tagRpcOk)) return [];
     return getAiItems(
       (filteredRaw as TransactionOrIncomeItem[] | undefined) ?? []
     );
-  }, [filteredRaw, textFilter, selectedTag]);
+  }, [filteredRaw, textFilter, selectedTag, tagRpcOk]);
 
   const chartItems = useMemo(
     () =>
@@ -85,6 +92,8 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
         textFilter,
         selectedTag,
         dateRange,
+        tagTotals,
+        tagRpcOk,
       }),
     [
       familyItems,
@@ -94,6 +103,8 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
       textFilter,
       selectedTag,
       dateRange,
+      tagTotals,
+      tagRpcOk,
     ]
   );
 
@@ -140,12 +151,29 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
 
   const scopedMemberTotals = useMemo(
     () =>
-      filterMemberTotals(memberTotals, {
-        category,
-        dateRange,
-        yearKey: mode === 'year' ? year : null,
-      }),
-    [memberTotals, category, dateRange, mode, year]
+      filterMemberTotals(
+        resolveFamilyMemberTotals({
+          memberTotals,
+          tagMemberTotals,
+          selectedTag,
+          tagRpcOk,
+        }),
+        {
+          category,
+          dateRange,
+          yearKey: mode === 'year' ? year : null,
+        }
+      ),
+    [
+      memberTotals,
+      tagMemberTotals,
+      selectedTag,
+      tagRpcOk,
+      category,
+      dateRange,
+      mode,
+      year,
+    ]
   );
 
   const scopedPersonalItems = useMemo(() => {

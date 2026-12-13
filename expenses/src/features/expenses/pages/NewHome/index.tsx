@@ -671,7 +671,8 @@ const NewHome = () => {
                     onDelete={(id) => setShowDeleteModal(id)}
                     categoryFilter={selectedCategory}
                     dateRange={dateRange}
-                    hidePartnerSpend={searchText !== '' || selectedTag !== ''}
+                    selectedTag={selectedTag}
+                    hidePartnerSpend={searchText !== ''}
                   />
                 )}
                 <div className="mt-8 flex flex-col gap-8">

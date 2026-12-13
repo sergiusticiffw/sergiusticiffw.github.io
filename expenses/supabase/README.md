@@ -50,6 +50,7 @@ Run after init:
 7. [`migrations/20260328136000_family_hardening.sql`](migrations/20260328136000_family_hardening.sql) (ownership transfer/delete, roles, atomic shared cats, goals, activity, income aggregates)
 8. [`migrations/20260328137000_family_daily_category_totals.sql`](migrations/20260328137000_family_daily_category_totals.sql) / [`migrations/20260328137100_family_daily_member_totals.sql`](migrations/20260328137100_family_daily_member_totals.sql) (daily family totals)
 9. [`migrations/20260328138000_payment_early_flag.sql`](migrations/20260328138000_payment_early_flag.sql) (`payments.fiep` — early/extra payment flag; Drupal-safe)
+10. [`migrations/20260328140000_family_tag_totals.sql`](migrations/20260328140000_family_tag_totals.sql) (hashtag aggregates for family tag filters — no partner descriptions)
 
 Family budget shows **combined totals per shared category** — not partner transaction lists. Each member keeps edit/delete on their own rows only.
 

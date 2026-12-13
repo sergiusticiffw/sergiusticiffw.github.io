@@ -59,7 +59,9 @@ interface CalendarViewProps {
   /** Active page filters, applied to other members' shared spend too. */
   categoryFilter?: string;
   dateRange?: { start: string; end: string } | null;
-  /** Text or tag filter is on: aggregates carry no descriptions, so they cannot match. */
+  /** Hashtag filter — partner day totals come from tag aggregates. */
+  selectedTag?: string;
+  /** Free-text search: aggregates have no descriptions, so partners are hidden. */
   hidePartnerSpend?: boolean;
 }
 
@@ -152,6 +154,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
   pendingSyncIds,
   categoryFilter = '',
   dateRange = null,
+  selectedTag = '',
   hidePartnerSpend = false,
 }) => {
   // Month swipe is handled by the parent page (covers Budget Rings + calendar).
@@ -189,7 +192,10 @@ const CalendarView: React.FC<CalendarViewProps> = ({
     sharedCategoryIds,
     totalsSource,
     loading: familyLoading,
-  } = useFamilyDailyTotals(familyEnabled ? monthKey : null);
+  } = useFamilyDailyTotals(
+    familyEnabled ? monthKey : null,
+    hidePartnerSpend ? '' : selectedTag
+  );
 
   const partnerRows = useMemo(
     () =>

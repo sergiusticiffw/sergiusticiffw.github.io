@@ -24,7 +24,8 @@ const FamilySharedYear: React.FC<FamilySharedYearProps> = ({
   visible = true,
 }) => {
   const { t } = useLocalization();
-  const { household, familyItems, sharedCategoryIds } = useFamilySharedTotals();
+  const { household, familyItems, sharedCategoryIds, tagTotals, tagRpcOk } =
+    useFamilySharedTotals();
 
   const category = useStore(expenseStore, (s) => s.category ?? '');
   const textFilter = useStore(expenseStore, (s) => s.textFilter ?? '');
@@ -36,11 +37,11 @@ const FamilySharedYear: React.FC<FamilySharedYearProps> = ({
   const [viewedYear, setViewedYear] = useState<string | null>(currentYear);
 
   const personalFilteredItems = useMemo(() => {
-    if (!textFilter.trim() && !selectedTag.trim()) return [];
+    if (!textFilter.trim() && !(selectedTag.trim() && !tagRpcOk)) return [];
     return getAiItems(
       (filteredRaw as TransactionOrIncomeItem[] | undefined) ?? []
     );
-  }, [filteredRaw, textFilter, selectedTag]);
+  }, [filteredRaw, textFilter, selectedTag, tagRpcOk]);
 
   const chartItems = useMemo(
     () =>
@@ -52,6 +53,8 @@ const FamilySharedYear: React.FC<FamilySharedYearProps> = ({
         textFilter,
         selectedTag,
         dateRange,
+        tagTotals,
+        tagRpcOk,
       }),
     [
       familyItems,
@@ -61,6 +64,8 @@ const FamilySharedYear: React.FC<FamilySharedYearProps> = ({
       textFilter,
       selectedTag,
       dateRange,
+      tagTotals,
+      tagRpcOk,
     ]
   );
 

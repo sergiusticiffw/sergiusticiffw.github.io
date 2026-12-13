@@ -194,4 +194,24 @@ export interface FamilyCategoryMemberTotal {
   total: number;
 }
 
+/** Shared-category spend grouped by hashtag — tag token only, no descriptions. */
+export interface FamilyTagTotal {
+  category_id: string;
+  /** Lowercased hashtag without # */
+  tag: string;
+  /** YYYY-MM */
+  month: string;
+  total: number;
+}
+
+/** Per-member shared spend for one hashtag. */
+export interface FamilyTagMemberTotal {
+  category_id: string;
+  tag: string;
+  /** YYYY-MM */
+  month: string;
+  user_id: string;
+  total: number;
+}
+
 export type { ApiLoan, ApiPaymentItem, TransactionOrIncomeItem, TagCatalog };

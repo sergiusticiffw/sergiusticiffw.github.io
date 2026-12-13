@@ -7,6 +7,8 @@ import { clearFamilyAiCache } from '../../../../ai/tools/familyTools';
 import {
   getDataProviderKind,
   type FamilyCategoryMemberTotal,
+  type FamilyTagMemberTotal,
+  type FamilyTagTotal,
   type Household,
 } from '../../../../data';
 import { sharedTotalsFromItems, totalsToAiItems } from './familyTotals';
@@ -23,6 +25,9 @@ type SharedSnapshot = {
   memberTotals: FamilyCategoryMemberTotal[];
   incomeItems: AiItem[];
   incomeMemberTotals: FamilyCategoryMemberTotal[];
+  tagTotals: FamilyTagTotal[];
+  tagMemberTotals: FamilyTagMemberTotal[];
+  tagRpcOk: boolean;
   totalsSource: FamilyTotalsSource;
   rpcOk: boolean;
 };
@@ -46,6 +51,9 @@ const loadFamilySharedTotals = async (
       memberTotals: [],
       incomeItems: [],
       incomeMemberTotals: [],
+      tagTotals: [],
+      tagMemberTotals: [],
+      tagRpcOk: false,
       totalsSource: 'none',
       rpcOk: false,
     };
@@ -65,18 +73,29 @@ const loadFamilySharedTotals = async (
       memberTotals: [],
       incomeItems: [],
       incomeMemberTotals: [],
+      tagTotals: [],
+      tagMemberTotals: [],
+      tagRpcOk: false,
       totalsSource: 'encryption_local',
       rpcOk: false,
     };
   }
 
-  const [totalsResult, memberResult, incomeResult, incomeMemberResult] =
-    await Promise.all([
-      api.listFamilyCategoryTotals(),
-      api.listFamilyCategoryMemberTotals(),
-      api.listFamilyIncomeTotals(),
-      api.listFamilyIncomeMemberTotals(),
-    ]);
+  const [
+    totalsResult,
+    memberResult,
+    incomeResult,
+    incomeMemberResult,
+    tagResult,
+    tagMemberResult,
+  ] = await Promise.all([
+    api.listFamilyCategoryTotals(),
+    api.listFamilyCategoryMemberTotals(),
+    api.listFamilyIncomeTotals(),
+    api.listFamilyIncomeMemberTotals(),
+    api.listFamilyTagTotals(),
+    api.listFamilyTagMemberTotals(),
+  ]);
 
   const rpcOk = !!(totalsResult.success && totalsResult.data);
   const rpcRows = totalsResult.success ? totalsResult.data || [] : [];
@@ -122,12 +141,22 @@ const loadFamilySharedTotals = async (
       ? incomeMemberResult.data
       : [];
 
+  const tagRpcOk = totalsSource === 'rpc' && !!tagResult.success;
+  const tagTotals = tagRpcOk && tagResult.data ? tagResult.data : [];
+  const tagMemberTotals =
+    tagRpcOk && tagMemberResult.success && tagMemberResult.data
+      ? tagMemberResult.data
+      : [];
+
   return {
     household,
     familyItems,
     memberTotals,
     incomeItems,
     incomeMemberTotals,
+    tagTotals,
+    tagMemberTotals,
+    tagRpcOk,
     totalsSource,
     rpcOk,
   };
@@ -139,6 +168,9 @@ export type UseFamilySharedTotalsResult = {
   memberTotals: FamilyCategoryMemberTotal[];
   incomeItems: AiItem[];
   incomeMemberTotals: FamilyCategoryMemberTotal[];
+  tagTotals: FamilyTagTotal[];
+  tagMemberTotals: FamilyTagMemberTotal[];
+  tagRpcOk: boolean;
   sharedCategoryIds: Set<string>;
   loading: boolean;
   totalsSource: FamilyTotalsSource;
@@ -170,6 +202,13 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
   const [incomeMemberTotals, setIncomeMemberTotals] = useState<
     FamilyCategoryMemberTotal[]
   >(cached?.incomeMemberTotals ?? []);
+  const [tagTotals, setTagTotals] = useState<FamilyTagTotal[]>(
+    cached?.tagTotals ?? []
+  );
+  const [tagMemberTotals, setTagMemberTotals] = useState<FamilyTagMemberTotal[]>(
+    cached?.tagMemberTotals ?? []
+  );
+  const [tagRpcOk, setTagRpcOk] = useState(cached?.tagRpcOk ?? false);
   const [totalsSource, setTotalsSource] = useState<FamilyTotalsSource>(
     cached?.totalsSource ?? 'none'
   );
@@ -190,6 +229,9 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
       setMemberTotals([]);
       setIncomeItems([]);
       setIncomeMemberTotals([]);
+      setTagTotals([]);
+      setTagMemberTotals([]);
+      setTagRpcOk(false);
       setTotalsSource('none');
       setLoading(false);
       return;
@@ -204,6 +246,9 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
       setMemberTotals(snapshot.memberTotals);
       setIncomeItems(snapshot.incomeItems);
       setIncomeMemberTotals(snapshot.incomeMemberTotals);
+      setTagTotals(snapshot.tagTotals);
+      setTagMemberTotals(snapshot.tagMemberTotals);
+      setTagRpcOk(snapshot.tagRpcOk);
       setTotalsSource(snapshot.totalsSource);
       setLoading(false);
     };
@@ -254,6 +299,9 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
     memberTotals,
     incomeItems,
     incomeMemberTotals,
+    tagTotals,
+    tagMemberTotals,
+    tagRpcOk,
     sharedCategoryIds,
     loading,
     totalsSource,

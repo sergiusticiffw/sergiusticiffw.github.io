@@ -35,7 +35,8 @@ const emptySnapshot = (): DailySnapshot => ({
 const loadDaily = async (
   api: NonNullable<ReturnType<typeof useApiClient>>,
   monthKey: string,
-  encryptionOn: boolean
+  encryptionOn: boolean,
+  tag: string
 ): Promise<DailySnapshot> => {
   const house = await api.getHousehold();
   if (!house.success || !house.data) return emptySnapshot();
@@ -54,7 +55,9 @@ const loadDaily = async (
     };
   }
 
-  const result = await api.listFamilyCategoryDailyTotals(monthKey);
+  const result = tag
+    ? await api.listFamilyTagDailyTotals(monthKey, tag)
+    : await api.listFamilyCategoryDailyTotals(monthKey);
   if (result.success && result.data && result.data.length > 0) {
     return {
       household,
@@ -97,14 +100,16 @@ export type UseFamilyDailyTotalsResult = {
  * UI filters out the current user to show other household members only.
  */
 export const useFamilyDailyTotals = (
-  monthKey: string | null
+  monthKey: string | null,
+  selectedTag = ''
 ): UseFamilyDailyTotalsResult => {
   const api = useApiClient();
   const encryption = useEncryptionState();
   const encryptionOn = encryption.status === 'on';
+  const tag = selectedTag.replace(/^#/, '').trim().toLowerCase();
 
   const cacheKey = monthKey
-    ? `${monthKey}:${encryptionOn ? 'enc' : 'plain'}`
+    ? `${monthKey}:${encryptionOn ? 'enc' : 'plain'}:${tag}`
     : '';
 
   const [snapshot, setSnapshot] = useState<DailySnapshot>(() =>
@@ -127,18 +132,19 @@ export const useFamilyDailyTotals = (
     }
 
     let cancelled = false;
-    const key = `${monthKey}:${encryptionOn ? 'enc' : 'plain'}`;
+    const key = `${monthKey}:${encryptionOn ? 'enc' : 'plain'}:${tag}`;
 
     if (cache.has(key)) {
       setSnapshot(cache.get(key)!);
       setLoading(false);
     } else {
+      setSnapshot(emptySnapshot());
       setLoading(true);
     }
 
     let promise = inFlight.get(key);
     if (!promise) {
-      promise = loadDaily(api, monthKey, encryptionOn).then((next) => {
+      promise = loadDaily(api, monthKey, encryptionOn, tag).then((next) => {
         cache.set(key, next);
         inFlight.delete(key);
         return next;
@@ -155,7 +161,7 @@ export const useFamilyDailyTotals = (
     return () => {
       cancelled = true;
     };
-  }, [api, monthKey, encryptionOn]);
+  }, [api, monthKey, encryptionOn, tag]);
 
   const partnerDaysFn = useMemo(
     () => (myUid: string) => partnerDaysWithSpend(snapshot.rows, myUid),

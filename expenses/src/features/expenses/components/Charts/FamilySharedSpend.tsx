@@ -19,6 +19,7 @@ import FamilyCategorySpendList from './FamilyCategorySpendList';
 import {
   categorySpendForMonth,
   resolveFamilyChartItems,
+  resolveFamilyMemberTotals,
 } from './familyTotals';
 import FamilyTotalsBanner from './FamilyTotalsBanner';
 import { useFamilySharedTotals } from './useFamilySharedTotals';
@@ -45,6 +46,9 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
     household,
     familyItems,
     memberTotals,
+    tagTotals,
+    tagMemberTotals,
+    tagRpcOk,
     sharedCategoryIds,
     loading,
     totalsSource,
@@ -55,7 +59,10 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
   const selectedTag = useStore(expenseStore, (s) => s.selectedTag ?? '');
   const dateRange = useStore(expenseStore, (s) => s.dateRange ?? null);
   const filteredRaw = useStore(expenseStore, (s) => s.filtered_raw);
-  const personalOnly = !!(textFilter.trim() || selectedTag.trim());
+  const personalOnly = !!(
+    textFilter.trim() ||
+    (selectedTag.trim() && !tagRpcOk)
+  );
 
   const initialKey = useMemo(() => {
     if (monthLabel) return labelToMonthKey(monthLabel);
@@ -70,11 +77,11 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
   }, [initialKey]);
 
   const personalFilteredItems = useMemo(() => {
-    if (!textFilter.trim() && !selectedTag.trim()) return [];
+    if (!textFilter.trim() && !(selectedTag.trim() && !tagRpcOk)) return [];
     return getAiItems(
       (filteredRaw as TransactionOrIncomeItem[] | undefined) ?? []
     );
-  }, [filteredRaw, textFilter, selectedTag]);
+  }, [filteredRaw, textFilter, selectedTag, tagRpcOk]);
 
   const chartItems = useMemo(
     () =>
@@ -86,6 +93,8 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
         textFilter,
         selectedTag,
         dateRange,
+        tagTotals,
+        tagRpcOk,
       }),
     [
       familyItems,
@@ -95,7 +104,20 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
       textFilter,
       selectedTag,
       dateRange,
+      tagTotals,
+      tagRpcOk,
     ]
+  );
+
+  const scopedMemberTotals = useMemo(
+    () =>
+      resolveFamilyMemberTotals({
+        memberTotals,
+        tagMemberTotals,
+        selectedTag,
+        tagRpcOk,
+      }),
+    [memberTotals, tagMemberTotals, selectedTag, tagRpcOk]
   );
 
   const monthKeys = useMemo(() => {
@@ -236,7 +258,7 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
             <FamilyCategorySpendList
               rows={rows}
               categoryTotal={total}
-              memberTotals={memberTotals}
+              memberTotals={scopedMemberTotals}
               members={household.members || []}
               myUid={myUid}
               monthKey={viewedKey}

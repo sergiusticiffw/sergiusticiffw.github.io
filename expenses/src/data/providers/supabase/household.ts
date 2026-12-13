@@ -3,6 +3,8 @@ import type {
   FamilyCategoryDailyTotal,
   FamilyCategoryMemberTotal,
   FamilyCategoryTotal,
+  FamilyTagMemberTotal,
+  FamilyTagTotal,
   Household,
   HouseholdActivityItem,
   HouseholdCategoryGoal,
@@ -667,4 +669,127 @@ export const listFamilyIncomeMemberTotals = async (
       }>
     ),
   };
+};
+
+const mapTagAggregateRows = (
+  rows: Array<{
+    category_id: string;
+    tag: string;
+    month: string;
+    total: number | string;
+  }>
+): FamilyTagTotal[] =>
+  rows
+    .map((row) => ({
+      category_id: String(row.category_id),
+      tag: String(row.tag || '')
+        .replace(/^#/, '')
+        .trim()
+        .toLowerCase(),
+      month: String(row.month),
+      total: Number(row.total) || 0,
+    }))
+    .filter(
+      (row) => row.total > 0 && row.month.length === 7 && row.tag.length > 0
+    );
+
+const mapTagMemberAggregateRows = (
+  rows: Array<{
+    category_id: string;
+    tag: string;
+    month: string;
+    user_id: string;
+    total: number | string;
+  }>
+): FamilyTagMemberTotal[] =>
+  rows
+    .map((row) => ({
+      category_id: String(row.category_id),
+      tag: String(row.tag || '')
+        .replace(/^#/, '')
+        .trim()
+        .toLowerCase(),
+      month: String(row.month),
+      user_id: String(row.user_id),
+      total: Number(row.total) || 0,
+    }))
+    .filter(
+      (row) =>
+        row.total > 0 &&
+        row.month.length === 7 &&
+        row.tag.length > 0 &&
+        row.user_id.length > 0
+    );
+
+export const listFamilyTagTotals = async (
+  supabase: SupabaseClient
+): Promise<ProviderResult<FamilyTagTotal[]>> => {
+  const { data, error } = await supabase.rpc('family_shared_tag_totals');
+  if (error) return { success: false, error: new Error(error.message) };
+  return {
+    success: true,
+    data: mapTagAggregateRows(
+      (data || []) as Array<{
+        category_id: string;
+        tag: string;
+        month: string;
+        total: number | string;
+      }>
+    ),
+  };
+};
+
+export const listFamilyTagMemberTotals = async (
+  supabase: SupabaseClient
+): Promise<ProviderResult<FamilyTagMemberTotal[]>> => {
+  const { data, error } = await supabase.rpc('family_shared_tag_member_totals');
+  if (error) return { success: false, error: new Error(error.message) };
+  return {
+    success: true,
+    data: mapTagMemberAggregateRows(
+      (data || []) as Array<{
+        category_id: string;
+        tag: string;
+        month: string;
+        user_id: string;
+        total: number | string;
+      }>
+    ),
+  };
+};
+
+export const listFamilyTagDailyTotals = async (
+  supabase: SupabaseClient,
+  month: string,
+  tag: string
+): Promise<ProviderResult<FamilyCategoryDailyTotal[]>> => {
+  const normalized = String(tag || '')
+    .replace(/^#/, '')
+    .trim()
+    .toLowerCase();
+  if (!month || month.length !== 7 || !normalized) {
+    return { success: true, data: [] };
+  }
+  const { data, error } = await supabase.rpc('family_shared_tag_daily_totals', {
+    p_month: month,
+    p_tag: normalized,
+  });
+  if (error) return { success: false, error: new Error(error.message) };
+  const raw = (data || []) as Array<Record<string, unknown>>;
+  const mapped = raw
+    .map((row) => ({
+      category_id: String(row.category_id ?? ''),
+      day: String(row.day ?? '').slice(0, 10),
+      user_id: String(row.user_id ?? row.userId ?? '').trim(),
+      total: Number(row.total) || 0,
+    }))
+    .filter(
+      (row) =>
+        row.total > 0 &&
+        row.day.length === 10 &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          row.user_id
+        )
+    );
+  return { success: true, data: mapped };
 };
