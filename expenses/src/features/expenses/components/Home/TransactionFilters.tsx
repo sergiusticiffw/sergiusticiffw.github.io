@@ -1,16 +1,31 @@
-import React, { useMemo, useCallback, useRef, useEffect } from 'react';
+import React, { useMemo, useCallback, useState, useRef, useEffect } from 'react';
 import { useLocalization } from '@shared/context/localization';
 import { useExpenseData } from '@stores/expenseStore';
-import { FiCalendar, FiGrid, FiSearch, FiTag, FiX } from 'react-icons/fi';
-import { useFilterFocus } from '@shared/hooks/useFilterFocus';
+import {
+  FiCalendar,
+  FiFilter,
+  FiGrid,
+  FiSearch,
+  FiTag,
+  FiX,
+} from 'react-icons/fi';
 import {
   getSuggestionTranslationKey,
   extractHashtags,
+  parseMonthString,
 } from '@shared/utils/utils';
 import { normalizeTag } from '@shared/hooks/useTags';
 import { sanitizeText } from '@shared/utils/sanitization';
 import { activeTags, tagGroups } from '../../../../tags/catalog';
 import { useTagCatalog } from '../../../../tags/store';
+import VaulDrawer from '@shared/components/VaulDrawer';
+import { localizeMonthKey } from '@shared/utils/monthLabel';
+import SearchSuggestionList from '@shared/components/SearchSuggestionList';
+import {
+  buildSearchSuggestions,
+  type SearchSuggestion,
+} from '@shared/utils/searchSuggestions';
+
 export type DateRangeValue = { start: string; end: string } | null;
 
 interface TransactionFiltersProps {
@@ -25,7 +40,39 @@ interface TransactionFiltersProps {
   onDateRangeChange: (value: DateRangeValue) => void;
   onClearFilters: () => void;
   onFilterPanelOpenChange?: (open: boolean) => void;
+  /** Jump Home month nav to a month key that still has matches. */
+  onJumpToMonth?: (monthKey: string) => void;
 }
+
+const TAG_PREVIEW_COUNT = 12;
+
+const toIsoDate = (d: Date) => {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const presetLast7Days = (): DateRangeValue => {
+  const end = new Date();
+  const start = new Date();
+  start.setDate(end.getDate() - 6);
+  return { start: toIsoDate(start), end: toIsoDate(end) };
+};
+
+const presetThisMonth = (): DateRangeValue => {
+  const now = new Date();
+  return {
+    start: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-01`,
+    end: toIsoDate(now),
+  };
+};
+
+const presetLast3Months = (): DateRangeValue => {
+  const end = new Date();
+  const start = new Date(end.getFullYear(), end.getMonth() - 2, 1);
+  return { start: toIsoDate(start), end: toIsoDate(end) };
+};
 
 const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   searchValue,
@@ -39,82 +86,77 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   onDateRangeChange,
   onClearFilters,
   onFilterPanelOpenChange,
+  onJumpToMonth,
 }) => {
-  const { t } = useLocalization();
+  const { t, language } = useLocalization();
   const { data } = useExpenseData();
   const catalog = useTagCatalog();
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const blurTimerRef = useRef<number | null>(null);
 
-  // Use reusable hooks
-  const filterContainerRef = useRef<HTMLDivElement>(null);
-  const {
-    isFilterFocused,
-    searchEditable,
-    handleFocus,
-    handleBlur: handleBlurFromHook,
-    handleChipClick,
-    handleSelection,
-    handleSearchPointerDown,
-  } = useFilterFocus();
-
-  const handleBlur = useCallback(
-    (e: React.FocusEvent) => {
-      const next = e.relatedTarget as Node | null;
-      if (next != null) {
-        if (filterContainerRef.current?.contains(next)) return;
-        handleBlurFromHook();
-        return;
-      }
-      setTimeout(() => {
-        const el = document.activeElement as Node | null;
-        if (filterContainerRef.current?.contains(el)) return;
-        handleBlurFromHook();
-      }, 200);
+  const setOpen = useCallback(
+    (open: boolean) => {
+      setSheetOpen(open);
+      onFilterPanelOpenChange?.(open);
+      if (!open) setTagsExpanded(false);
     },
-    [handleBlurFromHook]
+    [onFilterPanelOpenChange]
   );
 
+  const suggestions = useMemo(
+    () =>
+      buildSearchSuggestions(data.raw, searchValue, {
+        categoryLabels: categories,
+        itemType: 'transaction',
+        limit: 6,
+      }),
+    [data.raw, searchValue, categories]
+  );
+
+  const showSuggestions =
+    searchFocused && !sheetOpen && suggestions.length > 0;
+
   useEffect(() => {
-    if (!isFilterFocused) return;
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (target && filterContainerRef.current && !filterContainerRef.current.contains(target)) {
-        handleBlurFromHook();
-      }
+    setActiveSuggestion(-1);
+  }, [searchValue]);
+
+  useEffect(() => {
+    return () => {
+      if (blurTimerRef.current != null) window.clearTimeout(blurTimerRef.current);
     };
-    document.addEventListener('pointerdown', onPointerDown);
-    return () => document.removeEventListener('pointerdown', onPointerDown);
-  }, [isFilterFocused, handleBlurFromHook]);
+  }, []);
 
-  useEffect(() => {
-    onFilterPanelOpenChange?.(isFilterFocused);
-  }, [isFilterFocused, onFilterPanelOpenChange]);
-
-  const handleCategoryClick = useCallback(
-    (value: string) => {
-      if (value === categoryValue) {
-        onCategoryChange('');
-      } else {
-        onCategoryChange(value);
-        handleSelection();
-      }
+  const applySuggestion = useCallback(
+    (suggestion: SearchSuggestion) => {
+      onSearchChange(suggestion.label);
+      setSearchFocused(false);
+      setActiveSuggestion(-1);
     },
-    [categoryValue, onCategoryChange, handleSelection]
+    [onSearchChange]
   );
 
   const hasDateRange = !!(dateRange?.start && dateRange?.end);
+  const sheetFilterCount =
+    (categoryValue ? 1 : 0) + (selectedTag ? 1 : 0) + (hasDateRange ? 1 : 0);
   const hasFilters =
-    searchValue || categoryValue || selectedTag || hasDateRange;
+    !!searchValue || !!categoryValue || !!selectedTag || hasDateRange;
 
   const dateRangeLabel = useMemo(() => {
     if (!dateRange?.start || !dateRange?.end) return '';
     const fmt = (s: string) => {
       const d = new Date(s + 'T12:00:00');
-      return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+      return d.toLocaleDateString(undefined, {
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      });
     };
     return `${fmt(dateRange.start)} – ${fmt(dateRange.end)}`;
   }, [dateRange]);
 
-  // Get all available tags from transaction data (or category suggestions)
   const availableTags = useMemo(() => {
     if (categoryValue) {
       return activeTags(catalog, categoryValue).map(normalizeTag);
@@ -124,17 +166,14 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
       return [];
     }
 
-    // Extract all unique tags from transaction descriptions
     const tagsCount: Record<string, number> = {};
     const allExtractedTags = new Set<string>();
 
-    data.raw.forEach((item: any) => {
+    data.raw.forEach((item: { type?: string; field_description?: string; dsc?: string }) => {
       if (item.type === 'transaction') {
-        // Check both field_description and dsc fields
         const description = item.field_description || item.dsc || '';
         if (description) {
-          const tags = extractHashtags(description);
-          tags.forEach((tag) => {
+          extractHashtags(description).forEach((tag) => {
             allExtractedTags.add(tag);
             tagsCount[tag] = (tagsCount[tag] || 0) + 1;
           });
@@ -142,13 +181,15 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
       }
     });
 
-    // Return tags sorted by count (most used first)
     return Array.from(allExtractedTags).sort(
       (a, b) => (tagsCount[b] || 0) - (tagsCount[a] || 0)
     );
   }, [data.raw, categoryValue, catalog]);
 
-  // Helper function to find the original suggestion from a normalized tag
+  const visibleTags = tagsExpanded
+    ? availableTags
+    : availableTags.slice(0, TAG_PREVIEW_COUNT);
+
   const findOriginalSuggestion = (
     normalizedTag: string
   ): { suggestion: string; category: string } | null => {
@@ -162,234 +203,393 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
     return null;
   };
 
-  // Get selected tag label
-  const selectedTagLabel = selectedTag
-    ? (() => {
-        // Try to find original suggestion from normalized tag
-        const original = findOriginalSuggestion(selectedTag);
-        if (original) {
-          const translationKey = getSuggestionTranslationKey(
-            original.suggestion,
-            original.category
-          );
-          return t(translationKey) !== translationKey
-            ? t(translationKey)
-            : original.suggestion;
-        }
-        // If not found, try to convert cratime to spaces for display
-        return selectedTag.replace(/-/g, ' ');
-      })()
-    : '';
-
-  // Handle tag click with selection handling
-  const handleTagClick = useCallback(
+  const tagLabel = useCallback(
     (tag: string) => {
-      if (tag === selectedTag) {
-        onTagChange('');
-      } else {
-        onTagChange(tag);
-        handleSelection();
+      const original = findOriginalSuggestion(tag);
+      if (original) {
+        const translationKey = getSuggestionTranslationKey(
+          original.suggestion,
+          original.category
+        );
+        return t(translationKey) !== translationKey
+          ? t(translationKey)
+          : original.suggestion;
       }
+      return tag.replace(/-/g, ' ');
     },
-    [selectedTag, onTagChange, handleSelection]
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- catalog via findOriginalSuggestion
+    [catalog, t]
   );
 
-  // Filter out "All categories" option
+  const selectedTagLabel = selectedTag ? tagLabel(selectedTag) : '';
   const categoryChips = categories.filter((cat) => cat.value !== '');
-
-  // Get selected category label
   const selectedCategoryLabel = categoryValue
     ? categories.find((cat) => cat.value === categoryValue)?.label
     : '';
 
-  const searchBar =
-    'flex items-center bg-white/[0.05] rounded-2xl px-4 gap-3 w-full transition-all duration-200 focus-within:bg-white/[0.08] focus-within:ring-2 focus-within:ring-white/20 focus-within:ring-inset border border-white/[0.08] focus-within:border-white/20';
-  const chipBase =
-    'flex items-center gap-1.5 text-xs font-medium py-2 px-3 rounded-2xl whitespace-nowrap shrink-0 cursor-pointer transition-all duration-200 border border-white/20';
-  const monthChip =
-    'bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)] [&_svg]:text-[0.75rem] hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]';
-  const categoryChip =
-    'bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)] hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]';
-  const tagChipStyle =
-    'bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)] hover:opacity-90 hover:scale-[1.02] active:scale-[0.98]';
+  const hitSummary = useMemo(() => {
+    const grouped = data.filtered?.groupedData;
+    if (!grouped) return null;
+    const months = Object.keys(grouped)
+      .filter((key) => (grouped[key]?.length ?? 0) > 0)
+      .sort((a, b) => {
+        const da = parseMonthString(a);
+        const db = parseMonthString(b);
+        if (!da || !db) return 0;
+        return db.getTime() - da.getTime();
+      });
+    const total =
+      data.filtered_raw?.length ??
+      months.reduce((sum, key) => sum + (grouped[key]?.length ?? 0), 0);
+    return { total, months };
+  }, [data.filtered, data.filtered_raw]);
+
+  const handleCategoryClick = useCallback(
+    (value: string) => {
+      onCategoryChange(value === categoryValue ? '' : value);
+      setOpen(false);
+    },
+    [categoryValue, onCategoryChange, setOpen]
+  );
+
+  const handleTagClick = useCallback(
+    (tag: string) => {
+      onTagChange(tag === selectedTag ? '' : tag);
+      setOpen(false);
+    },
+    [selectedTag, onTagChange, setOpen]
+  );
+
+  const applyDatePreset = useCallback(
+    (range: DateRangeValue) => {
+      onDateRangeChange(range);
+      setOpen(false);
+    },
+    [onDateRangeChange, setOpen]
+  );
+
   const chipActive =
-    'rounded-xl py-2.5 px-4 text-sm font-medium cursor-pointer transition-all duration-200 border-0 bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)] shadow-[0_2px_8px_var(--color-app-accent-shadow)] hover:opacity-95 hover:shadow-[0_2px_12px_var(--color-app-accent-shadow)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-app-bg)]';
+    'rounded-xl py-2.5 px-4 text-sm font-medium cursor-pointer transition-all duration-200 border-0 bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)] shadow-[0_2px_8px_var(--color-app-accent-shadow)]';
   const chipInactive =
-    'rounded-xl py-2.5 px-4 text-sm cursor-pointer transition-all duration-200 border border-white/[0.12] bg-white/[0.06] text-app-secondary hover:bg-white/[0.1] hover:text-app-primary hover:border-white/[0.18] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-app-accent)]/30 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-app-bg)]';
-  const tagChipSelected = chipActive;
+    'rounded-xl py-2.5 px-4 text-sm cursor-pointer transition-all duration-200 border border-white/[0.12] bg-white/[0.06] text-app-secondary hover:bg-white/[0.1] hover:text-app-primary';
+  const pillChip =
+    'inline-flex items-center gap-1.5 max-w-full text-xs font-medium py-1.5 px-2.5 rounded-xl whitespace-nowrap shrink-0 border-0 bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-[var(--color-btn-on-accent)]';
+  const presetChip =
+    'rounded-xl py-2 px-3 text-xs font-medium cursor-pointer border border-white/[0.12] bg-white/[0.06] text-app-secondary hover:bg-white/[0.1] hover:text-app-primary';
 
   return (
-    <div
-      ref={filterContainerRef}
-      className={`relative w-full flex flex-col gap-3 mb-6 overflow-x-hidden max-w-full ${
-        isFilterFocused ? 'z-[1100]' : 'z-0'
-      }`}
-      role="search"
-    >
-      <div className={searchBar}>
-        <FiSearch
-          className="pointer-events-none text-app-placeholder/70 text-lg shrink-0 relative top-px"
-          aria-hidden
-        />
-
-        {categoryValue && !isFilterFocused && (
-          <div
-            className={`${chipBase} ${categoryChip}`}
-            onClick={handleChipClick}
-            onKeyDown={(e) => e.key === 'Enter' && handleChipClick()}
-            role="button"
-            tabIndex={0}
-            aria-label={selectedCategoryLabel}
-          >
-            {selectedCategoryLabel}
+    <div className="relative w-full flex flex-col gap-2.5 mb-2 max-w-full" role="search">
+      <div className="flex items-center gap-2 w-full">
+        <div className="relative flex-1 min-w-0">
+          <div className="flex items-center w-full bg-white/[0.05] rounded-2xl px-3 gap-2 border border-white/[0.08] focus-within:bg-white/[0.08] focus-within:ring-2 focus-within:ring-white/20 focus-within:ring-inset focus-within:border-white/20 transition-all duration-200">
+            <FiSearch
+              className="pointer-events-none text-app-placeholder/70 text-lg shrink-0"
+              aria-hidden
+            />
+            <input
+              type="search"
+              value={searchValue}
+              onChange={(e) => {
+                onSearchChange(sanitizeText(e.target.value));
+              }}
+              onFocus={() => {
+                if (blurTimerRef.current != null) {
+                  window.clearTimeout(blurTimerRef.current);
+                  blurTimerRef.current = null;
+                }
+                setSearchFocused(true);
+              }}
+              onBlur={() => {
+                blurTimerRef.current = window.setTimeout(() => {
+                  setSearchFocused(false);
+                  setActiveSuggestion(-1);
+                }, 150);
+              }}
+              onKeyDown={(e) => {
+                if (!showSuggestions) return;
+                if (e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  setActiveSuggestion((i) =>
+                    i < suggestions.length - 1 ? i + 1 : 0
+                  );
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  setActiveSuggestion((i) =>
+                    i <= 0 ? suggestions.length - 1 : i - 1
+                  );
+                } else if (e.key === 'Enter' && activeSuggestion >= 0) {
+                  e.preventDefault();
+                  applySuggestion(suggestions[activeSuggestion]);
+                } else if (e.key === 'Escape') {
+                  setSearchFocused(false);
+                  setActiveSuggestion(-1);
+                }
+              }}
+              placeholder={t('filters.search')}
+              className="flex-1 bg-transparent border-none py-3.5 text-app-primary text-[0.95rem] outline-none min-w-0 placeholder:text-app-placeholder focus:outline-none"
+              aria-label={t('filters.search')}
+              aria-autocomplete="list"
+              aria-expanded={showSuggestions}
+              autoComplete="off"
+              enterKeyHint="search"
+            />
+            {searchValue ? (
+              <button
+                type="button"
+                onClick={() => onSearchChange('')}
+                className="flex size-9 shrink-0 items-center justify-center rounded-xl text-app-muted hover:text-app-primary hover:bg-white/10"
+                aria-label={t('common.clear')}
+              >
+                <FiX className="text-lg" aria-hidden />
+              </button>
+            ) : null}
           </div>
-        )}
+          {showSuggestions ? (
+            <SearchSuggestionList
+              suggestions={suggestions}
+              activeIndex={activeSuggestion}
+              onSelect={applySuggestion}
+              onHoverIndex={setActiveSuggestion}
+            />
+          ) : null}
+        </div>
 
-        {selectedTag && !isFilterFocused && (
-          <div
-            className={`${chipBase} ${tagChipStyle}`}
-            onClick={handleChipClick}
-            onKeyDown={(e) => e.key === 'Enter' && handleChipClick()}
-            role="button"
-            tabIndex={0}
-            aria-label={selectedTagLabel}
-          >
-            {selectedTagLabel}
-          </div>
-        )}
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`relative flex size-12 shrink-0 items-center justify-center rounded-2xl border transition-colors ${
+            sheetFilterCount > 0
+              ? 'border-[var(--color-app-accent)]/50 bg-[var(--color-app-accent)]/20 text-[var(--color-app-accent)]'
+              : 'border-white/[0.12] bg-white/[0.06] text-app-secondary hover:bg-white/[0.1] hover:text-app-primary'
+          }`}
+          aria-label={t('filters.openFilters')}
+          aria-expanded={sheetOpen}
+        >
+          <FiFilter className="text-lg" aria-hidden />
+          {sheetFilterCount > 0 ? (
+            <span className="absolute -top-1 -right-1 flex size-5 items-center justify-center rounded-full bg-[var(--color-app-accent)] text-[10px] font-bold text-[var(--color-btn-on-accent)]">
+              {sheetFilterCount}
+            </span>
+          ) : null}
+        </button>
 
-        {hasDateRange && !isFilterFocused && (
-          <div
-            className={`${chipBase} ${monthChip}`}
-            onClick={handleChipClick}
-            onKeyDown={(e) => e.key === 'Enter' && handleChipClick()}
-            role="button"
-            tabIndex={0}
-            aria-label={dateRangeLabel}
-            title={dateRangeLabel}
-          >
-            <FiCalendar aria-hidden />
-            <span className="truncate max-w-[140px]">{dateRangeLabel}</span>
-          </div>
-        )}
-
-        <input
-          type="search"
-          value={searchValue}
-          readOnly={!searchEditable}
-          inputMode={searchEditable ? 'search' : 'none'}
-          onChange={(e) => {
-            const sanitizedValue = sanitizeText(e.target.value);
-            onSearchChange(sanitizedValue);
-          }}
-          onPointerDown={handleSearchPointerDown}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          placeholder={
-            categoryValue || selectedTag || hasDateRange
-              ? t('filters.searchInMonthCategory')
-              : t('filters.search')
-          }
-          className="flex-1 bg-transparent border-none py-4 text-app-primary text-[0.95rem] outline-none min-w-0 placeholder:text-app-placeholder focus:outline-none"
-          aria-label={t('filters.search')}
-          autoComplete="off"
-        />
-
-        {hasFilters && (
+        {hasFilters ? (
           <button
             type="button"
             onClick={onClearFilters}
-            className="flex items-center gap-1.5 shrink-0 py-2 px-3 rounded-xl border border-transparent text-app-muted hover:text-app-primary hover:bg-app-surface-hover transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-app-accent)]/30 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-app-bg)]"
+            className="flex size-12 shrink-0 items-center justify-center rounded-2xl border border-transparent text-app-muted hover:text-app-primary hover:bg-app-surface-hover sm:w-auto sm:px-3 sm:gap-1.5"
             title={t('filters.clearAll')}
             aria-label={t('filters.clearAll')}
           >
             <FiX className="text-lg" aria-hidden />
-            <span className="text-xs font-medium hidden sm:inline">{t('filters.clear')}</span>
+            <span className="text-xs font-medium hidden sm:inline">
+              {t('filters.clear')}
+            </span>
           </button>
-        )}
+        ) : null}
       </div>
 
-      {isFilterFocused && (
-        <div
-          className="flex flex-col gap-0 min-h-0 max-h-[min(480px,65vh)] overflow-x-hidden w-full max-w-full overflow-y-auto rounded-2xl border border-white/[0.1] bg-white/[0.06] shadow-[0_8px_32px_rgba(0,0,0,0.4)] animate-[slideDown_0.2s_ease-out]
-            [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-white/[0.04] [&::-webkit-scrollbar-thumb]:bg-white/20 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-white/30"
-          role="region"
-          aria-label={t('filters.categories')}
-        >
+      {(categoryValue || selectedTag || hasDateRange) && (
+        <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {categoryValue ? (
+            <div className={pillChip}>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 min-w-0 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => setOpen(true)}
+                aria-label={selectedCategoryLabel}
+              >
+                <FiGrid className="opacity-80 shrink-0" aria-hidden />
+                <span className="truncate max-w-[120px]">{selectedCategoryLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="shrink-0 opacity-80 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => onCategoryChange('')}
+                aria-label={t('common.clear')}
+              >
+                <FiX />
+              </button>
+            </div>
+          ) : null}
+          {selectedTag ? (
+            <div className={pillChip}>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 min-w-0 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => setOpen(true)}
+                aria-label={selectedTagLabel}
+              >
+                <FiTag className="opacity-80 shrink-0" aria-hidden />
+                <span className="truncate max-w-[120px]">{selectedTagLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="shrink-0 opacity-80 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => onTagChange('')}
+                aria-label={t('common.clear')}
+              >
+                <FiX />
+              </button>
+            </div>
+          ) : null}
+          {hasDateRange ? (
+            <div className={pillChip}>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 min-w-0 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => setOpen(true)}
+                aria-label={dateRangeLabel}
+              >
+                <FiCalendar className="opacity-80 shrink-0" aria-hidden />
+                <span className="truncate max-w-[140px]">{dateRangeLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="shrink-0 opacity-80 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => onDateRangeChange(null)}
+                aria-label={t('common.clear')}
+              >
+                <FiX />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      {hitSummary && (
+        <div className="flex flex-col gap-2">
+          <p className="m-0 text-xs text-app-muted">
+            {`${hitSummary.total} ${
+              hitSummary.total === 1
+                ? t('common.transaction')
+                : t('common.transactions')
+            } · ${hitSummary.months.length} ${
+              hitSummary.months.length === 1
+                ? t('filters.monthSingular')
+                : t('filters.months')
+            }`}
+          </p>
+          {hitSummary.months.length > 1 && onJumpToMonth ? (
+            <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              {hitSummary.months.map((monthKey) => (
+                <button
+                  key={monthKey}
+                  type="button"
+                  className={presetChip}
+                  onClick={() => onJumpToMonth(monthKey)}
+                >
+                  {localizeMonthKey(monthKey, language)}
+                </button>
+              ))}
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      <VaulDrawer
+        show={sheetOpen}
+        onClose={() => setOpen(false)}
+        title={t('filters.title')}
+      >
+        <div className="flex flex-col gap-6">
           {categoryChips.length > 0 && (
-            <div className="flex flex-col gap-3 flex-shrink-0 px-4 py-4 border-b border-white/[0.06]">
+            <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-app-muted [&_svg]:size-3.5 [&_svg]:text-[var(--color-app-accent)]">
                 <FiGrid aria-hidden />
                 {t('filters.categories')}
               </div>
-              <div className="flex flex-wrap gap-2 overflow-x-hidden w-full max-w-full">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {categoryChips.map((category) => (
                   <button
                     key={category.value}
                     type="button"
                     onClick={() => handleCategoryClick(category.value)}
-                    className={category.value === categoryValue ? chipActive : chipInactive}
+                    className={
+                      category.value === categoryValue
+                        ? chipActive
+                        : chipInactive
+                    }
                     aria-pressed={category.value === categoryValue}
                   >
                     {category.label}
                   </button>
                 ))}
               </div>
-            </div>
+            </section>
           )}
 
           {availableTags.length > 0 && (
-            <div className="flex flex-col gap-3 flex-shrink-0 px-4 py-4 border-b border-white/[0.06]">
+            <section className="flex flex-col gap-3">
               <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-app-muted [&_svg]:size-3.5 [&_svg]:text-[var(--color-app-accent)]">
                 <FiTag aria-hidden />
-                {t('filters.tags') || 'Tags'}
+                {t('filters.tags')}
               </div>
-              <div className="flex flex-wrap gap-2 overflow-x-hidden w-full max-w-full">
+              <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                 <button
                   type="button"
                   onClick={() => handleTagClick('')}
-                  className={!selectedTag ? tagChipSelected : chipInactive}
+                  className={!selectedTag ? chipActive : chipInactive}
                   aria-pressed={!selectedTag}
                 >
-                  {t('filters.all') || 'All'}
+                  {t('filters.all')}
                 </button>
-                {availableTags.map((tag) => {
+                {visibleTags.map((tag) => {
                   const isSelected = selectedTag === tag;
-                  const original = findOriginalSuggestion(tag);
-                  let label = tag;
-                  if (original) {
-                    const translationKey = getSuggestionTranslationKey(
-                      original.suggestion,
-                      original.category
-                    );
-                    label =
-                      t(translationKey) !== translationKey
-                        ? t(translationKey)
-                        : original.suggestion;
-                  } else {
-                    label = tag.replace(/-/g, ' ');
-                  }
                   return (
                     <button
                       key={tag}
                       type="button"
                       onClick={() => handleTagClick(tag)}
-                      className={isSelected ? tagChipSelected : chipInactive}
+                      className={isSelected ? chipActive : chipInactive}
                       aria-pressed={isSelected}
                     >
-                      {label}
+                      {tagLabel(tag)}
                     </button>
                   );
                 })}
               </div>
-            </div>
+              {availableTags.length > TAG_PREVIEW_COUNT ? (
+                <button
+                  type="button"
+                  className="self-start text-xs font-medium text-[var(--color-app-accent)]"
+                  onClick={() => setTagsExpanded((v) => !v)}
+                >
+                  {tagsExpanded
+                    ? t('filters.showLessTags')
+                    : t('filters.showMoreTags')}
+                </button>
+              ) : null}
+            </section>
           )}
 
-          {/* Date range - after Tags */}
-          <div className="flex flex-col gap-3 flex-shrink-0 px-4 py-4 border-b border-white/[0.06]">
+          <section className="flex flex-col gap-3">
             <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-app-muted [&_svg]:size-3.5 [&_svg]:text-[var(--color-app-accent)]">
               <FiCalendar aria-hidden />
               {t('filters.dateRange')}
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                className={presetChip}
+                onClick={() => applyDatePreset(presetLast7Days())}
+              >
+                {t('filters.presetLast7')}
+              </button>
+              <button
+                type="button"
+                className={presetChip}
+                onClick={() => applyDatePreset(presetThisMonth())}
+              >
+                {t('filters.presetThisMonth')}
+              </button>
+              <button
+                type="button"
+                className={presetChip}
+                onClick={() => applyDatePreset(presetLast3Months())}
+              >
+                {t('filters.presetLast3Months')}
+              </button>
             </div>
             <div className="flex flex-col gap-3">
               <div className="flex flex-col gap-1.5">
@@ -402,11 +602,18 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
                   onChange={(e) => {
                     const start = e.target.value;
                     const end = dateRange?.end ?? '';
-                    if (!start && !end) onDateRangeChange(null);
-                    else {
-                      const defaultEnd = start ? (start > new Date().toISOString().slice(0, 10) ? start : new Date().toISOString().slice(0, 10)) : '';
-                      onDateRangeChange({ start, end: end || defaultEnd });
+                    if (!start && !end) {
+                      onDateRangeChange(null);
+                      return;
                     }
+                    const defaultEnd = start
+                      ? start > new Date().toISOString().slice(0, 10)
+                        ? start
+                        : new Date().toISOString().slice(0, 10)
+                      : '';
+                    const next = { start, end: end || defaultEnd };
+                    onDateRangeChange(next);
+                    if (next.start && next.end) setOpen(false);
                   }}
                   className="min-h-11 w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3 py-2.5 text-app-primary text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-app-accent)]/40 focus:border-white/20"
                   aria-label={t('filters.dateFrom')}
@@ -422,8 +629,13 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
                   onChange={(e) => {
                     const end = e.target.value;
                     const start = dateRange?.start ?? '';
-                    if (!start && !end) onDateRangeChange(null);
-                    else onDateRangeChange({ start: start || end, end });
+                    if (!start && !end) {
+                      onDateRangeChange(null);
+                      return;
+                    }
+                    const next = { start: start || end, end };
+                    onDateRangeChange(next);
+                    if (next.start && next.end) setOpen(false);
                   }}
                   min={dateRange?.start}
                   className="min-h-11 w-full rounded-xl border border-white/[0.12] bg-white/[0.06] px-3 py-2.5 text-app-primary text-sm focus:outline-none focus:ring-2 focus:ring-[var(--color-app-accent)]/40 focus:border-white/20"
@@ -431,9 +643,9 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
                 />
               </div>
             </div>
-          </div>
+          </section>
         </div>
-      )}
+      </VaulDrawer>
     </div>
   );
 };

@@ -3,6 +3,7 @@ import {
   getStoredCurrentUser,
   getStoredToken,
 } from '@shared/utils/authStorage';
+import { matchesTextFilter } from '@shared/utils/filterMatch';
 import {
   AuthState,
   ActionType,
@@ -140,10 +141,8 @@ const applyFilters = (
   }
 
   if (textFilter) {
-    const textFilterLower = textFilter.toLowerCase();
-    filtered = filtered.filter(
-      (item: TransactionOrIncomeItem) =>
-        item.dsc && item.dsc.toLowerCase().includes(textFilterLower)
+    filtered = filtered.filter((item: TransactionOrIncomeItem) =>
+      matchesTextFilter(item, textFilter)
     );
   }
 

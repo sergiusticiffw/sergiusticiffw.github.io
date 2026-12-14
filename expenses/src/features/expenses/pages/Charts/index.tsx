@@ -10,6 +10,7 @@ import TransactionForm from '@features/expenses/components/TransactionForm';
 import LoadingSpinner from '@shared/components/Common/LoadingSpinner';
 import NoData from '@shared/components/Common/NoData';
 import { FiPlus, FiBarChart2 } from 'react-icons/fi';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import MonthlySavingsTrend from '@features/expenses/components/Charts/MonthlySavingsTrend';
 import MonthlyTotals from '@features/expenses/components/Charts/MonthlyTotals';
 import SavingsHistory from '@features/expenses/components/Charts/SavingsHistory';
@@ -54,6 +55,7 @@ const Charts = () => {
   const [transactionFormSubmitting, setTransactionFormSubmitting] =
     useState(false);
   const [searchText, setSearchText] = useState(data.textFilter ?? '');
+  const debouncedSearchText = useDebouncedValue(searchText, 280);
   const [selectedCategory, setSelectedCategory] = useState(data.category ?? '');
   const [selectedTag, setSelectedTag] = useState(data.selectedTag ?? '');
   const [dateRange, setDateRange] = useState<DateRangeValue>(data.dateRange ?? null);
@@ -78,19 +80,19 @@ const Charts = () => {
       window.removeEventListener('expenses:prefs-applied', refresh);
   }, []);
 
-  // Update filters in context
+  // Update filters in context (search debounced)
   useEffect(() => {
     if (!loading && !noData) {
       dataDispatch({
         type: 'FILTER_DATA',
         category: selectedCategory,
-        textFilter: searchText,
+        textFilter: debouncedSearchText,
         selectedTag: selectedTag,
         dateRange: dateRange ?? null,
       });
     }
   }, [
-    searchText,
+    debouncedSearchText,
     selectedCategory,
     selectedTag,
     dateRange,

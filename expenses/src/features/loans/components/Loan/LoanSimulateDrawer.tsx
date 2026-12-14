@@ -8,7 +8,6 @@ import type { ApiLoan, ApiPaymentItem, LoanPaymentsEntry } from '@shared/type/ty
 import {
   getLoanSimulator,
   progressAtDate,
-  progressOfResult,
   type ExtraStrategy,
 } from '../../../../ai/loanScenarios';
 import {
@@ -109,7 +108,6 @@ const LoanSimulateDrawer = ({
     'monthly_extra'
   );
 
-  const [compareProgressDateInput, setCompareProgressDateInput] = useState('');
   const date = dateInput || simulator?.defaultDate() || '';
   const amount = parseAmount(amountInput);
   const rate = parseRate(rateInput);
@@ -423,21 +421,6 @@ const LoanSimulateDrawer = ({
 
   const progressPoint =
     mode === 'progress' && dateInTerm ? progressAtDate(simulator, date) : null;
-
-  // Progress comparison uses its own date, kept inside the loan term.
-  const rawProgressDate = compareProgressDateInput || simulator.defaultDate();
-  const progressDate =
-    rawProgressDate < simulator.startIso
-      ? simulator.startIso
-      : rawProgressDate > simulator.endIso
-        ? simulator.endIso
-        : rawProgressDate;
-  const baselineProgress = metrics
-    ? progressOfResult(metrics.baseline, progressDate)
-    : null;
-  const scenarioProgress = metrics
-    ? progressOfResult(metrics.scenario, progressDate)
-    : null;
 
   const strategyOptions: {
     value: ExtraStrategy;
@@ -883,81 +866,6 @@ const LoanSimulateDrawer = ({
                   : '-'}
               </span>
             </div>
-
-            {baselineProgress && scenarioProgress && (
-              <>
-                <div className="form-group mt-4">
-                  <label htmlFor="simulate-progress-date">
-                    {t('simulate.progressDate')}
-                  </label>
-                  <input
-                    id="simulate-progress-date"
-                    className="form-input"
-                    type="date"
-                    value={progressDate}
-                    min={simulator.startIso}
-                    max={simulator.endIso}
-                    onChange={(e) => setCompareProgressDateInput(e.target.value)}
-                  />
-                </div>
-                <div className="mt-2 grid grid-cols-[1fr_auto_auto] items-center gap-x-4 gap-y-3 text-sm">
-                  <span />
-                  <span className="text-xs font-semibold uppercase tracking-wide text-app-muted">
-                    {t('simulate.current')}
-                  </span>
-                  <span className="text-xs font-semibold uppercase tracking-wide text-app-muted">
-                    {scenarioColumnLabel}
-                  </span>
-                  <span className="text-app-secondary">{t('simulate.progressBar')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(baselineProgress.progressPercent)}%
-                  </span>
-                  <span className="text-right tabular-nums text-[var(--color-app-accent)]">
-                    {formatNumber(scenarioProgress.progressPercent)}%
-                  </span>
-
-                  <span className="text-app-secondary">{t('simulate.principalRepaid')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(baselineProgress.principalRepaidPercent)}%
-                  </span>
-                  <span className="text-right tabular-nums text-[var(--color-app-accent)]">
-                    {formatNumber(scenarioProgress.principalRepaidPercent)}%
-                  </span>
-
-                  <span className="text-app-secondary">{t('simulate.remainingPrincipal')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(baselineProgress.remainingPrincipal)}
-                  </span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(scenarioProgress.remainingPrincipal)}
-                  </span>
-
-                  <span className="text-app-secondary">{t('simulate.installmentsDue')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {baselineProgress.installmentsDue}
-                  </span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {scenarioProgress.installmentsDue}
-                  </span>
-
-                  <span className="text-app-secondary">{t('simulate.remainingInterest')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(baselineProgress.remainingInterest)}
-                  </span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(scenarioProgress.remainingInterest)}
-                  </span>
-
-                  <span className="text-app-secondary">{t('simulate.dailyInterest')}</span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(baselineProgress.dailyInterest)}
-                  </span>
-                  <span className="text-right tabular-nums text-app-primary">
-                    {formatNumber(scenarioProgress.dailyInterest)}
-                  </span>
-                </div>
-              </>
-            )}
 
             <div className="mt-4 space-y-2 border-t border-white/10 pt-3 text-sm">
               {metrics.interestSaved > 0 && (

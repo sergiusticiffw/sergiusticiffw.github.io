@@ -28,6 +28,7 @@ import YearIncomeAverageTrend from '@features/incomes/components/Income/YearInco
 import IncomeExpensesPerYearBarChart from '@features/incomes/components/Income/IncomeExpensesPerYearBarChart';
 import { usePendingSyncIds } from '@shared/hooks/usePendingSyncIds';
 import { useHorizontalMonthSwipe } from '@shared/hooks/useHorizontalMonthSwipe';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import {
   PageHeader,
   Loader,
@@ -41,6 +42,7 @@ import { PAGE_CONTAINER_CLASS, BTN_SUBMIT_CLASS, FAB_CLASS } from '@shared/utils
 import { IconButton, cn } from '@shared/ui';
 import { notificationType } from '@shared/utils/constants';
 import { TransactionOrIncomeItem } from '@shared/type/types';
+import { matchesTextFilter } from '@shared/utils/filterMatch';
 import {
   FiPlus,
   FiEdit2,
@@ -109,6 +111,7 @@ const Income = () => {
     selectedTag: '',
     dateRange: null,
   });
+  const debouncedTextFilter = useDebouncedValue(filters.textFilter, 280);
   const apiClient = useApiClient();
 
   // Event-driven pending sync tracking (no polling)
@@ -127,39 +130,46 @@ const Income = () => {
     field_description: '',
   });
 
-  // Filter income data based on current filters
+  // Filter income data based on current filters (text debounced)
   const filteredIncomeData = useMemo(() => {
     if (!data.incomeData) return [];
 
     return data.incomeData.filter((item: TransactionOrIncomeItem) => {
-      // Text filter
       if (
-        filters.textFilter &&
-        !item.dsc.toLowerCase().includes(filters.textFilter.toLowerCase())
+        debouncedTextFilter &&
+        !matchesTextFilter(item, debouncedTextFilter)
       ) {
         return false;
       }
 
-      // Tag filter
       if (filters.selectedTag) {
         if (!hasTag(item, filters.selectedTag)) {
           return false;
         }
       }
 
-      // Date range filter
       if (filters.dateRange?.start && filters.dateRange?.end) {
         if (!item.dt) return false;
         const y = new Date(item.dt).getFullYear();
         const m = String(new Date(item.dt).getMonth() + 1).padStart(2, '0');
         const d = String(new Date(item.dt).getDate()).padStart(2, '0');
         const itemDate = `${y}-${m}-${d}`;
-        if (itemDate < filters.dateRange.start || itemDate > filters.dateRange.end) return false;
+        if (
+          itemDate < filters.dateRange.start ||
+          itemDate > filters.dateRange.end
+        ) {
+          return false;
+        }
       }
 
       return true;
     });
-  }, [data.incomeData, filters]);
+  }, [
+    data.incomeData,
+    debouncedTextFilter,
+    filters.selectedTag,
+    filters.dateRange,
+  ]);
 
   const groupedIncomeByMonth = useMemo(() => {
     const grouped: Record<string, TransactionOrIncomeItem[]> = {};
@@ -205,6 +215,11 @@ const Income = () => {
     filters.selectedTag ||
     (filters.dateRange?.start && filters.dateRange?.end)
   );
+  const storeFiltersActive = !!(
+    debouncedTextFilter ||
+    filters.selectedTag ||
+    (filters.dateRange?.start && filters.dateRange?.end)
+  );
 
   // Open on the current month once data is available, as Home does. Index 0 is
   // the newest month with data, which can be a future-dated record.
@@ -212,18 +227,25 @@ const Income = () => {
   useEffect(() => {
     if (openedOnCurrentMonth.current || incomeMonths.length === 0) return;
     openedOnCurrentMonth.current = true;
-    if (hasActiveFilters) return;
+    if (storeFiltersActive) return;
     const now = new Date();
     const todayKey = `${ENGLISH_MONTH_NAMES[now.getMonth()]} ${now.getFullYear()}`;
     const index = incomeMonths.indexOf(todayKey);
     if (index > 0) setCurrentMonthIndex(index);
-  }, [incomeMonths, hasActiveFilters]);
+  }, [incomeMonths, storeFiltersActive]);
 
+  // With filters on, incomeMonths only has matching months — open newest hit.
   useEffect(() => {
-    if (hasActiveFilters) {
+    if (storeFiltersActive && incomeMonths.length > 0) {
       setCurrentMonthIndex(0);
     }
-  }, [filters.textFilter, filters.selectedTag, filters.dateRange, hasActiveFilters]);
+  }, [
+    debouncedTextFilter,
+    filters.selectedTag,
+    filters.dateRange,
+    storeFiltersActive,
+    incomeMonths.length,
+  ]);
 
   const handleFilterChange = useCallback(
     (newFilters: {
@@ -443,6 +465,12 @@ const Income = () => {
           })
         }
         onFilterPanelOpenChange={setFilterPanelOpen}
+        hitTotal={filteredIncomeData.length}
+        hitMonths={storeFiltersActive ? incomeMonths : undefined}
+        onJumpToMonth={(monthKey) => {
+          const idx = incomeMonths.indexOf(monthKey);
+          if (idx >= 0) setCurrentMonthIndex(idx);
+        }}
       />
 
       {/* Income Stats Cards — calendar mode scopes total to the month in view */}

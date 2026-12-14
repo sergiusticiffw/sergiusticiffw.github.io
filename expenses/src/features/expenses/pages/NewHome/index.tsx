@@ -16,7 +16,9 @@ import { getCategories, notificationType } from '@shared/utils/constants';
 import { localizeMonthKey } from '@shared/utils/monthLabel';
 import { usePendingSyncIds } from '@shared/hooks/usePendingSyncIds';
 import { useHorizontalMonthSwipe } from '@shared/hooks/useHorizontalMonthSwipe';
+import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import TransactionFilters, { DateRangeValue } from '@features/expenses/components/Home/TransactionFilters';
+import { matchesTextFilter } from '@shared/utils/filterMatch';
 import VoiceEntryButton from '@features/expenses/components/Home/VoiceEntryButton';
 import { TransactionsList } from '@shared/components/TransactionsList';
 import { HeroSpendCard } from '@shared/components/HeroSpendCard';
@@ -94,6 +96,7 @@ const NewHome = () => {
   const noData = data.groupedData === null;
   const loading = data.loading;
   const [searchText, setSearchText] = useState(data.textFilter ?? '');
+  const debouncedSearchText = useDebouncedValue(searchText, 280);
   const [selectedCategory, setSelectedCategory] = useState(data.category ?? '');
   const [selectedTag, setSelectedTag] = useState(data.selectedTag ?? '');
   const [dateRange, setDateRange] = useState<DateRangeValue>(data.dateRange ?? null);
@@ -154,16 +157,22 @@ const NewHome = () => {
     }
   }, [noData, apiClient, dataDispatch]);
 
-  // Update filters in context
+  // Update filters in context (text is debounced to avoid refiltering every keystroke)
   useEffect(() => {
     dataDispatch({
       type: 'FILTER_DATA',
       category: selectedCategory,
-      textFilter: searchText,
+      textFilter: debouncedSearchText,
       selectedTag: selectedTag,
       dateRange: dateRange ?? null,
     });
-  }, [searchText, selectedCategory, selectedTag, dateRange, dataDispatch]);
+  }, [
+    debouncedSearchText,
+    selectedCategory,
+    selectedTag,
+    dateRange,
+    dataDispatch,
+  ]);
 
   const items = data.filtered || data;
   const localizedCategories = getCategories();
@@ -199,6 +208,7 @@ const NewHome = () => {
 
   const hasDateRangeFilter = !!(dateRange?.start && dateRange?.end);
   const storeHasDateRange = !!(data.dateRange?.start && data.dateRange?.end);
+  // Immediate for UI (empty states / hero); store uses debouncedSearchText.
   const filtersActive = !!(
     searchText ||
     selectedCategory ||
@@ -238,10 +248,10 @@ const NewHome = () => {
       data.selectedTag ||
       storeHasDateRange
     );
-    // Wait until local filter inputs match the store so we resolve against the
-    // filtered (or cleared) groupedData, not a stale unfiltered snapshot.
+    // Wait until debounced/local filter inputs match the store so we resolve
+    // against the filtered (or cleared) groupedData, not a stale snapshot.
     const storeReady =
-      (data.textFilter ?? '') === searchText &&
+      (data.textFilter ?? '') === debouncedSearchText &&
       (data.category ?? '') === selectedCategory &&
       (data.selectedTag ?? '') === selectedTag &&
       storeHasDateRange === hasDateRangeFilter;
@@ -260,7 +270,7 @@ const NewHome = () => {
     data.selectedTag,
     data.dateRange?.start,
     data.dateRange?.end,
-    searchText,
+    debouncedSearchText,
     selectedCategory,
     selectedTag,
     hasDateRangeFilter,
@@ -304,35 +314,22 @@ const NewHome = () => {
     );
   };
 
-  // Get transactions for current month
-  // Note: When category/tag filter is applied, items.groupedData already contains only filtered transactions
-  // So we only need to apply text search filter if it exists
+  // Month slice: store already filtered by category/text/date; keep a local
+  // pass for live (pre-debounce) search and tag safety.
   const filteredTransactions = useMemo(() => {
     const monthTransactions = items.groupedData?.[currentMonth] || [];
+    const liveSearch = searchText.trim();
 
     return monthTransactions.filter((transaction: TransactionOrIncomeItem) => {
-      // Text filter
-      if (searchText !== '') {
-        const searchLower = searchText.toLowerCase();
-        const descriptionMatch =
-          transaction.dsc?.toLowerCase().includes(searchLower) || false;
-
-        // Get category label and check if it matches
-        const categoryLabel =
-          localizedCategories.find((cat) => cat.value === transaction.cat)
-            ?.label || '';
-        const categoryMatch = categoryLabel.toLowerCase().includes(searchLower);
-
-        if (!descriptionMatch && !categoryMatch) {
-          return false;
-        }
+      if (
+        liveSearch &&
+        !matchesTextFilter(transaction, liveSearch, localizedCategories)
+      ) {
+        return false;
       }
 
-      // Tag filter (applied locally since reducer handles category/text/month)
-      if (selectedTag) {
-        if (!hasTag(transaction, selectedTag)) {
-          return false;
-        }
+      if (selectedTag && !hasTag(transaction, selectedTag)) {
+        return false;
       }
 
       return true;
@@ -653,6 +650,10 @@ const NewHome = () => {
                   setDateRange(null);
                 }}
                 onFilterPanelOpenChange={setFilterPanelOpen}
+                onJumpToMonth={(monthKey) => {
+                  const idx = months.indexOf(monthKey);
+                  if (idx >= 0) setCurrentMonthIndex(idx);
+                }}
               />
             </div>
 
