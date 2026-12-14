@@ -87,11 +87,7 @@ const IncomeFilters: React.FC<IncomeFiltersProps> = ({
 
   const dateRangeLabel = useMemo(() => {
     if (!dateRange?.start || !dateRange?.end) return '';
-    const fmt = (s: string) => {
-      const d = new Date(s + 'T12:00:00');
-      return d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-    };
-    return `${fmt(dateRange.start)} – ${fmt(dateRange.end)}`;
+    return `${formatDate(dateRange.start)} – ${formatDate(dateRange.end)}`;
   }, [dateRange]);
 
   // Get available tags from income data

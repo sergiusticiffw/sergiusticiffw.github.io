@@ -62,6 +62,10 @@ const MonthlyTotals = () => {
   const seriesData = allMonths.map((month) => monthlyTotals[month] || 0);
   const firstDayStr = raw[raw.length - 1]?.dt ?? '';
 
+  // Get current month key for highlighting
+  const now = new Date();
+  const currentMonthKey = formatMonth(now);
+
   const allTimeOptions: Highcharts.Options = useMemo(() => {
     const fd = new Date(firstDayStr);
     return {
@@ -79,7 +83,19 @@ const MonthlyTotals = () => {
         title: {
           text: currency,
         },
+        labels: {
+          align: 'left',
+          x: -8,
+          y: 4,
+        },
       } as Highcharts.YAxisOptions,
+      xAxis: {
+        labels: {
+          step: undefined,
+          rotation: -45,
+          align: 'right',
+        },
+      } as Highcharts.XAxisOptions,
       plotOptions: {
         column: {
           pointPadding: 0.2,
@@ -99,22 +115,34 @@ const MonthlyTotals = () => {
           name: category
             ? categories.find((c) => c.value === category)?.label
             : t('charts.monthlyTotals'),
-          data: seriesData,
-          colorByPoint: true,
+          data: seriesData.map((value, index) => {
+            const monthKey = allMonths[index];
+            const isCurrentMonth = monthKey === currentMonthKey;
+            return {
+              y: value,
+              color: isCurrentMonth ? '#E91E63' : '#94a3b8',
+            };
+          }),
+          colorByPoint: false,
           pointIntervalUnit: 'month',
           pointStart: Date.UTC(fd.getUTCFullYear(), fd.getMonth(), 1),
         },
         {
-          name: t('common.income'),
+          name: t('common.income') + ' (' + t('charts.clickToToggle') + ')',
           pointIntervalUnit: 'month',
           pointStart: Date.UTC(fd.getUTCFullYear(), fd.getMonth(), 1),
           type: 'spline',
           color: '#4DD0E1',
-          visible: false,
+          visible: true,
+          showInLegend: true,
           data: incomeTotals ? Object.values(incomeTotals).reverse() : [],
         },
       ] as Highcharts.SeriesOptionsType[],
-      legend: { enabled: true },
+      legend: { 
+        enabled: true,
+        align: 'center',
+        verticalAlign: 'top',
+      },
       rangeSelector: { selected: 4 },
     };
   }, [

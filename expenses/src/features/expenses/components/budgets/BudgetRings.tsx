@@ -35,16 +35,24 @@ const prefersReducedMotion = () =>
   window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const useAnimatedRatio = (ratio: number, active = true, delay = 0) => {
-  const [value, setValue] = useState(0);
-  const valueRef = useRef(0);
+  const [value, setValue] = useState(ratio);
+  const valueRef = useRef(ratio);
+  const initialized = useRef(false);
 
   useEffect(() => {
     if (!active) {
-      valueRef.current = 0;
-      setValue(0);
+      if (!initialized.current) {
+        // First render while inactive: show target immediately
+        valueRef.current = Math.max(0, ratio);
+        setValue(Math.max(0, ratio));
+      } else {
+        valueRef.current = 0;
+        setValue(0);
+      }
       return;
     }
 
+    initialized.current = true;
     const from = valueRef.current;
     const to = Math.max(0, ratio);
     if (prefersReducedMotion() || Math.abs(from - to) < 0.0005) {
@@ -398,6 +406,29 @@ const BudgetRings: React.FC<BudgetRingsProps> = ({
     },
     []
   );
+
+  // Dismiss tooltips on scroll or touchend
+  useEffect(() => {
+    if (!tipId) return;
+
+    const handleScroll = () => {
+      if (tipId) setTipId(null);
+      if (tipTimer.current) window.clearTimeout(tipTimer.current);
+    };
+
+    const handleTouchEnd = () => {
+      if (tipId) setTipId(null);
+      if (tipTimer.current) window.clearTimeout(tipTimer.current);
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('touchend', handleTouchEnd, { passive: true });
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('touchend', handleTouchEnd);
+    };
+  }, [tipId]);
 
   const showTip = (id: string, hold: boolean) => {
     if (tipTimer.current) window.clearTimeout(tipTimer.current);

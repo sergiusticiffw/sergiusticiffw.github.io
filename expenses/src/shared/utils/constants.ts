@@ -28,7 +28,7 @@ export const categories = [
   { value: '5', label: 'Household Items/Supplies' },
   { value: '6', label: 'Housing' },
   { value: '7', label: 'Medical / Healthcare' },
-  { value: '9', label: 'Transportation' },
+  { value: '9', label: 'Transport' },
   { value: '10', label: 'Utilities' },
   { value: '1', label: 'Clothing' },
   { value: '12', label: 'Family' },

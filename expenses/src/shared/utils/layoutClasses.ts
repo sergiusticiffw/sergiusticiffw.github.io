@@ -4,10 +4,14 @@
 /** Clase Tailwind pentru containerul de pagină (înlocuie .page-container) */
 export const PAGE_CONTAINER_CLASS =
   'h-full w-full max-w-full overflow-x-hidden overflow-y-auto relative box-border ' +
-  'bg-[var(--color-app-bg)] pt-0 px-4 pb-[calc(80px+env(safe-area-inset-bottom,0))] ' +
-  'md:px-6 lg:px-8 ' +
-  // Desktop: keep content readable, centered
-  'min-[1024px]:max-w-[1100px] min-[1024px]:mx-auto ' +
+  'bg-[var(--color-app-bg)] pt-0 px-4 ' +
+  // Increased bottom padding to clear FABs + bottom nav
+  'pb-[calc(180px+env(safe-area-inset-bottom,0))] ' +
+  'md:px-6 md:pb-[calc(160px+env(safe-area-inset-bottom,0))] ' +
+  'lg:px-8 lg:pb-8 lg:pl-[256px] ' +
+  // Desktop: wider layout, sidebar navigation replaces bottom nav
+  'min-[1280px]:max-w-none min-[1280px]:mx-0 min-[1280px]:text-[15px] min-[1280px]:pb-8 ' +
+  'min-[1600px]:max-w-none ' +
   '[&_*]:box-border overflow-touch';
 
 /** Buton primar submit (înlocuie .btn-submit) – folosit în formulare și drawer footer */

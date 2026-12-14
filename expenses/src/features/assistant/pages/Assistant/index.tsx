@@ -263,14 +263,7 @@ const AssistantMessage: React.FC<{
             {message.status === 'stopped' && (
               <span className="px-1.5">{t('assistant.stopped')}</span>
             )}
-            {!!message.tokens && (
-              <span className="px-1.5">
-                {formatTokens(message.tokens)} {t('assistant.tokens')}
-              </span>
-            )}
-            {modelLabel(message.model) && (
-              <span className="px-1.5">{modelLabel(message.model)}</span>
-            )}
+            {/* Model/token metadata hidden for cleaner UI */}
           </div>
         )}
         {message.status === 'done' && message.prefill && onAddPrefill && (
@@ -707,7 +700,7 @@ const Assistant = () => {
 
   return (
     <div className="absolute inset-0 flex w-full flex-col pb-[calc(64px+env(safe-area-inset-bottom,0))] min-[1024px]:right-auto min-[1024px]:left-1/2 min-[1024px]:w-full min-[1024px]:max-w-[1100px] min-[1024px]:-translate-x-1/2">
-      <h1 className="shrink-0 px-4 pt-4 text-2xl font-semibold tracking-tight text-app-primary md:px-6 lg:px-8">
+      <h1 className="sticky top-0 z-10 shrink-0 px-4 pt-4 pb-3 text-2xl font-semibold tracking-tight text-app-primary md:px-6 lg:px-8 bg-[var(--color-app-bg)] backdrop-blur-md border-b border-white/5">
         {t('assistant.title')}
       </h1>
       {status === 'loading' && <LoadingSpinner />}

@@ -9,9 +9,9 @@ export interface IconButtonProps
 }
 
 const sizeClasses = {
-  sm: 'w-9 h-9 [&_svg]:w-4 [&_svg]:h-4',
-  md: 'w-11 h-11 [&_svg]:w-[18px] [&_svg]:h-[18px]',
-  lg: 'w-12 h-12 [&_svg]:w-5 [&_svg]:h-5',
+  sm: 'min-w-[44px] min-h-[44px] w-11 h-11 [&_svg]:w-4 [&_svg]:h-4',
+  md: 'min-w-[44px] min-h-[44px] w-11 h-11 [&_svg]:w-[18px] [&_svg]:h-[18px]',
+  lg: 'min-w-[44px] min-h-[44px] w-12 h-12 [&_svg]:w-5 [&_svg]:h-5',
 };
 
 export const IconButton = React.forwardRef<HTMLButtonElement, IconButtonProps>(

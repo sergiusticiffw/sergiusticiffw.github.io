@@ -25,6 +25,7 @@ export interface FormFieldProps {
   inputRef?: React.Ref<HTMLInputElement>;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   autoFocus?: boolean;
+  hint?: string;
 }
 
 const FormField: React.FC<FormFieldProps> = ({
@@ -47,6 +48,7 @@ const FormField: React.FC<FormFieldProps> = ({
   inputRef,
   inputMode,
   autoFocus,
+  hint,
 }) => {
   const { t } = useLocalization();
   const fieldId = id || name;
@@ -77,6 +79,11 @@ const FormField: React.FC<FormFieldProps> = ({
           autoFocus={autoFocus}
           className={`form-input ${isValid ? 'valid' : ''}`}
         />
+        {hint && (
+          <div className="text-xs text-app-muted mt-1 px-1">
+            {hint}
+          </div>
+        )}
       </div>
     </div>
   );
