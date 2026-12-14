@@ -66,6 +66,25 @@ const defaultMonthIndex = (months: string[]): number => {
   return index === -1 ? months.length - 1 : index;
 };
 
+/**
+ * With filters on, jump to the newest month that still has matching rows.
+ * Without filters, keep the calendar "today" month even when that month has
+ * no registrations — do not fall back to the newest recorded month.
+ */
+const resolveMonthIndex = (
+  months: string[],
+  groupedData: Record<string, unknown[]> | null | undefined,
+  filtersActive: boolean
+): number => {
+  if (!filtersActive) return defaultMonthIndex(months);
+  if (!groupedData) return defaultMonthIndex(months);
+  const index = months.findIndex((key) => {
+    const rows = groupedData[key];
+    return Array.isArray(rows) && rows.length > 0;
+  });
+  return index === -1 ? defaultMonthIndex(months) : index;
+};
+
 const NewHome = () => {
   useChartsThemeSync();
   const showNotification = useNotification();
@@ -162,7 +181,7 @@ const NewHome = () => {
   );
   // True until the month list has loaded (or after a filter change), so the
   // first non-empty list opens on the current month, not the newest record.
-  const pendingMonthReset = useRef(months.length === 0);
+  const pendingMonthReset = useRef(true);
 
   // Ensure currentMonthIndex is valid when months array changes
   useEffect(() => {
@@ -178,22 +197,75 @@ const NewHome = () => {
 
   const currentMonth = months[currentMonthIndex] || months[0] || '';
 
-  // Go back to the current month when filters change. The filtered month list
-  // arrives on the next render, so the reset is also applied once it changes.
   const hasDateRangeFilter = !!(dateRange?.start && dateRange?.end);
+  const storeHasDateRange = !!(data.dateRange?.start && data.dateRange?.end);
+  const filtersActive = !!(
+    searchText ||
+    selectedCategory ||
+    selectedTag ||
+    hasDateRangeFilter
+  );
+  // Keys that actually have rows — used so a filter jump still runs when the
+  // contiguous nav range is unchanged (e.g. match only in the oldest month).
+  const dataMonthsSignature = useMemo(() => {
+    const gd = items.groupedData;
+    if (!gd) return '';
+    return Object.keys(gd)
+      .filter((key) => (gd[key]?.length ?? 0) > 0)
+      .sort()
+      .join('|');
+  }, [items.groupedData]);
+
+  // Mark a month jump after store filters settle (FILTER_DATA), not on every
+  // keystroke before the filtered groupedData is ready.
   useEffect(() => {
     pendingMonthReset.current = true;
-    setCurrentMonthIndex(defaultMonthIndex(months));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on filter change
-  }, [searchText, selectedCategory, selectedTag, hasDateRangeFilter]);
+  }, [
+    data.textFilter,
+    data.category,
+    data.selectedTag,
+    data.dateRange?.start,
+    data.dateRange?.end,
+  ]);
 
   const monthsSignature = months.join('|');
   useEffect(() => {
     if (!pendingMonthReset.current || months.length === 0) return;
+
+    const storeFiltersActive = !!(
+      data.textFilter ||
+      data.category ||
+      data.selectedTag ||
+      storeHasDateRange
+    );
+    // Wait until local filter inputs match the store so we resolve against the
+    // filtered (or cleared) groupedData, not a stale unfiltered snapshot.
+    const storeReady =
+      (data.textFilter ?? '') === searchText &&
+      (data.category ?? '') === selectedCategory &&
+      (data.selectedTag ?? '') === selectedTag &&
+      storeHasDateRange === hasDateRangeFilter;
+    if (!storeReady) return;
+
     pendingMonthReset.current = false;
-    setCurrentMonthIndex(defaultMonthIndex(months));
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on the month list
-  }, [monthsSignature]);
+    setCurrentMonthIndex(
+      resolveMonthIndex(months, items.groupedData, storeFiltersActive)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- keyed on month/filter signatures
+  }, [
+    monthsSignature,
+    dataMonthsSignature,
+    data.textFilter,
+    data.category,
+    data.selectedTag,
+    data.dateRange?.start,
+    data.dateRange?.end,
+    searchText,
+    selectedCategory,
+    selectedTag,
+    hasDateRangeFilter,
+    storeHasDateRange,
+  ]);
 
   const handleEdit = (id: string) => {
     const item = items.groupedData[currentMonth].find(
@@ -273,12 +345,7 @@ const NewHome = () => {
     localizedCategories,
   ]);
 
-  // Check if any filters are active
-  const hasFilters =
-    searchText !== '' ||
-    selectedCategory !== '' ||
-    selectedTag !== '' ||
-    hasDateRangeFilter;
+  const hasFilters = filtersActive;
 
   // Calculate stats based on filtered transactions
   const filteredTotal = filteredTransactions.reduce(
@@ -584,7 +651,6 @@ const NewHome = () => {
                   setSelectedCategory('');
                   setSelectedTag('');
                   setDateRange(null);
-                  setCurrentMonthIndex(0);
                 }}
                 onFilterPanelOpenChange={setFilterPanelOpen}
               />
@@ -610,7 +676,6 @@ const NewHome = () => {
                             setSelectedCategory('');
                             setSelectedTag('');
                             setDateRange(null);
-                            setCurrentMonthIndex(0);
                           },
                         }
                       : undefined
@@ -655,7 +720,6 @@ const NewHome = () => {
                               setSelectedCategory('');
                               setSelectedTag('');
                               setDateRange(null);
-                              setCurrentMonthIndex(0);
                             },
                           }
                         : undefined
