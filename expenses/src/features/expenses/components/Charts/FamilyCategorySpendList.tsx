@@ -92,7 +92,7 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
   };
 
   return (
-    <ul className="m-0 list-none border-t border-white/10">
+    <ul className="m-0 list-none border-t border-white/5">
       {rows.map((row) => {
         const pct = categoryTotal > 0 ? (row.amount / categoryTotal) * 100 : 0;
         const open = openId === row.id;
@@ -102,7 +102,7 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
         return (
           <li
             key={row.id}
-            className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]"
+            className="border-b border-white/[0.04] last:border-b-0 hover:bg-white/[0.02]"
           >
             <button
               type="button"

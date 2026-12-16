@@ -308,11 +308,8 @@ const FamilySharedBreakdown: React.FC<FamilySharedBreakdownProps> = ({
 
   if (embedded) {
     if (!hasShared && rows.length === 0 && !loading) return null;
-    return (
-      <div className="mb-3 overflow-hidden rounded-lg border border-white/10 bg-white/[0.02]">
-        {body}
-      </div>
-    );
+    // No nested card — sit flush in the parent year table surface.
+    return <div className="mb-3">{body}</div>;
   }
 
   return (

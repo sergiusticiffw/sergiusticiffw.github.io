@@ -25,7 +25,7 @@ const FamilyMemberContributionList: React.FC<
   const membersTotal = members.reduce((s, m) => s + m.amount, 0);
 
   return (
-    <div className="border-t border-white/10 px-4 py-3">
+    <div className="px-2 py-3">
       <div className="mb-1.5 flex items-baseline justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2 text-[0.95rem] font-medium text-white">
           <span

@@ -207,8 +207,9 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
 
   return (
     <section {...monthSwipeHandlers}>
-      <div className="overflow-hidden rounded-xl border border-white/10 bg-white/[0.03]">
-        <div className="relative px-4 pt-4 pb-3">
+      {/* No card chrome — same flush surface as calendar / month chart above */}
+      <div className="overflow-hidden">
+        <div className="relative px-1 pt-1 pb-3 sm:px-0">
           {canSwipeMonths && (
             <div className="absolute top-3.5 right-3 hidden items-center gap-0.5 md:flex">
               <IconButton
