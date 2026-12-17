@@ -347,6 +347,16 @@ const Income = () => {
       ),
     [currentMonthIncome]
   );
+  // Newest-first months: index+1 is the prior calendar month with income.
+  const previousMonthKey =
+    currentMonthIndex < incomeMonths.length - 1
+      ? incomeMonths[currentMonthIndex + 1]
+      : '';
+  const previousMonthTotal = useMemo(() => {
+    if (!previousMonthKey) return null;
+    const items = groupedIncomeByMonth[previousMonthKey] || [];
+    return items.reduce((sum, item) => sum + parseFloat(item.sum || '0'), 0);
+  }, [previousMonthKey, groupedIncomeByMonth]);
   const totalRecords = filteredIncomeData?.length || 0;
 
   const months = useMemo(() => {
@@ -413,6 +423,30 @@ const Income = () => {
     </>
   );
 
+  const chartsSection =
+    data.incomeData?.length ? (
+      <>
+        <div className="mb-8">
+          <YearIncomeAverageTrend
+            filteredIncomeData={filteredIncomeData}
+            isFiltered={
+              !!(
+                filters.textFilter ||
+                filters.selectedTag ||
+                (filters.dateRange?.start && filters.dateRange?.end)
+              )
+            }
+          />
+        </div>
+        <div className="mb-8">
+          <IncomeExpensesPerYearBarChart
+            filteredIncomeData={filteredIncomeData}
+            dateRange={filters.dateRange}
+          />
+        </div>
+      </>
+    ) : null;
+
   if (loading) {
     return (
       <div className={PAGE_CONTAINER_CLASS}>
@@ -473,7 +507,7 @@ const Income = () => {
         }}
       />
 
-      {/* Income Stats Cards — calendar mode scopes total to the month in view */}
+      {/* Income Stats Cards — calendar: month + previous month; list: all-time */}
       <StatsGrid columns={2} filtered={false} className="gap-2 mb-4 sm:gap-2">
         <StatCard
           value={formatNumber(
@@ -486,12 +520,22 @@ const Income = () => {
           }
         />
         <StatCard
-          value={formatNumber(averageIncome)}
-          label={t('income.averageIncome')}
+          value={
+            activeView === 'calendar'
+              ? previousMonthTotal != null
+                ? formatNumber(previousMonthTotal)
+                : '—'
+              : formatNumber(averageIncome)
+          }
+          label={
+            activeView === 'calendar'
+              ? t('income.previousMonthIncome')
+              : t('income.averageIncome')
+          }
         />
       </StatsGrid>
 
-      {/* Income List / Calendar */}
+      {/* Income List / Calendar — list stays above charts */}
       <div className="mb-8" {...monthSwipeHandlers}>
         {noData ? (
           <NoData
@@ -580,29 +624,7 @@ const Income = () => {
           />
         )}
 
-      {/* Charts Section */}
-      {data.incomeData?.length ? (
-        <>
-          <div className="mb-8">
-            <YearIncomeAverageTrend
-              filteredIncomeData={filteredIncomeData}
-              isFiltered={
-                !!(
-                  filters.textFilter ||
-                  filters.selectedTag ||
-                  (filters.dateRange?.start && filters.dateRange?.end)
-                )
-              }
-            />
-          </div>
-          <div className="mb-8">
-            <IncomeExpensesPerYearBarChart
-              filteredIncomeData={filteredIncomeData}
-              dateRange={filters.dateRange}
-            />
-          </div>
-        </>
-      ) : null}
+      {chartsSection}
 
       {/* Delete Confirmation Drawer */}
       <DeleteConfirmDrawer

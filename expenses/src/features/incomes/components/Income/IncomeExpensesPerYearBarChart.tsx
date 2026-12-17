@@ -14,7 +14,10 @@ interface IncomeExpensesPerYearBarChartProps {
   dateRange: DateRange;
 }
 
-function isDateInRange(dateIso: string, dateRange: { start: string; end: string }) {
+function isDateInRange(
+  dateIso: string,
+  dateRange: { start: string; end: string }
+) {
   // Compare via YYYY-MM-DD strings to match the filter format.
   const d = new Date(dateIso);
   if (Number.isNaN(d.getTime())) return false;
@@ -25,6 +28,7 @@ function isDateInRange(dateIso: string, dateRange: { start: string; end: string 
   return key >= dateRange.start && key <= dateRange.end;
 }
 
+/** Yearly net savings (income − spent) — complements the totals table instead of duplicating it. */
 export default function IncomeExpensesPerYearBarChart({
   filteredIncomeData,
   dateRange,
@@ -33,7 +37,7 @@ export default function IncomeExpensesPerYearBarChart({
   const currency = useSettingsCurrency();
   const { t } = useLocalization();
 
-  const { years, incomeTotals, expenseTotals } = useMemo(() => {
+  const { years, savings, rates } = useMemo(() => {
     const expenseTotalsAcc: Record<string, number> = {};
     const incomeTotalsAcc: Record<string, number> = {};
 
@@ -42,7 +46,8 @@ export default function IncomeExpensesPerYearBarChart({
       if (!item || item.type !== 'transaction') continue;
       const dt = item.dt;
       if (!dt) continue;
-      if (dateRange?.start && dateRange?.end && !isDateInRange(dt, dateRange)) continue;
+      if (dateRange?.start && dateRange?.end && !isDateInRange(dt, dateRange))
+        continue;
       const year = new Date(dt).getFullYear();
       if (!expenseTotalsAcc[String(year)]) expenseTotalsAcc[String(year)] = 0;
       expenseTotalsAcc[String(year)] += parseFloat(item.sum || '0');
@@ -51,108 +56,118 @@ export default function IncomeExpensesPerYearBarChart({
     for (const item of filteredIncomeData) {
       const dt = item.dt;
       if (!dt) continue;
-      // filteredIncomeData already includes dateRange filter, but keep it safe.
-      if (dateRange?.start && dateRange?.end && !isDateInRange(dt, dateRange)) continue;
+      if (dateRange?.start && dateRange?.end && !isDateInRange(dt, dateRange))
+        continue;
       const year = new Date(dt).getFullYear();
       if (!incomeTotalsAcc[String(year)]) incomeTotalsAcc[String(year)] = 0;
       incomeTotalsAcc[String(year)] += parseFloat(item.sum || '0');
     }
 
-    const yearsSet = new Set<string>([
-      ...Object.keys(expenseTotalsAcc),
-      ...Object.keys(incomeTotalsAcc),
-    ]);
+    const yearsSorted = Array.from(
+      new Set([
+        ...Object.keys(expenseTotalsAcc),
+        ...Object.keys(incomeTotalsAcc),
+      ])
+    ).sort((a, b) => parseInt(a, 10) - parseInt(b, 10));
 
-    const yearsSorted = Array.from(yearsSet).sort(
-      (a, b) => parseInt(a, 10) - parseInt(b, 10)
-    );
+    const savingsValues = yearsSorted.map((y) => {
+      const income = incomeTotalsAcc[y] || 0;
+      const spent = expenseTotalsAcc[y] || 0;
+      return income - spent;
+    });
+    const rateValues = yearsSorted.map((y) => {
+      const income = incomeTotalsAcc[y] || 0;
+      if (income <= 0) return null;
+      const spent = expenseTotalsAcc[y] || 0;
+      return ((income - spent) / income) * 100;
+    });
 
     return {
       years: yearsSorted,
-      incomeTotals: incomeTotalsAcc,
-      expenseTotals: expenseTotalsAcc,
+      savings: savingsValues,
+      rates: rateValues,
     };
   }, [data.raw, filteredIncomeData, dateRange]);
 
-  const series = useMemo(() => {
-    const expenses = years.map((y) => expenseTotals[y] || 0);
-    const income = years.map((y) => incomeTotals[y] || 0);
-    return { expenses, income };
-  }, [years, expenseTotals, incomeTotals]);
+  const options: Highcharts.Options = useMemo(() => {
+    // Match YearIncomeAverageTrend / table semantics (Highcharts needs concrete colors).
+    const positive = '#4ade80';
+    const negative = '#f87171';
 
-  if (years.length === 0) return null;
-
-  const options: Highcharts.Options = useMemo(
-    () => ({
+    return {
       chart: {
-        type: 'bar',
-        height: 420,
+        type: 'column',
+        height: 320,
       },
       title: {
-        text: t('income.totalIncomePerYear') + ' vs ' + t('income.spent'),
+        text: t('income.savingsPerYear'),
       },
       credits: { enabled: false },
+      legend: { enabled: false },
       xAxis: {
         categories: years,
         crosshair: true,
         title: { text: t('income.year') },
       },
       yAxis: {
-        min: 0,
-        title: { text: '' },
-        labels: { enabled: false },
+        title: { text: currency },
+        labels: {
+          enabled: true,
+          formatter() {
+            return formatNumber(Number(this.value));
+          },
+        },
+        plotLines: [
+          {
+            value: 0,
+            width: 1,
+            color: 'rgba(255,255,255,0.25)',
+            zIndex: 4,
+          },
+        ],
       },
-      legend: { enabled: true },
       tooltip: {
-        shared: true,
         useHTML: true,
-        formatter: function () {
-          const pts = (this.points ?? []) as Array<any>;
-          const yearLabel =
-            pts[0]?.key ?? pts[0]?.category ?? pts[0]?.x ?? this.x;
-          const rows = pts
-            .map((p) => {
-              const y = p?.y ?? 0;
-              return `
-                <div style="margin:2px 0">
-                  <span style="color:${p.color}">●</span>
-                  <span style="opacity:.9">${p.series.name}:</span>
-                  <b style="margin-left:6px">${formatNumber(y)} ${currency}</b>
-                </div>
-              `;
-            })
-            .join('');
-
+        formatter() {
+          const idx =
+            typeof this.x === 'number'
+              ? this.x
+              : years.indexOf(String(this.x));
+          const yearLabel = years[idx] ?? this.x;
+          const amount = Number(this.y ?? 0);
+          const rate = idx >= 0 ? rates[idx] : null;
+          const rateRow =
+            rate != null && Number.isFinite(rate)
+              ? `<div style="margin-top:4px;opacity:.85"><b>${formatNumber(Number(rate.toFixed(1)))}%</b></div>`
+              : '';
           return `
-            <div style="min-width:170px">
-              <div style="margin-bottom:6px"><b>${yearLabel}</b></div>
-              ${rows}
+            <div style="min-width:140px">
+              <div style="margin-bottom:4px"><b>${yearLabel}</b></div>
+              <div>${t('income.savings')}: <b>${formatNumber(amount)} ${currency}</b></div>
+              ${rateRow}
             </div>
           `;
         },
       },
       plotOptions: {
-        series: {
+        column: {
           borderWidth: 0,
-          grouping: true,
+          borderRadius: 4,
+          colorByPoint: true,
+          colors: savings.map((v) => (v >= 0 ? positive : negative)),
         },
       },
       series: [
         {
-          type: 'bar',
-          name: t('income.spent'),
-          data: series.expenses,
+          type: 'column',
+          name: t('income.savings'),
+          data: savings,
         },
-        {
-          type: 'bar',
-          name: t('common.income'),
-          data: series.income,
-        },
-      ] as Highcharts.SeriesOptionsType[],
-    }),
-    [t, years, currency, series.expenses, series.income]
-  );
+      ],
+    };
+  }, [t, years, currency, savings, rates]);
+
+  if (years.length === 0) return null;
 
   return <HighchartsReact highcharts={Highcharts} options={options} />;
 }
-

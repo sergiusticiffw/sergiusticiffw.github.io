@@ -453,6 +453,8 @@ const translations = {
     'income.totalIncome': 'Total Income',
     'income.averageIncome': 'Average Income',
     'income.monthlyIncome': 'Monthly Income',
+    'income.previousMonthIncome': 'Previous month',
+    'income.search': 'Search income...',
     'income.yearlyIncome': 'Yearly Income',
     'income.noIncome': 'No income records found',
     'income.noIncomeDesc':
@@ -462,6 +464,7 @@ const translations = {
     'income.incomeRecords': 'Income Records',
     'income.manageAndTrackIncome': 'Manage and track your income sources',
     'income.totalIncomePerYear': 'Total Income Per Year',
+    'income.savingsPerYear': 'Savings per year',
     'income.year': 'Year',
     'income.spent': 'Spent',
     'income.savings': 'Savings',
@@ -490,10 +493,17 @@ const translations = {
     'profile.enterWeeklyBudget': 'Enter weekly budget',
     'profile.monthlyBudget': 'Monthly Budget',
     'profile.enterMonthlyBudget': 'Enter monthly budget',
+    'profile.sectionAccount': 'Account',
+    'profile.sectionAppearance': 'Appearance',
+    'profile.sectionData': 'Data',
+    'profile.sectionFeatures': 'Features',
+    'profile.sectionSecurity': 'Security',
+    'profile.featuresTitle': 'Features',
     'profile.goalsSettings': 'Emergency fund',
     'profile.goalsEnable': 'Enable emergency fund',
     'profile.goalsEnableHint':
-      'Shows Goals in the navigation. Syncs with Google Drive across your devices.',
+      'Shows Goals in the navigation. Syncs with your account across devices.',
+    'profile.goalsOpen': 'Open emergency fund',
     'profile.backupTitle': 'Data backup',
     'profile.backupHint':
       'Full export: expenses, incomes, loans, payments, tags, Gemini API key, and Goals (local + Google Drive). Downloads JSON and keeps the latest 5 copies on Drive.',
@@ -1396,6 +1406,8 @@ const translations = {
     'filters.presetLast3Months': 'Last 3 months',
     'filters.showLessTags': 'Show less',
     'filters.showMoreTags': 'Show more tags',
+    'filters.showLessMonths': 'Show less',
+    'filters.showMoreMonths': 'Show more months',
     'filters.suggestions': 'Search suggestions',
 
     // Calendar
@@ -1867,6 +1879,8 @@ const translations = {
     'income.totalIncome': 'Venit Total',
     'income.averageIncome': 'Venit Mediu',
     'income.monthlyIncome': 'Venit Lunar',
+    'income.previousMonthIncome': 'Luna anterioară',
+    'income.search': 'Caută venituri...',
     'income.yearlyIncome': 'Venit Anual',
     'income.noIncome': 'Nu s-au găsit înregistrări de venit',
     'income.noIncomeDesc':
@@ -1876,6 +1890,7 @@ const translations = {
     'income.manageAndTrackIncome':
       'Gestionează și urmărește sursele tale de venit',
     'income.totalIncomePerYear': 'Total Venituri pe An',
+    'income.savingsPerYear': 'Economii pe an',
     'income.year': 'An',
     'income.spent': 'Cheltuit',
     'income.savings': 'Economii',
@@ -1905,10 +1920,17 @@ const translations = {
     'profile.enterWeeklyBudget': 'Introdu bugetul săptămânal',
     'profile.monthlyBudget': 'Buget Lunar',
     'profile.enterMonthlyBudget': 'Introdu bugetul lunar',
+    'profile.sectionAccount': 'Cont',
+    'profile.sectionAppearance': 'Aspect',
+    'profile.sectionData': 'Date',
+    'profile.sectionFeatures': 'Funcții',
+    'profile.sectionSecurity': 'Securitate',
+    'profile.featuresTitle': 'Funcții',
     'profile.goalsSettings': 'Fond de urgență',
     'profile.goalsEnable': 'Activează fondul de urgență',
     'profile.goalsEnableHint':
-      'Afișează Obiective în navigare. Se sincronizează cu Google Drive pe fiecare dispozitiv.',
+      'Afișează Obiective în navigare. Se sincronizează cu contul pe fiecare dispozitiv.',
+    'profile.goalsOpen': 'Deschide fondul de urgență',
     'profile.backupTitle': 'Backup date',
     'profile.backupHint':
       'Export complet: cheltuieli, venituri, împrumuturi, plăți, tag-uri, cheia Gemini și Goals (local + Google Drive). Descarcă JSON și păstrează ultimele 5 copii pe Drive.',
@@ -2824,6 +2846,8 @@ const translations = {
     'filters.presetLast3Months': 'Ultimele 3 luni',
     'filters.showLessTags': 'Arată mai puțin',
     'filters.showMoreTags': 'Mai multe etichete',
+    'filters.showLessMonths': 'Arată mai puțin',
+    'filters.showMoreMonths': 'Mai multe luni',
     'filters.suggestions': 'Sugestii de căutare',
 
     // Calendar

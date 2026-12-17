@@ -20,6 +20,7 @@ import {
   buildSearchSuggestions,
   type SearchSuggestion,
 } from '@shared/utils/searchSuggestions';
+import { normalizeTag } from '@shared/hooks/useTags';
 
 export type DateRangeValue = { start: string; end: string } | null;
 
@@ -39,6 +40,7 @@ interface IncomeFiltersProps {
 }
 
 const TAG_PREVIEW_COUNT = 12;
+const MONTH_PREVIEW_COUNT = 6;
 
 const toIsoDate = (d: Date) => {
   const y = d.getFullYear();
@@ -86,6 +88,7 @@ const IncomeFilters: React.FC<IncomeFiltersProps> = ({
   const catalog = useTagCatalog();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [monthsExpanded, setMonthsExpanded] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const blurTimerRef = useRef<number | null>(null);
@@ -130,12 +133,21 @@ const IncomeFilters: React.FC<IncomeFiltersProps> = ({
 
   const applySuggestion = useCallback(
     (suggestion: SearchSuggestion) => {
-      onTextFilterChange(suggestion.label);
+      if (suggestion.kind === 'tag') {
+        onTagFilterChange(normalizeTag(suggestion.value || suggestion.label));
+        onTextFilterChange('');
+      } else {
+        onTextFilterChange(suggestion.label);
+      }
       setSearchFocused(false);
       setActiveSuggestion(-1);
     },
-    [onTextFilterChange]
+    [onTextFilterChange, onTagFilterChange]
   );
+
+  useEffect(() => {
+    setMonthsExpanded(false);
+  }, [textFilter, selectedTag, dateRange]);
 
   const hasDateRange = !!(dateRange?.start && dateRange?.end);
   const sheetFilterCount = (selectedTag ? 1 : 0) + (hasDateRange ? 1 : 0);
@@ -274,9 +286,9 @@ const IncomeFilters: React.FC<IncomeFiltersProps> = ({
                   setActiveSuggestion(-1);
                 }
               }}
-              placeholder={t('filters.search')}
+              placeholder={t('income.search')}
               className="flex-1 bg-transparent border-none py-3.5 text-app-primary text-[0.95rem] outline-none min-w-0 placeholder:text-app-placeholder focus:outline-none"
-              aria-label={t('filters.search')}
+              aria-label={t('income.search')}
               aria-autocomplete="list"
               aria-expanded={showSuggestions}
               autoComplete="off"
@@ -399,17 +411,33 @@ const IncomeFilters: React.FC<IncomeFiltersProps> = ({
             }`}
           </p>
           {sortedHitMonths.length > 1 && onJumpToMonth ? (
-            <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {sortedHitMonths.map((monthKey) => (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(monthsExpanded
+                  ? sortedHitMonths
+                  : sortedHitMonths.slice(0, MONTH_PREVIEW_COUNT)
+                ).map((monthKey) => (
+                  <button
+                    key={monthKey}
+                    type="button"
+                    className={presetChip}
+                    onClick={() => onJumpToMonth(monthKey)}
+                  >
+                    {localizeMonthKey(monthKey, language)}
+                  </button>
+                ))}
+              </div>
+              {sortedHitMonths.length > MONTH_PREVIEW_COUNT ? (
                 <button
-                  key={monthKey}
                   type="button"
-                  className={presetChip}
-                  onClick={() => onJumpToMonth(monthKey)}
+                  className="self-start text-xs font-medium text-[var(--color-app-accent)]"
+                  onClick={() => setMonthsExpanded((v) => !v)}
                 >
-                  {localizeMonthKey(monthKey, language)}
+                  {monthsExpanded
+                    ? t('filters.showLessMonths')
+                    : t('filters.showMoreMonths')}
                 </button>
-              ))}
+              ) : null}
             </div>
           ) : null}
         </div>

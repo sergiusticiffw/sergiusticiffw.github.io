@@ -105,6 +105,13 @@ const Goals = () => {
     }
   }, [noData, apiClient, dataDispatch]);
 
+  const syncSettingsFromFund = () => {
+    setContributionInput(
+      fund.monthlyContribution != null ? String(fund.monthlyContribution) : ''
+    );
+    setTargetMonths(fund.targetMonths);
+  };
+
   useEffect(() => {
     setContributionInput(
       fund.monthlyContribution != null ? String(fund.monthlyContribution) : ''
@@ -122,21 +129,25 @@ const Goals = () => {
     [fund.contributions]
   );
 
-  const draftContribution = parseAmount(contributionInput);
+  // Page metrics use saved fund only — settings draft must not leak until Save.
   const balance = fund.balance ?? 0;
-
-  const draftFund = {
-    ...fund,
-    targetMonths,
-    monthlyContribution: draftContribution,
-  };
-
-  const target = resolveTarget(draftFund, avgSpend);
+  const target = resolveTarget(fund, avgSpend);
   const covered = monthsCovered(balance, avgSpend);
   const ratio = progressRatio(balance, target);
   const progressPct = Math.max(0, Math.min(100, ratio * 100));
-  const eta = monthsToGoal(balance, target, draftContribution);
+  const eta = monthsToGoal(balance, target, fund.monthlyContribution);
   const left = Math.max(0, target - balance);
+
+  const openSettings = () => {
+    syncSettingsFromFund();
+    setSettingsOpen(true);
+  };
+
+  const closeSettings = (e?: { preventDefault?: () => void }) => {
+    e?.preventDefault?.();
+    setSettingsOpen(false);
+    syncSettingsFromFund();
+  };
 
   /** Silent account persist (Supabase prefs). Local store already saved. */
   const persistFundToCloud = async (next: typeof fund) => {
@@ -344,7 +355,7 @@ const Goals = () => {
           )}
           <button
             type="button"
-            onClick={() => setSettingsOpen(true)}
+            onClick={openSettings}
             className={ghostLinkClass}
           >
             <FiSettings className="size-3.5 shrink-0" aria-hidden />
@@ -411,16 +422,8 @@ const Goals = () => {
 
       <StatsGrid columns={2} className="mb-4 gap-2 sm:gap-2">
         <StatCard
-          value={target > 0 ? formatNumber(target) : '—'}
-          label={t('goals.target')}
-        />
-        <StatCard
           value={avgSpend > 0 ? formatNumber(Number(avgSpend.toFixed(0))) : '—'}
           label={t('goals.avgMonthlySpend')}
-        />
-        <StatCard
-          value={avgSpend > 0 ? formatNumber(Number(covered.toFixed(1))) : '—'}
-          label={t('goals.monthsCovered')}
         />
         <StatCard value={etaLabel} label={t('goals.eta')} />
       </StatsGrid>
@@ -529,10 +532,7 @@ const Goals = () => {
 
       <VaulDrawer
         show={settingsOpen}
-        onClose={(e) => {
-          e?.preventDefault();
-          setSettingsOpen(false);
-        }}
+        onClose={closeSettings}
         title={t('goals.editTitle')}
         footer={
           <button

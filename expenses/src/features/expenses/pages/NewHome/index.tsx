@@ -604,30 +604,31 @@ const NewHome = () => {
               />
             </div>
 
-            <StatsGrid
-              columns={2}
-              filtered={false}
-              className={cn(
-                'gap-2 mb-4 sm:gap-2',
-                hasFilters && 'opacity-60'
-              )}
-            >
-              <StatCard
-                value={formatNumber(displayIncome)}
-                label={t('common.income')}
-              />
-              <StatCard
-                value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit)}`}
-                label={t('ux.net')}
-                labelHidden
-                tone={displayProfit < 0 ? 'negative' : undefined}
-                hint={
-                  displayIncome > 0
-                    ? `${t('ux.savingsRate')} ${Math.round((displayProfit / displayIncome) * 100)}%`
-                    : undefined
-                }
-              />
-            </StatsGrid>
+            {/* Income/Net are month totals — hide while expense filters are on
+                so they are not read as filtered savings. */}
+            {!hasFilters ? (
+              <StatsGrid
+                columns={2}
+                filtered={false}
+                className="gap-2 mb-4 sm:gap-2"
+              >
+                <StatCard
+                  value={formatNumber(displayIncome)}
+                  label={t('common.income')}
+                />
+                <StatCard
+                  value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit)}`}
+                  label={t('ux.net')}
+                  labelHidden
+                  tone={displayProfit < 0 ? 'negative' : undefined}
+                  hint={
+                    displayIncome > 0
+                      ? `${t('ux.savingsRate')} ${Math.round((displayProfit / displayIncome) * 100)}%`
+                      : undefined
+                  }
+                />
+              </StatsGrid>
+            ) : null}
 
             <BudgetRings monthLabel={currentMonth} visible={!hasFilters} />
 

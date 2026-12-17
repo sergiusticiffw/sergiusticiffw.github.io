@@ -25,7 +25,6 @@ import {
   buildSearchSuggestions,
   type SearchSuggestion,
 } from '@shared/utils/searchSuggestions';
-
 export type DateRangeValue = { start: string; end: string } | null;
 
 interface TransactionFiltersProps {
@@ -45,6 +44,7 @@ interface TransactionFiltersProps {
 }
 
 const TAG_PREVIEW_COUNT = 12;
+const MONTH_PREVIEW_COUNT = 6;
 
 const toIsoDate = (d: Date) => {
   const y = d.getFullYear();
@@ -93,6 +93,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   const catalog = useTagCatalog();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [tagsExpanded, setTagsExpanded] = useState(false);
+  const [monthsExpanded, setMonthsExpanded] = useState(false);
   const [searchFocused, setSearchFocused] = useState(false);
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const blurTimerRef = useRef<number | null>(null);
@@ -131,12 +132,24 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
 
   const applySuggestion = useCallback(
     (suggestion: SearchSuggestion) => {
-      onSearchChange(suggestion.label);
+      if (suggestion.kind === 'tag') {
+        onTagChange(normalizeTag(suggestion.value || suggestion.label));
+        onSearchChange('');
+      } else if (suggestion.kind === 'category' && suggestion.value) {
+        onCategoryChange(suggestion.value);
+        onSearchChange('');
+      } else {
+        onSearchChange(suggestion.label);
+      }
       setSearchFocused(false);
       setActiveSuggestion(-1);
     },
-    [onSearchChange]
+    [onSearchChange, onTagChange, onCategoryChange]
   );
+
+  useEffect(() => {
+    setMonthsExpanded(false);
+  }, [searchValue, categoryValue, selectedTag, dateRange]);
 
   const hasDateRange = !!(dateRange?.start && dateRange?.end);
   const sheetFilterCount =
@@ -246,10 +259,15 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
 
   const handleCategoryClick = useCallback(
     (value: string) => {
-      onCategoryChange(value === categoryValue ? '' : value);
+      const next = value === categoryValue ? '' : value;
+      onCategoryChange(next);
+      if (next && selectedTag) {
+        const allowed = new Set(activeTags(catalog, next).map(normalizeTag));
+        if (!allowed.has(selectedTag)) onTagChange('');
+      }
       setOpen(false);
     },
-    [categoryValue, onCategoryChange, setOpen]
+    [categoryValue, selectedTag, catalog, onCategoryChange, onTagChange, setOpen]
   );
 
   const handleTagClick = useCallback(
@@ -457,7 +475,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
         </div>
       )}
 
-      {hitSummary && (
+      {hasFilters && hitSummary && (
         <div className="flex flex-col gap-2">
           <p className="m-0 text-xs text-app-muted">
             {`${hitSummary.total} ${
@@ -471,17 +489,33 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
             }`}
           </p>
           {hitSummary.months.length > 1 && onJumpToMonth ? (
-            <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {hitSummary.months.map((monthKey) => (
+            <div className="flex flex-col gap-1.5">
+              <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {(monthsExpanded
+                  ? hitSummary.months
+                  : hitSummary.months.slice(0, MONTH_PREVIEW_COUNT)
+                ).map((monthKey) => (
+                  <button
+                    key={monthKey}
+                    type="button"
+                    className={presetChip}
+                    onClick={() => onJumpToMonth(monthKey)}
+                  >
+                    {localizeMonthKey(monthKey, language)}
+                  </button>
+                ))}
+              </div>
+              {hitSummary.months.length > MONTH_PREVIEW_COUNT ? (
                 <button
-                  key={monthKey}
                   type="button"
-                  className={presetChip}
-                  onClick={() => onJumpToMonth(monthKey)}
+                  className="self-start text-xs font-medium text-[var(--color-app-accent)]"
+                  onClick={() => setMonthsExpanded((v) => !v)}
                 >
-                  {localizeMonthKey(monthKey, language)}
+                  {monthsExpanded
+                    ? t('filters.showLessMonths')
+                    : t('filters.showMoreMonths')}
                 </button>
-              ))}
+              ) : null}
             </div>
           ) : null}
         </div>

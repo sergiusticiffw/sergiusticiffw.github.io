@@ -5,7 +5,6 @@ import {
   FiArrowUp,
   FiCheck,
   FiCopy,
-  FiChevronLeft,
   FiCreditCard,
   FiKey,
   FiList,
@@ -62,6 +61,7 @@ import {
   pickSuggestedPrompts,
 } from '../../../../ai/suggestedPrompts';
 import type { PromptKind } from '../../../../ai/dataPrompts';
+import VaulDrawer from '@shared/components/VaulDrawer';
 import AiDebugPanel from '../../components/AiDebugPanel';
 import AiMarkdown from '../../components/AiMarkdown';
 
@@ -469,7 +469,7 @@ const Chat: React.FC<{
 
   const suggestionList = suggestions && (
     <>
-      <div className="mt-4 flex w-full flex-col gap-2">
+      <div className="flex w-full flex-col gap-2">
         {suggestions.map((prompt) => {
           const kind = PROMPT_KIND[prompt.kind];
           const KindIcon = kind.icon;
@@ -510,19 +510,7 @@ const Chat: React.FC<{
           <p className="pt-1 text-sm leading-relaxed text-app-muted">
             {t('assistant.empty')}
           </p>
-          {suggestionList}
-        </div>
-      ) : browsingSuggestions ? (
-        <div className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pb-3 md:px-6 lg:px-8">
-          <button
-            type="button"
-            onClick={() => setBrowsingSuggestions(false)}
-            className="inline-flex items-center gap-1 text-sm text-app-secondary hover:text-app-primary"
-          >
-            <FiChevronLeft />
-            {t('assistant.backToChat')}
-          </button>
-          {suggestionList}
+          <div className="mt-4">{suggestionList}</div>
         </div>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 md:px-6 lg:px-8">
@@ -580,8 +568,19 @@ const Chat: React.FC<{
         </div>
       )}
 
+      <VaulDrawer
+        show={browsingSuggestions && messages.length > 0}
+        onClose={(e) => {
+          e?.preventDefault?.();
+          setBrowsingSuggestions(false);
+        }}
+        title={t('assistant.showQuestions')}
+      >
+        {suggestionList}
+      </VaulDrawer>
+
       <div className="shrink-0 border-t border-white/[0.06] px-4 pt-3 pb-2 md:px-6 lg:px-8">
-        {messages.length > 0 && !browsingSuggestions && (
+        {messages.length > 0 && (
           <button
             type="button"
             onClick={() => setBrowsingSuggestions(true)}

@@ -554,6 +554,13 @@ const Profile = () => {
     return raw.slice(0, 2).toUpperCase();
   })();
 
+  const sectionLabelClass =
+    'm-0 mb-2 px-0.5 text-xs font-semibold uppercase tracking-wider text-white/40';
+  const featureOpenClass =
+    'mt-2.5 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-medium text-app-secondary hover:bg-white/[0.07] hover:text-app-primary cursor-pointer';
+  const cardClass =
+    'bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10';
+
   return (
     <div className={`${PAGE_CONTAINER_CLASS} flex flex-col items-center pt-5 md:pt-4`}>
       {/* Header */}
@@ -564,9 +571,13 @@ const Profile = () => {
       </div>
 
       {/* Settings Sections */}
-      <div className="flex flex-col gap-4 w-full max-w-[600px] md:gap-3.5">
-        {/* Account Section */}
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
+      <div className="flex flex-col gap-6 w-full max-w-[600px] md:gap-5">
+        <section className="flex flex-col gap-4 md:gap-3.5">
+          <h2 className={sectionLabelClass}>
+            {t('profile.sectionAccount')}
+          </h2>
+        {/* Account */}
+        <div className={cardClass}>
           <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
             <FiUser />
             <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
@@ -608,9 +619,14 @@ const Profile = () => {
         </div>
 
         {getDataProviderKind() === 'supabase' && <FamilySettings />}
+        </section>
 
+        <section className="flex flex-col gap-4 md:gap-3.5">
+          <h2 className={sectionLabelClass}>
+            {t('profile.sectionAppearance')}
+          </h2>
         {/* Theme */}
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
+        <div className={cardClass}>
           <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
             <FiDroplet />
             <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
@@ -659,7 +675,7 @@ const Profile = () => {
         </div>
 
         {/* Language & Currency Settings */}
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
+        <div className={cardClass}>
           <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
             <FiSettings />
             <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
@@ -702,7 +718,12 @@ const Profile = () => {
             </select>
           </div>
         </div>
+        </section>
 
+        <section className="flex flex-col gap-4 md:gap-3.5">
+          <h2 className={sectionLabelClass}>
+            {t('profile.sectionData')}
+          </h2>
         <AiSettings />
 
         <TagSettings />
@@ -883,110 +904,140 @@ const Profile = () => {
 
         {/* Chart visibility and order */}
         <ChartsCustomizer />
+        </section>
 
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
+        <section className="flex flex-col gap-4 md:gap-3.5">
+          <h2 className={sectionLabelClass}>
+            {t('profile.sectionFeatures')}
+          </h2>
+        <div className={cardClass}>
           <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
-            <FiCreditCard />
+            <FiSettings />
             <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
-              {t('profile.loans')}
+              {t('profile.featuresTitle')}
             </h3>
           </div>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <span
-                id="loans-enabled-label"
-                className="block text-body text-app-secondary"
-              >
-                {t('profile.loansEnable')}
-              </span>
-              <p className="m-0 mt-1 text-xs text-app-muted">
-                {t('profile.loansEnableHint')}
-              </p>
-            </div>
-            <Switch
-              checked={loansEnabled}
-              onCheckedChange={handleLoansEnabledChange}
-              disabled={loansSyncing}
-              aria-labelledby="loans-enabled-label"
-            />
-          </div>
-          {loansEnabled && (
-            <button
-              type="button"
-              className="mt-3 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-medium text-app-secondary hover:bg-white/[0.07] hover:text-app-primary cursor-pointer"
-              onClick={() => navigate({ to: '/expenses/loans' })}
-            >
-              {t('profile.loansOpen')}
-            </button>
-          )}
-        </div>
 
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
-          <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
-            <FiPieChart />
-            <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
-              {t('profile.netWorth')}
-            </h3>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <span
-                id="net-worth-enabled-label"
-                className="block text-body text-app-secondary"
-              >
-                {t('profile.netWorthEnable')}
-              </span>
-              <p className="m-0 mt-1 text-xs text-app-muted">
-                {t('profile.netWorthEnableHint')}
-              </p>
+          <div className="pb-4 border-b border-white/[0.06]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex items-start gap-2.5">
+                <FiCreditCard
+                  className="mt-0.5 shrink-0 text-app-muted"
+                  size={15}
+                  aria-hidden
+                />
+                <div className="min-w-0">
+                  <span
+                    id="loans-enabled-label"
+                    className="block text-body text-app-secondary"
+                  >
+                    {t('profile.loansEnable')}
+                  </span>
+                  <p className="m-0 mt-1 text-xs text-app-muted">
+                    {t('profile.loansEnableHint')}
+                  </p>
+                </div>
+              </div>
+              <Switch
+                checked={loansEnabled}
+                onCheckedChange={handleLoansEnabledChange}
+                disabled={loansSyncing}
+                aria-labelledby="loans-enabled-label"
+              />
             </div>
-            <Switch
-              checked={netWorthEnabled}
-              onCheckedChange={handleNetWorthEnabledChange}
-              disabled={netWorthSyncing}
-              aria-labelledby="net-worth-enabled-label"
-            />
-          </div>
-          {netWorthEnabled && (
-            <button
-              type="button"
-              className="mt-3 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-medium text-app-secondary hover:bg-white/[0.07] hover:text-app-primary cursor-pointer"
-              onClick={() => navigate({ to: '/expenses/net-worth' })}
-            >
-              {t('profile.netWorthOpen')}
-            </button>
-          )}
-        </div>
-
-        {/* Emergency fund / Goals */}
-        <div className="bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10">
-          <div className="flex items-center gap-2.5 mb-4 md:mb-3.5 [&_svg]:text-lg md:[&_svg]:text-base [&_svg]:text-[var(--color-app-accent)]">
-            <FiShield />
-            <h3 className="text-base md:text-sm font-semibold text-app-primary m-0 tracking-tight">
-              {t('profile.goalsSettings')}
-            </h3>
-          </div>
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <span
-                id="goals-enabled-label"
-                className="block text-body text-app-secondary"
+            {loansEnabled && (
+              <button
+                type="button"
+                className={featureOpenClass}
+                onClick={() => navigate({ to: '/expenses/loans' })}
               >
-                {t('profile.goalsEnable')}
-              </span>
-              <p className="m-0 mt-1 text-xs text-app-muted">
-                {t('profile.goalsEnableHint')}
-              </p>
+                {t('profile.loansOpen')}
+              </button>
+            )}
+          </div>
+
+          <div className="py-4 border-b border-white/[0.06]">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex items-start gap-2.5">
+                <FiPieChart
+                  className="mt-0.5 shrink-0 text-app-muted"
+                  size={15}
+                  aria-hidden
+                />
+                <div className="min-w-0">
+                  <span
+                    id="net-worth-enabled-label"
+                    className="block text-body text-app-secondary"
+                  >
+                    {t('profile.netWorthEnable')}
+                  </span>
+                  <p className="m-0 mt-1 text-xs text-app-muted">
+                    {t('profile.netWorthEnableHint')}
+                  </p>
+                </div>
+              </div>
+              <Switch
+                checked={netWorthEnabled}
+                onCheckedChange={handleNetWorthEnabledChange}
+                disabled={netWorthSyncing}
+                aria-labelledby="net-worth-enabled-label"
+              />
             </div>
-            <Switch
-              checked={goalsEnabled}
-              onCheckedChange={handleGoalsEnabledChange}
-              disabled={goalsSyncing}
-              aria-labelledby="goals-enabled-label"
-            />
+            {netWorthEnabled && (
+              <button
+                type="button"
+                className={featureOpenClass}
+                onClick={() => navigate({ to: '/expenses/net-worth' })}
+              >
+                {t('profile.netWorthOpen')}
+              </button>
+            )}
+          </div>
+
+          <div className="pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0 flex items-start gap-2.5">
+                <FiShield
+                  className="mt-0.5 shrink-0 text-app-muted"
+                  size={15}
+                  aria-hidden
+                />
+                <div className="min-w-0">
+                  <span
+                    id="goals-enabled-label"
+                    className="block text-body text-app-secondary"
+                  >
+                    {t('profile.goalsEnable')}
+                  </span>
+                  <p className="m-0 mt-1 text-xs text-app-muted">
+                    {t('profile.goalsEnableHint')}
+                  </p>
+                </div>
+              </div>
+              <Switch
+                checked={goalsEnabled}
+                onCheckedChange={handleGoalsEnabledChange}
+                disabled={goalsSyncing}
+                aria-labelledby="goals-enabled-label"
+              />
+            </div>
+            {goalsEnabled && (
+              <button
+                type="button"
+                className={featureOpenClass}
+                onClick={() => navigate({ to: '/expenses/goals' })}
+              >
+                {t('profile.goalsOpen')}
+              </button>
+            )}
           </div>
         </div>
+        </section>
 
+        <section className="flex flex-col gap-4 md:gap-3.5">
+          <h2 className={sectionLabelClass}>
+            {t('profile.sectionSecurity')}
+          </h2>
         <BiometricSettings
           userId={String(userDetails?.current_user?.uid ?? '')}
           displayName={String(userDetails?.current_user?.name ?? '')}
@@ -1003,6 +1054,7 @@ const Profile = () => {
           <FiLogOut />
           {t('profile.signOut')}
         </button>
+        </section>
       </div>
 
       <DeleteConfirmDrawer

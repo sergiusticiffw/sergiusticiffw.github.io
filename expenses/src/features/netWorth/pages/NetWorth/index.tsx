@@ -226,6 +226,10 @@ const NetWorth = () => {
   };
 
   const loading = data.loading && !data.loans;
+  const compositionTotal = snapshot.assets + snapshot.liabilities;
+  const assetsShare =
+    compositionTotal > 0 ? (snapshot.assets / compositionTotal) * 100 : 0;
+  const liabilitiesShare = Math.max(0, 100 - assetsShare);
 
   return (
     <div className={PAGE_CONTAINER_CLASS}>
@@ -255,7 +259,7 @@ const NetWorth = () => {
             <h2 className="m-0 mb-2 text-xs font-semibold uppercase tracking-wider text-white/50">
               {t('netWorth.netWorth')}
             </h2>
-            <div className="mb-2">
+            <div className="mb-3">
               <span
                 className={`text-4xl font-extrabold tracking-tight tabular-nums sm:text-3xl ${
                   snapshot.netWorth >= 0
@@ -269,6 +273,42 @@ const NetWorth = () => {
                 {currency}
               </span>
             </div>
+            <div className="mb-3 flex items-baseline justify-between gap-4">
+              <div className="min-w-0">
+                <p className="m-0 text-caption text-white/45">
+                  {t('netWorth.assets')}
+                </p>
+                <p className="m-0 mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-income)]">
+                  {formatNumber(snapshot.assets)}{' '}
+                  <span className="font-medium text-white/40">{currency}</span>
+                </p>
+              </div>
+              <div className="min-w-0 text-right">
+                <p className="m-0 text-caption text-white/45">
+                  {t('netWorth.liabilities')}
+                </p>
+                <p className="m-0 mt-0.5 text-sm font-semibold tabular-nums text-[var(--color-expense)]">
+                  {formatNumber(snapshot.liabilities)}{' '}
+                  <span className="font-medium text-white/40">{currency}</span>
+                </p>
+              </div>
+            </div>
+            {compositionTotal > 0 && (
+              <div
+                className="mb-3 flex h-2 w-full overflow-hidden rounded-md bg-black/20"
+                role="img"
+                aria-label={`${t('netWorth.assets')} ${formatNumber(Number(assetsShare.toFixed(0)))}%, ${t('netWorth.liabilities')} ${formatNumber(Number(liabilitiesShare.toFixed(0)))}%`}
+              >
+                <div
+                  className="h-full bg-[var(--color-income)] transition-[width] duration-500"
+                  style={{ width: `${assetsShare}%` }}
+                />
+                <div
+                  className="h-full bg-[var(--color-expense)] transition-[width] duration-500"
+                  style={{ width: `${liabilitiesShare}%` }}
+                />
+              </div>
+            )}
             <p className="m-0 text-sm text-white/55">{t('netWorth.formula')}</p>
           </div>
 

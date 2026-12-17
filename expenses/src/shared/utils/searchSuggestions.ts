@@ -11,6 +11,8 @@ export type SearchSuggestion = {
   label: string;
   kind: SearchSuggestionKind;
   count: number;
+  /** Tag name or category id — used when applying as a structured filter. */
+  value?: string;
 };
 
 type SuggestableItem = {
@@ -96,6 +98,7 @@ export const buildSearchSuggestions = (
       label: entry.label,
       kind: 'tag',
       count: entry.count,
+      value: entry.label,
     });
   }
 
@@ -116,6 +119,7 @@ export const buildSearchSuggestions = (
         label: cat.label,
         kind: 'category',
         count: 1,
+        value: cat.value,
       });
     }
   }
