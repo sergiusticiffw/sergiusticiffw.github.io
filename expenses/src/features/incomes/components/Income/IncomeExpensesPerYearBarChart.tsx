@@ -127,14 +127,24 @@ export default function IncomeExpensesPerYearBarChart({
         ],
       },
       tooltip: {
+        // Shared + stickyTracking: tap/hover anywhere in the year column, not only on the bar.
+        shared: true,
         useHTML: true,
+        followTouchMove: true,
         formatter() {
+          const point = (this as Highcharts.TooltipFormatterContextObject)
+            .points?.[0];
           const idx =
-            typeof this.x === 'number'
-              ? this.x
-              : years.indexOf(String(this.x));
-          const yearLabel = years[idx] ?? this.x;
-          const amount = Number(this.y ?? 0);
+            typeof point?.x === 'number'
+              ? point.x
+              : typeof this.x === 'number'
+                ? this.x
+                : years.indexOf(String(point?.key ?? this.x));
+          const yearLabel =
+            (point as { key?: string } | undefined)?.key ??
+            years[idx] ??
+            this.x;
+          const amount = Number(point?.y ?? this.y ?? 0);
           const rate = idx >= 0 ? rates[idx] : null;
           const rateRow =
             rate != null && Number.isFinite(rate)
@@ -155,6 +165,8 @@ export default function IncomeExpensesPerYearBarChart({
           borderRadius: 4,
           colorByPoint: true,
           colors: savings.map((v) => (v >= 0 ? positive : negative)),
+          stickyTracking: true,
+          findNearestPointBy: 'x',
         },
       },
       series: [
