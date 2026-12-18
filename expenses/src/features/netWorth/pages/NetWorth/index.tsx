@@ -34,6 +34,7 @@ import {
 import VaulDrawer from '@shared/components/VaulDrawer';
 import {
   BTN_SUBMIT_CLASS,
+  FAB_CLASS,
   PAGE_CONTAINER_CLASS,
 } from '@shared/utils/layoutClasses';
 import { formatNumber } from '@shared/utils/utils';
@@ -72,9 +73,6 @@ const kindIcon = (kind: NetWorthAssetKind) => {
   if (kind === 'vehicle') return FiTruck;
   return FiDollarSign;
 };
-
-const chipClass =
-  'inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-sm font-medium text-app-primary cursor-pointer hover:bg-white/10';
 
 const NetWorth = () => {
   const { t } = useLocalization();
@@ -125,14 +123,8 @@ const NetWorth = () => {
     return t('netWorth.kindOther');
   };
 
-  const openNewAsset = (preset?: Partial<AssetDraft>) => {
-    setAssetDraft({
-      ...emptyDraft(),
-      ...preset,
-      name: preset?.name || '',
-      value: preset?.value || '',
-      kind: preset?.kind || 'other',
-    });
+  const openNewAsset = () => {
+    setAssetDraft(emptyDraft());
     setAssetOpen(true);
   };
 
@@ -463,47 +455,6 @@ const NetWorth = () => {
                 );
               })}
             </ul>
-            <div className="px-4 py-3 border-t border-white/10 flex flex-col gap-2">
-              <p className="m-0 text-caption text-app-muted">
-                {t('netWorth.addAssetHint')}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className={chipClass}
-                  onClick={() =>
-                    openNewAsset({
-                      kind: 'property',
-                      name: t('netWorth.presetApartment'),
-                    })
-                  }
-                >
-                  <FiHome size={13} aria-hidden />
-                  {t('netWorth.presetApartment')}
-                </button>
-                <button
-                  type="button"
-                  className={chipClass}
-                  onClick={() =>
-                    openNewAsset({
-                      kind: 'vehicle',
-                      name: t('netWorth.presetCar'),
-                    })
-                  }
-                >
-                  <FiTruck size={13} aria-hidden />
-                  {t('netWorth.presetCar')}
-                </button>
-                <button
-                  type="button"
-                  className={chipClass}
-                  onClick={() => openNewAsset()}
-                >
-                  <FiPlus size={13} aria-hidden />
-                  {t('netWorth.addAsset')}
-                </button>
-              </div>
-            </div>
           </section>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
@@ -658,6 +609,16 @@ const NetWorth = () => {
         title={t('netWorth.deleteAsset')}
         isSubmitting={deleting}
       />
+
+      <button
+        type="button"
+        onClick={openNewAsset}
+        className={FAB_CLASS}
+        title={t('netWorth.addAssetTitle')}
+        aria-label={t('netWorth.addAssetTitle')}
+      >
+        <FiPlus aria-hidden />
+      </button>
     </div>
   );
 };
