@@ -37,6 +37,11 @@ const savingsLabel = (
   return t('charts.savingsNegative');
 };
 
+const seriesYearKey = (name: string): string => {
+  const match = String(name).match(/^(\d{4})/);
+  return match ? match[1] : String(name);
+};
+
 const YearAverageTrend = () => {
   const view = useExpenseChartView();
   const raw = useStore(expenseStore, (s) => s.raw);
@@ -54,6 +59,10 @@ const YearAverageTrend = () => {
   const { household, sharedCategoryIds } = useFamilySharedTotals();
   const [openYear, setOpenYear] = useState<string | null>(null);
   const [openTotalSpent, setOpenTotalSpent] = useState(false);
+
+  const now = useMemo(() => new Date(), []);
+  const currentYear = now.getFullYear();
+  const currentMonthIndex = now.getMonth();
 
   const hasDateRange = !!(dateRange?.start && dateRange?.end);
   const hasFilters = !!(
@@ -83,10 +92,44 @@ const YearAverageTrend = () => {
   const items = view?.totalsPerYearAndMonth ?? null;
   const totalPerYear = view?.totalPerYear ?? {};
   const totalSpent = view?.totalSpent ?? 0;
-  const formattedData = useMemo(() => {
+
+  const chartSeries = useMemo(() => {
     const base = formatDataForChart(items, false, monthNames, true);
-    return sanitizeCategorySeriesForLogScale(base);
-  }, [items, monthNames]);
+    const scaled = sanitizeCategorySeriesForLogScale(base);
+
+    return scaled.map((s) => {
+      const year = seriesYearKey(s.name);
+      const isCurrent = parseInt(year, 10) === currentYear;
+
+      // Future months stay null; also null months after "today" for current year.
+      let data = s.data;
+      if (isCurrent) {
+        data = s.data.map(([month, value], idx) => [
+          month,
+          idx > currentMonthIndex ? null : value,
+        ]);
+      }
+
+      const displayName = isCurrent
+        ? `${year} (${t('charts.ytd')})`
+        : year;
+
+      return {
+        ...s,
+        name: displayName,
+        data,
+        type: 'line' as const,
+        lineWidth: isCurrent ? 3.5 : 1.75,
+        zIndex: isCurrent ? 6 : 1,
+        marker: {
+          enabled: true,
+          radius: isCurrent ? 4 : 3,
+          symbol: isCurrent ? 'circle' : undefined,
+        },
+        custom: { year },
+      };
+    });
+  }, [items, monthNames, currentYear, currentMonthIndex, t]);
 
   const categoryLabelById = useMemo(() => {
     const map: Record<string, string> = {};
@@ -162,13 +205,39 @@ const YearAverageTrend = () => {
         type: 'category',
         categories: monthNames,
         crosshair: true,
+        plotLines: [
+          {
+            value: currentMonthIndex,
+            color: 'rgba(255,255,255,0.4)',
+            width: 1,
+            dashStyle: 'ShortDash',
+            zIndex: 5,
+            label: {
+              text: t('charts.today'),
+              align: 'left',
+              verticalAlign: 'top',
+              rotation: 0,
+              y: 14,
+              x: 4,
+              style: {
+                color: 'rgba(255,255,255,0.55)',
+                fontSize: '10px',
+                fontWeight: '500',
+              },
+            },
+          },
+        ],
       },
       yAxis: buildLogarithmicYAxisOptions(currency, formatNumber),
       tooltip: buildSharedCurrencyTooltipOptions(currency, formatNumber),
+      legend: {
+        itemStyle: { color: 'rgba(255,255,255,0.75)' },
+        itemHoverStyle: { color: '#fff' },
+      },
       credits: { enabled: false },
-      series: formattedData as Highcharts.SeriesOptionsType[],
+      series: chartSeries as Highcharts.SeriesOptionsType[],
     }),
-    [t, monthNames, currency, formattedData]
+    [t, monthNames, currency, chartSeries, currentMonthIndex]
   );
 
   const firstDay = raw?.[raw.length - 1]?.dt;
@@ -242,6 +311,7 @@ const YearAverageTrend = () => {
                 -100;
               sumIncome += parseFloat(totalIncomePerYear[year] as string);
               const isOpen = canExpand && openYear === year;
+              const isCurrentRow = parseInt(year, 10) === currentYear;
               const pieData = categoryPieByYear[year] ?? [];
               const panelId = `year-panel-${year}`;
               const stability = savingsLabel(savingsPercent, t);
@@ -285,6 +355,14 @@ const YearAverageTrend = () => {
                           stability
                         )}
                         <span aria-hidden>{year}</span>
+                        {isCurrentRow ? (
+                          <span
+                            className="text-[10px] font-semibold uppercase tracking-wide text-white/45"
+                            aria-hidden
+                          >
+                            {t('charts.ytd')}
+                          </span>
+                        ) : null}
                         {canExpand ? (
                           <FiChevronDown
                             className={`text-white/50 shrink-0 transition-transform duration-200 ${
@@ -301,7 +379,7 @@ const YearAverageTrend = () => {
                   </tr>
                   {isOpen && (
                     <tr className="border-b border-white/5">
-                      <td colSpan={2} className="px-2 pb-3 pt-0">
+                      <td colSpan={2} className="px-2 pb-6 pt-0">
                         <div
                           id={panelId}
                           role="region"
@@ -309,12 +387,8 @@ const YearAverageTrend = () => {
                             '{year}',
                             year
                           )}
+                          className="flex flex-col gap-3"
                         >
-                          <FamilySharedBreakdown
-                            mode="year"
-                            year={year}
-                            embedded
-                          />
                           {showDonut ? (
                             <CategoryDonutBreakdown
                               data={pieData}
@@ -322,6 +396,11 @@ const YearAverageTrend = () => {
                               ariaLabel={t('charts.categoryBreakdown')}
                             />
                           ) : null}
+                          <FamilySharedBreakdown
+                            mode="year"
+                            year={year}
+                            embedded
+                          />
                         </div>
                       </td>
                     </tr>
@@ -378,13 +457,13 @@ const YearAverageTrend = () => {
             </tr>
             {canExpand && openTotalSpent && (
               <tr className="border-b border-white/5">
-                <td colSpan={2} className="px-2 pb-3 pt-0">
+                <td colSpan={2} className="px-2 pb-6 pt-0">
                   <div
                     id={totalPanelId}
                     role="region"
                     aria-label={t('charts.totalDetails')}
+                    className="flex flex-col gap-3"
                   >
-                    <FamilySharedBreakdown mode="all" embedded />
                     {showDonut ? (
                       <CategoryDonutBreakdown
                         data={categoryPieAllTime}
@@ -392,11 +471,36 @@ const YearAverageTrend = () => {
                         ariaLabel={t('charts.categoryBreakdown')}
                       />
                     ) : null}
+                    <FamilySharedBreakdown mode="all" embedded />
                   </div>
                 </td>
               </tr>
             )}
-            <tr className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
+          </tbody>
+        </table>
+      </div>
+
+      <h3 className="m-0 block text-[#e0e0e3] text-xl uppercase tracking-wide mt-6 mb-4 font-semibold text-center">
+        {t('charts.periodSummary')}
+      </h3>
+      <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
+        <table className="w-full border-collapse">
+          <caption className="sr-only">{t('charts.periodSummary')}</caption>
+          <tbody>
+            <tr className="border-b border-white/5 hover:bg-white/[0.02]">
+              <th
+                scope="row"
+                className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
+              >
+                {t('charts.monthlyAverage')}
+              </th>
+              <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
+                <span aria-label={formatAmount(monthlyAverage)}>
+                  {formatAmount(monthlyAverage)}
+                </span>
+              </td>
+            </tr>
+            <tr className="border-b border-white/5 hover:bg-white/[0.02]">
               <th
                 scope="row"
                 className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
@@ -415,7 +519,7 @@ const YearAverageTrend = () => {
                 </div>
               </td>
             </tr>
-            <tr className="border-b border-white/5 last:border-b-0 hover:bg-white/[0.02]">
+            <tr className="hover:bg-white/[0.02]">
               <th
                 scope="row"
                 className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
@@ -424,29 +528,6 @@ const YearAverageTrend = () => {
               </th>
               <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
                 {formatNumber(itms.length)} {t('charts.items')}
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-      <h3 className="m-0 block text-[#e0e0e3] text-xl uppercase tracking-wide mt-6 mb-4 font-semibold text-center">
-        {t('charts.monthly')}
-      </h3>
-      <div className="rounded-xl border border-white/10 bg-white/[0.03] overflow-hidden">
-        <table className="w-full border-collapse">
-          <caption className="sr-only">{t('charts.monthly')}</caption>
-          <tbody>
-            <tr className="hover:bg-white/[0.02]">
-              <th
-                scope="row"
-                className="py-3 px-4 text-white/90 font-medium text-[0.95rem] align-middle text-left"
-              >
-                {t('charts.monthlyAverage')}
-              </th>
-              <td className="py-3 px-4 text-right text-white font-medium text-[0.95rem] tabular-nums align-middle">
-                <span aria-label={formatAmount(monthlyAverage)}>
-                  {formatAmount(monthlyAverage)}
-                </span>
               </td>
             </tr>
           </tbody>
