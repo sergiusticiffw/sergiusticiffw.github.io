@@ -19,6 +19,11 @@ interface YearIncomeAverageTrendProps {
   isFiltered?: boolean;
 }
 
+const seriesYearKey = (name: string): string => {
+  const match = String(name).match(/^(\d{4})/);
+  return match ? match[1] : String(name);
+};
+
 const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
   filteredIncomeData,
   isFiltered = false,
@@ -27,6 +32,9 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
   const currency = useSettingsCurrency();
   const { t } = useLocalization();
   const [clickedCells, setClickedCells] = useState<Set<string>>(new Set());
+  const now = useMemo(() => new Date(), []);
+  const currentYear = now.getFullYear();
+  const currentMonthIndex = now.getMonth();
 
   // Calculate totals from filtered data if provided, otherwise use all data
   const {
@@ -118,15 +126,43 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
 
   // Get localized month names - must be called unconditionally (getMonthNames uses useLocalization hook)
   const monthNames = getMonthNames();
-  const formattedIncomeData = useMemo(() => {
+  const chartSeries = useMemo(() => {
     const base = formatDataForChart(
       totalIncomePerYearAndMonth,
       false,
       monthNames,
       true
     );
-    return sanitizeCategorySeriesForLogScale(base);
-  }, [totalIncomePerYearAndMonth, monthNames]);
+    const scaled = sanitizeCategorySeriesForLogScale(base);
+
+    return scaled.map((s) => {
+      const year = seriesYearKey(s.name);
+      const isCurrent = parseInt(year, 10) === currentYear;
+
+      let seriesData = s.data;
+      if (isCurrent) {
+        seriesData = s.data.map(([month, value], idx) => [
+          month,
+          idx > currentMonthIndex ? null : value,
+        ]);
+      }
+
+      return {
+        ...s,
+        name: isCurrent ? `${year} (${t('charts.ytd')})` : year,
+        data: seriesData,
+        type: 'line' as const,
+        lineWidth: isCurrent ? 3.5 : 1.75,
+        zIndex: isCurrent ? 6 : 1,
+        marker: {
+          enabled: true,
+          radius: isCurrent ? 4 : 3,
+          symbol: isCurrent ? 'circle' : undefined,
+        },
+        custom: { year },
+      };
+    });
+  }, [totalIncomePerYearAndMonth, monthNames, currentYear, currentMonthIndex, t]);
 
   const yearIncomeAverageOptions: Highcharts.Options = useMemo(
     () => ({
@@ -146,15 +182,41 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
         type: 'category',
         categories: monthNames,
         crosshair: true,
+        plotLines: [
+          {
+            value: currentMonthIndex,
+            color: 'rgba(255,255,255,0.4)',
+            width: 1,
+            dashStyle: 'ShortDash',
+            zIndex: 5,
+            label: {
+              text: t('charts.today'),
+              align: 'left',
+              verticalAlign: 'top',
+              rotation: 0,
+              y: 14,
+              x: 4,
+              style: {
+                color: 'rgba(255,255,255,0.55)',
+                fontSize: '10px',
+                fontWeight: '500',
+              },
+            },
+          },
+        ],
       },
       yAxis: buildLogarithmicYAxisOptions(currency, formatNumber),
       tooltip: buildSharedCurrencyTooltipOptions(currency, formatNumber),
+      legend: {
+        itemStyle: { color: 'rgba(255,255,255,0.75)' },
+        itemHoverStyle: { color: '#fff' },
+      },
       credits: {
         enabled: false,
       },
-      series: formattedIncomeData as any,
+      series: chartSeries as Highcharts.SeriesOptionsType[],
     }),
-    [t, monthNames, currency, formattedIncomeData]
+    [t, monthNames, currency, chartSeries, currentMonthIndex]
   );
 
   let sumDiff: number = 0;
@@ -294,6 +356,7 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
               const spentCellId = `spent-${year}`;
               const showIncomeChange = clickedCells.has(incomeCellId);
               const showSpentChange = clickedCells.has(spentCellId);
+              const isCurrentRow = parseInt(year, 10) === currentYear;
 
               return (
                 <tr key={key} className={tableRow}>
@@ -302,6 +365,14 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                       {!isFiltered &&
                         getFinancialStabilityIcon(savingsPercent)}
                       <span>{year}</span>
+                      {isCurrentRow ? (
+                        <span
+                          className="text-[10px] font-semibold uppercase tracking-wide text-white/45"
+                          aria-hidden
+                        >
+                          {t('charts.ytd')}
+                        </span>
+                      ) : null}
                     </div>
                   </td>
                   <td
