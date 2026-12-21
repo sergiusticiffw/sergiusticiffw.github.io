@@ -17,7 +17,6 @@ import { useNotification } from '@shared/context/notification';
 import { notificationType, categories } from '@shared/utils/constants';
 import { useApiClient } from '@shared/hooks/useApiClient';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
-import SwipeActionButton from '@shared/components/Common/SwipeActionButton';
 import { DeleteConfirmDrawer } from '@shared/components/Common';
 import VaulDrawer from '@shared/components/VaulDrawer';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
@@ -493,7 +492,9 @@ const FamilySettings: React.FC = () => {
                         }`}
                       >
                         {swipedItemId === NAME_SWIPE_ID && editVisible && (
-                          <SwipeActionButton kind="edit" />
+                          <div className="absolute right-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-white shadow-[0_2px_12px_var(--color-app-accent-shadow)] [&_svg]:text-base">
+                            <FiEdit2 />
+                          </div>
                         )}
                       </div>
                     )}
@@ -597,13 +598,13 @@ const FamilySettings: React.FC = () => {
                               }`}
                             >
                               {isThisSwiped && deleteVisible && (
-                                <SwipeActionButton kind="delete">
+                                <div className="absolute left-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_2px_12px_rgba(239,68,68,0.4)] [&_svg]:text-base">
                                   {m.user_id === myUid ? (
                                     <FiTrash2 />
                                   ) : (
                                     <FiUserMinus />
                                   )}
-                                </SwipeActionButton>
+                                </div>
                               )}
                             </div>
                           )}
@@ -1045,7 +1046,9 @@ const FamilySettings: React.FC = () => {
                           }`}
                         >
                           {isThisSwiped && deleteVisible && (
-                            <SwipeActionButton kind="delete" />
+                            <div className="absolute left-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_2px_12px_rgba(239,68,68,0.4)] [&_svg]:text-base">
+                              <FiTrash2 />
+                            </div>
                           )}
                         </div>
                       )}

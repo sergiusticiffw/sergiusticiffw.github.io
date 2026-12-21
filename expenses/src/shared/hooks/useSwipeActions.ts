@@ -143,14 +143,6 @@ const useSwipeActions = (): SwipeActions => {
     const signed = (diff >= 0 ? 1 : -1) * travel;
     const scale = reduced ? 1 : 1.015;
     row.style.transform = `translate3d(${signed}px, 0, 0) scale(${scale})`;
-    row.classList.add('is-swiping');
-
-    const body = document.querySelector('body');
-    if ((absDiff / width) * 100 > ACTION_THRESHOLD) {
-      body?.classList.add('action-active');
-    } else {
-      body?.classList.remove('action-active');
-    }
 
     setDeleteVisible(diff > 0);
     setEditVisible(diff < 0);
@@ -199,8 +191,6 @@ const useSwipeActions = (): SwipeActions => {
       isFixedRef.current = false;
     }
 
-    document.querySelector('body')?.classList.remove('action-active');
-
     const touch = e.changedTouches[0];
     if (touch && startX !== null) {
       const endX = touch.clientX;
@@ -222,7 +212,6 @@ const useSwipeActions = (): SwipeActions => {
 
       if (row) {
         const reduced = prefersReducedMotion();
-        row.classList.remove('is-swiping');
         row.style.transition = reduced
           ? 'transform 0.2s ease'
           : 'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)';

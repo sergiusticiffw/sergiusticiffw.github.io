@@ -11,7 +11,6 @@ import { INCOME_TAG_KEY, activeTags } from '../../../tags/catalog';
 import { useTagCatalog } from '../../../tags/store';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
-import SwipeActionButton from '@shared/components/Common/SwipeActionButton';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
 import { CategoryIcon, cn } from '@shared/ui';
 import {
@@ -207,8 +206,16 @@ function TransactionsList({
             )}
             aria-hidden
           >
-            {isThisItemSwiped && deleteVisible && <SwipeActionButton kind="delete" />}
-            {isThisItemSwiped && editVisible && <SwipeActionButton kind="edit" />}
+            {isThisItemSwiped && deleteVisible && (
+              <div className="absolute left-4 w-11 h-11 rounded-full flex items-center justify-center bg-[var(--color-error)] shadow-lg [&_svg]:w-5 [&_svg]:h-5">
+                <FiTrash2 className="text-white" />
+              </div>
+            )}
+            {isThisItemSwiped && editVisible && (
+              <div className="absolute right-4 w-11 h-11 rounded-full flex items-center justify-center bg-[var(--color-app-accent)] shadow-lg [&_svg]:w-5 [&_svg]:h-5">
+                <FiEdit2 className="text-white" />
+              </div>
+            )}
           </div>
         )}
 
