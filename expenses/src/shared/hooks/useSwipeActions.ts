@@ -26,19 +26,33 @@ interface SwipeActions {
   ) => void;
 }
 
+const RESIST_RATIO = 0.28;
+const NEAR_DAMPING = 0.65;
+const FAR_DAMPING = 0.35;
+const ACTION_THRESHOLD = 40;
+const SPRING_MS = 420;
+
+const prefersReducedMotion = () =>
+  typeof window !== 'undefined' &&
+  window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const dampSwipe = (distance: number, width: number) => {
+  const resistStart = width * RESIST_RATIO;
+  if (distance <= resistStart) return distance * NEAR_DAMPING;
+  return resistStart * NEAR_DAMPING + (distance - resistStart) * FAR_DAMPING;
+};
+
 const useSwipeActions = (): SwipeActions => {
   const [startX, setStartX] = useState<number | null>(null);
   const [startY, setStartY] = useState<number | null>(null);
   const [swipedItemId, setSwipedItemId] = useState<string | null>(null);
   const [deleteVisible, setDeleteVisible] = useState<boolean>(false);
   const [editVisible, setEditVisible] = useState<boolean>(false);
-  const [extraRowStyle, setExtraRowStyle] = useState<React.CSSProperties>({});
+  const [extraRowStyle] = useState<React.CSSProperties>({});
   const [isSwiping, setIsSwiping] = useState<boolean | null>(null);
-  // Store scroll position to restore after position: fixed
   const scrollPositionRef = useRef<number>(0);
   const isFixedRef = useRef<boolean>(false);
 
-  // Detect Safari iOS
   const isSafariIOS = useRef<boolean>(
     typeof window !== 'undefined' &&
       /iPad|iPhone|iPod/.test(navigator.userAgent) &&
@@ -51,25 +65,16 @@ const useSwipeActions = (): SwipeActions => {
     containerRef: React.RefObject<HTMLElement>
   ) => {
     const touch = e.touches[0];
-    if (touch) {
-      setStartX(touch.clientX);
-      setStartY(touch.clientY);
-      setSwipedItemId(id);
+    if (!touch) return;
+    setStartX(touch.clientX);
+    setStartY(touch.clientY);
+    setSwipedItemId(id);
 
-      const trElement = containerRef.current?.querySelector(
-        `[data-id="${id}"]`
-      ) as HTMLElement;
-      if (trElement) {
-        trElement.style.transition = 'transform 0s';
-        const rect = trElement.getBoundingClientRect();
-        setExtraRowStyle({
-          position: 'fixed',
-          zIndex: '1',
-          top: `${rect.top}px`,
-          width: `${rect.width}px`,
-          height: `${rect.height}px`,
-        });
-      }
+    const row = containerRef.current?.querySelector(
+      `[data-id="${id}"]`
+    ) as HTMLElement | null;
+    if (row) {
+      row.style.transition = 'transform 0s';
     }
   };
 
@@ -82,82 +87,73 @@ const useSwipeActions = (): SwipeActions => {
       if (touch && startX !== null && startY !== null) {
         const distanceX = startX - touch.clientX;
         const distanceY = startY - touch.clientY;
-        const isHorizontalSwipe = Math.abs(distanceX) > Math.abs(distanceY);
-        setIsSwiping(isHorizontalSwipe);
+        setIsSwiping(Math.abs(distanceX) > Math.abs(distanceY));
       }
-    } else if (isSwiping) {
-      // Prevent body scroll when swiping horizontally
-      if (!isFixedRef.current) {
-        isFixedRef.current = true;
+      return;
+    }
 
-        if (isSafariIOS.current) {
-          // For Safari iOS, use a less aggressive approach to avoid flickering
-          // But still prevent horizontal scroll effectively
-          if (containerRef.current) {
-            containerRef.current.style.overflowX = 'hidden';
-            containerRef.current.style.overflowY = 'auto'; // Allow vertical scroll
-            containerRef.current.style.webkitOverflowScrolling = 'auto';
-            containerRef.current.style.willChange = 'transform';
-            containerRef.current.style.overscrollBehaviorX = 'contain'; // Prevent horizontal overscroll
-            containerRef.current.style.overscrollBehaviorY = 'contain';
-            // Prevent touch events from propagating
-            containerRef.current.style.pointerEvents = 'auto';
-            // Force no horizontal scroll
-            containerRef.current.style.touchAction = 'pan-y pinch-zoom'; // Only vertical panning
-          }
-          // Use touch-action on body to prevent horizontal scroll
-          document.body.style.touchAction = 'pan-y'; // Only allow vertical panning
-          document.body.style.overscrollBehaviorX = 'contain'; // Prevent horizontal overscroll
+    if (!isSwiping) return;
 
-          // Also prevent scroll on document.documentElement for Safari
-          document.documentElement.style.overflowX = 'hidden';
-          document.documentElement.style.touchAction = 'pan-y';
-        } else {
-          // For Chrome and other browsers, use position: fixed
-          scrollPositionRef.current =
-            window.pageYOffset || document.documentElement.scrollTop || 0;
-          document.body.style.overflow = 'hidden';
-          document.body.style.touchAction = 'none';
-          document.body.style.position = 'fixed';
-          document.body.style.top = `-${scrollPositionRef.current}px`;
-          document.body.style.width = '100%';
-          document.body.style.left = '0';
-          document.body.style.right = '0';
+    if (!isFixedRef.current) {
+      isFixedRef.current = true;
 
-          // Also prevent scroll on container
-          if (containerRef.current) {
-            containerRef.current.style.overflowX = 'hidden';
-            containerRef.current.style.overflowY = 'hidden';
-          }
+      if (isSafariIOS.current) {
+        if (containerRef.current) {
+          containerRef.current.style.overflowX = 'hidden';
+          containerRef.current.style.overflowY = 'auto';
+          containerRef.current.style.webkitOverflowScrolling = 'auto';
+          containerRef.current.style.willChange = 'transform';
+          containerRef.current.style.overscrollBehaviorX = 'contain';
+          containerRef.current.style.overscrollBehaviorY = 'contain';
+          containerRef.current.style.pointerEvents = 'auto';
+          containerRef.current.style.touchAction = 'pan-y pinch-zoom';
         }
-      }
+        document.body.style.touchAction = 'pan-y';
+        document.body.style.overscrollBehaviorX = 'contain';
+        document.documentElement.style.overflowX = 'hidden';
+        document.documentElement.style.touchAction = 'pan-y';
+      } else {
+        scrollPositionRef.current =
+          window.pageYOffset || document.documentElement.scrollTop || 0;
+        document.body.style.overflow = 'hidden';
+        document.body.style.touchAction = 'none';
+        document.body.style.position = 'fixed';
+        document.body.style.top = `-${scrollPositionRef.current}px`;
+        document.body.style.width = '100%';
+        document.body.style.left = '0';
+        document.body.style.right = '0';
 
-      const diff = e.touches[0].clientX - (startX ?? 0);
-      const trElement = containerRef.current?.querySelector(
-        `[data-id="${swipedItemId}"]`
-      ) as HTMLElement;
-      if (trElement) {
-        trElement.style.transform = `translateX(${diff}px)`;
-        const trWidth = trElement.getBoundingClientRect().width;
-        const absDiff = Math.abs(e.touches[0].clientX - (startX ?? 0));
-        const diffPercentage = (absDiff / trWidth) * 100;
-        if (diffPercentage > 40) {
-          const body = document.querySelector('body');
-          if (body) {
-            body.classList.add('action-active');
-          }
-        } else {
-          const body = document.querySelector('body');
-          if (body) {
-            body.classList.remove('action-active');
-          }
+        if (containerRef.current) {
+          containerRef.current.style.overflowX = 'hidden';
+          containerRef.current.style.overflowY = 'hidden';
         }
-
-        const isSwipingRight = diff > 0;
-        setDeleteVisible(isSwipingRight);
-        setEditVisible(!isSwipingRight);
       }
     }
+
+    const diff = e.touches[0].clientX - (startX ?? 0);
+    const row = containerRef.current?.querySelector(
+      `[data-id="${swipedItemId}"]`
+    ) as HTMLElement | null;
+    if (!row) return;
+
+    const width = row.getBoundingClientRect().width || 1;
+    const absDiff = Math.abs(diff);
+    const reduced = prefersReducedMotion();
+    const travel = reduced ? absDiff : dampSwipe(absDiff, width);
+    const signed = (diff >= 0 ? 1 : -1) * travel;
+    const scale = reduced ? 1 : 1.015;
+    row.style.transform = `translate3d(${signed}px, 0, 0) scale(${scale})`;
+    row.classList.add('is-swiping');
+
+    const body = document.querySelector('body');
+    if ((absDiff / width) * 100 > ACTION_THRESHOLD) {
+      body?.classList.add('action-active');
+    } else {
+      body?.classList.remove('action-active');
+    }
+
+    setDeleteVisible(diff > 0);
+    setEditVisible(diff < 0);
   };
 
   const handleTouchEnd = (
@@ -167,18 +163,13 @@ const useSwipeActions = (): SwipeActions => {
     handleEdit: (id: string) => void,
     setShowDeleteModal: (id: string) => void
   ) => {
-    // Restore body scroll and scroll position
     if (isFixedRef.current) {
       if (isSafariIOS.current) {
-        // Restore Safari iOS styles
         document.body.style.touchAction = '';
         document.body.style.overscrollBehaviorX = '';
-
-        // Restore documentElement styles
         document.documentElement.style.overflowX = '';
         document.documentElement.style.touchAction = '';
 
-        // Restore container scroll
         if (containerRef.current) {
           containerRef.current.style.overflowX = '';
           containerRef.current.style.overflowY = '';
@@ -190,7 +181,6 @@ const useSwipeActions = (): SwipeActions => {
           containerRef.current.style.touchAction = '';
         }
       } else {
-        // Restore body styles for other browsers
         document.body.style.overflow = '';
         document.body.style.touchAction = '';
         document.body.style.position = '';
@@ -198,11 +188,8 @@ const useSwipeActions = (): SwipeActions => {
         document.body.style.width = '';
         document.body.style.left = '';
         document.body.style.right = '';
-
-        // Restore scroll position
         window.scrollTo(0, scrollPositionRef.current);
 
-        // Restore container scroll
         if (containerRef.current) {
           containerRef.current.style.overflowX = '';
           containerRef.current.style.overflowY = '';
@@ -212,18 +199,19 @@ const useSwipeActions = (): SwipeActions => {
       isFixedRef.current = false;
     }
 
+    document.querySelector('body')?.classList.remove('action-active');
+
     const touch = e.changedTouches[0];
     if (touch && startX !== null) {
       const endX = touch.clientX;
-      const trElement = containerRef.current?.querySelector(
+      const row = containerRef.current?.querySelector(
         `[data-id="${id}"]`
-      ) as HTMLElement;
+      ) as HTMLElement | null;
 
-      if (isSwiping) {
+      if (isSwiping && row) {
         const diff = Math.abs(endX - startX);
-        const trWidth = trElement.getBoundingClientRect().width;
-        const diffPercentage = (diff / trWidth) * 100;
-        if (diffPercentage > 40) {
+        const width = row.getBoundingClientRect().width || 1;
+        if ((diff / width) * 100 > ACTION_THRESHOLD) {
           if (endX > startX) {
             setShowDeleteModal(id);
           } else {
@@ -232,16 +220,23 @@ const useSwipeActions = (): SwipeActions => {
         }
       }
 
-      if (trElement) {
-        trElement.style.transition = 'all .3s ease';
-        trElement.style.transform = 'translateX(0)';
+      if (row) {
+        const reduced = prefersReducedMotion();
+        row.classList.remove('is-swiping');
+        row.style.transition = reduced
+          ? 'transform 0.2s ease'
+          : 'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)';
+        row.style.transform = 'translate3d(0, 0, 0) scale(1)';
+        window.setTimeout(() => {
+          row.style.transition = '';
+          row.style.transform = '';
+        }, reduced ? 220 : SPRING_MS);
       }
 
       setStartX(null);
       setSwipedItemId(null);
       setDeleteVisible(false);
       setEditVisible(false);
-      setExtraRowStyle({});
       setIsSwiping(null);
     }
   };

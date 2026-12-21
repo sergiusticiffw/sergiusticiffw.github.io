@@ -5,20 +5,15 @@ import {
   FiArrowUp,
   FiCheck,
   FiCopy,
-  FiCreditCard,
   FiKey,
   FiList,
   FiMic,
   FiMicOff,
-  FiDollarSign,
-  FiPieChart,
   FiPlus,
   FiRefreshCw,
   FiRotateCcw,
   FiShuffle,
   FiSquare,
-  FiTrendingUp,
-  FiUsers,
 } from 'react-icons/fi';
 import LoadingSpinner from '@shared/components/Common/LoadingSpinner';
 import { useLocalization } from '@shared/context/localization';
@@ -60,24 +55,12 @@ import {
   SuggestedPrompt,
   pickSuggestedPrompts,
 } from '../../../../ai/suggestedPrompts';
-import type { PromptKind } from '../../../../ai/dataPrompts';
 import VaulDrawer from '@shared/components/VaulDrawer';
 import AiDebugPanel from '../../components/AiDebugPanel';
 import AiMarkdown from '../../components/AiMarkdown';
 
 const formatTokens = (tokens: number) =>
   tokens >= 1000 ? `${(tokens / 1000).toFixed(1)}k` : `${tokens}`;
-
-const PROMPT_KIND: Record<
-  PromptKind,
-  { label: string; icon: React.ComponentType<{ className?: string }> }
-> = {
-  expense: { label: 'assistant.kindExpense', icon: FiPieChart },
-  income: { label: 'assistant.kindIncome', icon: FiTrendingUp },
-  loan: { label: 'assistant.kindLoan', icon: FiCreditCard },
-  family: { label: 'assistant.kindFamily', icon: FiUsers },
-  netWorth: { label: 'assistant.kindNetWorth', icon: FiDollarSign },
-};
 
 const useCopy = (text: string) => {
   const [copied, setCopied] = useState(false);
@@ -365,7 +348,6 @@ const Chat: React.FC<{
           hasLoans: loansEnabled && loans.length > 0,
         }),
       ],
-      6,
       seenSuggestions.current
     );
     seenSuggestions.current = next.seen;
@@ -470,27 +452,17 @@ const Chat: React.FC<{
   const suggestionList = suggestions && (
     <>
       <div className="flex w-full flex-col gap-2">
-        {suggestions.map((prompt) => {
-          const kind = PROMPT_KIND[prompt.kind];
-          const KindIcon = kind.icon;
-          return (
-            <button
-              key={prompt.text}
-              type="button"
-              disabled={!online || !hasData || busy}
-              onClick={() => submit(prompt.text)}
-              className="flex w-full flex-col items-start gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-left transition-colors hover:border-white/20 hover:bg-white/[0.05] active:bg-white/[0.07] disabled:opacity-50"
-            >
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-[var(--color-app-accent)]">
-                <KindIcon className="text-sm" />
-                {t(kind.label)}
-              </span>
-              <span className="text-sm leading-snug text-app-primary">
-                {prompt.text}
-              </span>
-            </button>
-          );
-        })}
+        {suggestions.map((prompt) => (
+          <button
+            key={prompt.text}
+            type="button"
+            disabled={!online || !hasData || busy}
+            onClick={() => submit(prompt.text)}
+            className="flex w-full items-start rounded-2xl border border-white/10 bg-white/[0.03] px-3.5 py-3 text-left text-sm leading-snug text-app-primary transition-colors hover:border-white/20 hover:bg-white/[0.05] active:bg-white/[0.07] disabled:opacity-50"
+          >
+            {prompt.text}
+          </button>
+        ))}
       </div>
       <button
         type="button"

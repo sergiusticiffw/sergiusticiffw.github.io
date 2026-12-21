@@ -253,6 +253,53 @@
   }
 }
 
+/* List swipe: lift the row, fade in action chips, then lock color past the threshold */
+[data-id].is-swiping {
+  z-index: 4;
+  box-shadow:
+    0 12px 28px rgba(0, 0, 0, 0.38),
+    0 0 0 1px color-mix(in srgb, var(--color-app-accent) 28%, transparent);
+}
+
+.swipe-action-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 12px;
+  color: rgba(255, 255, 255, 0.9);
+  transition:
+    background 0.2s ease,
+    color 0.2s ease;
+}
+
+.swipe-action-btn svg {
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.swipe-action-delete {
+  left: 18px;
+  background: rgba(252, 165, 165, 0.22);
+}
+
+.swipe-action-edit {
+  right: 18px;
+  background: rgba(226, 232, 240, 0.22);
+}
+
+body.action-active .swipe-action-delete {
+  color: #f6ecea;
+  background: #8c4d47;
+}
+
+body.action-active .swipe-action-edit {
+  color: #16181d;
+  background: #f3f1ec;
+}
+
 /* Layout: padding-bottom override when main has no .month-stats (Tailwind has no :has() for this) */
 .main-content:not(:has(.month-stats)) {
   padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px));

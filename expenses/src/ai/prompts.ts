@@ -14,7 +14,12 @@ Data rules:
 - For "have I bought something like this" or similar past rows: call find_similar_expenses. For which tags exist on a category: call list_category_tags.
 - For exact figures, specific merchants/descriptions, date ranges, rows or comparisons, call the tools. Prefer aggregate over query_transactions; request rows only when single items matter, with a tight limit.
 - Tool overlap — pick one primary tool, do not stack equivalents:
-  - "am I on budget" / remaining per category / overspend vs budget → get_budget_status (or compare_budget_vs_spend for ranked overspend/headroom). Do not also call get_month_summary for the same question.
+  - "am I on budget" / remaining per category / overspend vs budget / which category fits the budget best → get_budget_status (or compare_budget_vs_spend for ranked overspend/headroom). Do not also call get_month_summary for the same question.
+  - "which categories will go over budget by month end at the current pace" → compare_budget_vs_spend (it projects the current month). Do not invent the projection.
+  - "bring every over-budget category back to the average" → get_budget_status or compare_budget_vs_spend; annual savings are the monthly overspend times 12 only when the tool's overspend is a monthly figure. Say that assumption.
+  - Basic needs share (housing, utilities, food, transport) vs the rest → aggregate groupBy=category for the period; housing, utilities, food and transport are the basic-needs categories. Report both the amount and the percent of total spend.
+  - Hours of work per category: hourly pay = average monthly income / 173. Get category totals with aggregate groupBy=category and monthly income with aggregate kind=income groupBy=month. Monthly average for a category = its total / number of months in the period (aggregate "average" is per transaction, not per month). Divide each category monthly average by the hourly pay. If there is no income, say the hours cannot be computed.
+  - Savings runway ("how many months could I live on savings with no income") → add YEARS saved across the history and divide by the average monthly spend of completed months. If EMERGENCY FUND is in DATA SUMMARY, also give months covered from get_emergency_fund; that figure uses essential spend, not total spend. Do not treat the two as the same number.
   - Month overview without budget caps (spent, income, vs prior averages, projection) → get_month_summary. Do not also call get_budget_status.
   - Spend anomalies / "why is this high" → detect_spend_spikes.
   - Savings rate trend → get_savings_rate_trend.

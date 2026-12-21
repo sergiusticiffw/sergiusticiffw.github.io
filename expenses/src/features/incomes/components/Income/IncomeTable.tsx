@@ -17,6 +17,7 @@ import { formatNumber, getLocale } from '@shared/utils/utils';
 import { TransactionOrIncomeItem } from '@shared/type/types';
 import TagDisplay from '@shared/components/Common/TagDisplay';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
+import SwipeActionButton from '@shared/components/Common/SwipeActionButton';
 import { useLocalization } from '@shared/context/localization';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
 import { INCOME_TAG_KEY, activeTags } from '../../../../tags/catalog';
@@ -212,7 +213,7 @@ const IncomeTable: React.FC<IncomeTableProps> = ({
           return (
             <div
               key={income.id}
-              className={`relative w-full rounded-2xl overflow-hidden ${changeType === 'added' ? 'animate-[slideIn_0.3s_ease]' : ''} ${changeType === 'removed' ? 'animate-[slideOut_0.3s_ease] opacity-50' : ''}`}
+              className={`relative w-full rounded-2xl overflow-visible ${changeType === 'added' ? 'animate-[slideIn_0.3s_ease]' : ''} ${changeType === 'removed' ? 'animate-[slideOut_0.3s_ease] opacity-50' : ''}`}
             >
               {!isDesktop && (
                 <div
@@ -220,14 +221,10 @@ const IncomeTable: React.FC<IncomeTableProps> = ({
                   className={`absolute inset-0 flex items-center justify-between pointer-events-none z-[1] rounded-2xl opacity-0 transition-opacity duration-200 ${isThisItemSwiped && (deleteVisible || editVisible) ? 'opacity-100' : ''}`}
                 >
                   {isThisItemSwiped && deleteVisible && (
-                    <div className="absolute left-5 w-[50px] h-[50px] rounded-full flex items-center justify-center text-white text-lg bg-gradient-to-br from-red-500 to-red-600 shadow-[0_2px_12px_rgba(239,68,68,0.4)] transition-transform duration-300 [&_svg]:text-[1.25rem] [&_svg]:text-white">
-                      <FiTrash2 />
-                    </div>
+                    <SwipeActionButton kind="delete" />
                   )}
                   {isThisItemSwiped && editVisible && (
-                    <div className="absolute right-5 w-[50px] h-[50px] rounded-full flex items-center justify-center text-white text-lg bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] shadow-[0_2px_12px_var(--color-app-accent-shadow)] transition-transform duration-300 [&_svg]:text-[1.25rem] [&_svg]:text-white">
-                      <FiEdit2 />
-                    </div>
+                    <SwipeActionButton kind="edit" />
                   )}
                 </div>
               )}

@@ -42,6 +42,11 @@ export const SUGGESTED_PROMPTS = [
   'Sunt pe drumul cel bun să economisesc luna aceasta?',
   'Ce cheltuieli neobișnuite am avut luna aceasta?',
   'Compară luna aceasta cu aceeași lună de anul trecut',
+  'Cât am cheltuit în ultimele 30 de zile față de cele 30 de dinainte?',
+  'Sunt în buget luna aceasta? Cât mi-a rămas pe fiecare categorie?',
+  'La ce categorii am depășit bugetul și cât mi-a rămas la celelalte?',
+  'La ce categorii voi depăși bugetul până la sfârșitul lunii, în ritmul actual?',
+  'La ce categorie mă încadrez cel mai bine în buget luna aceasta?',
 
   // Saving
   'Unde pot economisi 2000 luna viitoare?',
@@ -52,12 +57,16 @@ export const SUGGESTED_PROMPTS = [
   'Câți bani aș economisi pe an dacă reduc mâncarea în oraș la jumătate?',
   'Ce rată de economisire am avut în fiecare an?',
   'În ce luni am cheltuit mai mult decât am câștigat?',
+  'Ce procent din cheltuieli merge pe nevoi de bază (locuință, utilități, mâncare, transport) și cât pe rest?',
+  'Câte ore de muncă mă costă, în medie, fiecare categorie pe lună?',
 
   // Trends
   'Care a fost cea mai scumpă lună și de ce?',
   'Care a fost cea mai ieftină lună din ultimii 2 ani?',
   'Cum au evoluat cheltuielile mele lunare în ultimii 5 ani?',
   'Ce categorii cresc constant de la an la an?',
+  'Ce categorie a scăzut cel mai mult față de anul trecut?',
+  'În ce lună a anului cheltui, de obicei, cel mai mult?',
   'Cheltuiesc mai mult vara sau iarna?',
   'Cât de mult au crescut costurile la utilități în timp?',
   'Cum s-a schimbat media zilnică a cheltuielilor de-a lungul anilor?',
@@ -73,16 +82,19 @@ export const SUGGESTED_PROMPTS = [
   'Cât am dat pe cadouri în fiecare an?',
   'Ce pondere au cheltuielile pe locuință din total?',
   'Cât am cheltuit pe distracție în ultimele 12 luni?',
+  'Cât am cheltuit pe utilități anul acesta față de anul trecut?',
 
   // Habits
   'În ce zi a săptămânii cheltui cel mai mult?',
   'La ce magazine las cei mai mulți bani?',
   'Care sunt cele mai frecvente cheltuieli ale mele?',
   'Ce hashtag-uri mă costă cel mai mult?',
+  'Ce hashtag a crescut cel mai mult anul acesta?',
   'Cât cheltui de obicei într-un weekend?',
   'Câte tranzacții fac, în medie, pe lună?',
   'Care a fost cea mai mare cheltuială din istoric?',
   'Am cheltuieli care se repetă lunar cu aceeași sumă?',
+  'Care e rata mea de economisire pe ultimele 12 luni și se îmbunătățește?',
 
   // Loans
   'Cât mai am de plătit la credite?',
@@ -95,6 +107,7 @@ export const SUGGESTED_PROMPTS = [
 
   // Income
   'Cum au evoluat veniturile mele pe ani?',
+  'Cum au evoluat veniturile mele în ultimele 12 luni?',
   'Care sunt principalele mele surse de venit?',
   'Ce procent din venit cheltui, în medie?',
   'În ce lună am avut cel mai mare venit?',
@@ -117,6 +130,9 @@ export const SUGGESTED_PROMPTS = [
   'Dacă aș investi lunar ce cheltui pe distracție, cât aș avea în 5 ani?',
   'În cât timp aș strânge 50.000 cu ritmul actual de economisire?',
   'Ce s-ar întâmpla cu economiile mele dacă venitul scade cu 20%?',
+  'Câte luni aș putea trăi din economii dacă aș rămâne fără venit?',
+  'Cât aș economisi pe an dacă aș aduce fiecare categorie peste buget înapoi la medie?',
+  'Cum ar arăta totalul anului dacă păstrez media ultimelor 3 luni?',
 
   // Records
   'Care a fost cea mai lungă perioadă fără cheltuieli mari?',
@@ -285,6 +301,9 @@ const INCOME_GENERIC = new Set([
   'Am luni în care cheltui mult mai mult după ce primesc venitul?',
   'Care lună a avut venitul cel mai mic?',
   'Cât de stabil e venitul meu de la o lună la alta?',
+  'Care e rata mea de economisire pe ultimele 12 luni și se îmbunătățește?',
+  'Cum au evoluat veniturile mele în ultimele 12 luni?',
+  'Câte luni aș putea trăi din economii dacă aș rămâne fără venit?',
   'În ce an am câștigat cel mai mult?',
   'Cât am pus deoparte, în medie, pe lună?',
   'Venitul meu acoperă un fond de urgență de 3 luni?',
@@ -338,37 +357,40 @@ const poolFor = (kind: PromptKind, dataPrompts: DataPrompt[]): SuggestedPrompt[]
   return shuffle([...byText.values()]);
 };
 
-const takeNext = (
-  pools: Map<PromptKind, SuggestedPrompt[]>,
-  order: PromptKind[],
+/** 4 expenses, 2 income, then 1 from each active extra type. */
+const QUOTA: Record<PromptKind, number> = {
+  expense: 4,
+  income: 2,
+  loan: 1,
+  family: 1,
+  netWorth: 1,
+};
+
+const takeQuota = (
+  pool: SuggestedPrompt[],
+  quota: number,
   blocked: Set<string>,
-  count: number,
   picked: SuggestedPrompt[]
 ) => {
-  let added = true;
-  while (picked.length < count && added) {
-    added = false;
-    for (const kind of order) {
-      if (picked.length >= count) break;
-      const prompt = (pools.get(kind) || []).find((item) => !blocked.has(item.text));
-      if (!prompt) continue;
-      blocked.add(prompt.text);
-      picked.push(prompt);
-      added = true;
-    }
+  let taken = 0;
+  for (const prompt of pool) {
+    if (taken >= quota) break;
+    if (blocked.has(prompt.text)) continue;
+    blocked.add(prompt.text);
+    picked.push(prompt);
+    taken += 1;
   }
+  return taken;
 };
 
 /**
- * Six questions, drawn at random and mixed across expenses, income and loans.
- * Questions already shown are skipped until every question of that mix has
- * been used once; then the cycle starts again, still without repeating inside
- * the new batch. Loan, family and net worth questions appear only when the
- * user has loans or those features are active.
+ * Questions drawn at random: 4 expenses, 2 income, and 1 each from loans,
+ * family and net worth when those are active. Already shown questions are
+ * skipped until a kind runs out; then that kind starts again, still without
+ * repeating inside the new batch.
  */
 export const pickSuggestedPrompts = (
   dataPrompts: DataPrompt[] = [],
-  count = 6,
   seen: ReadonlySet<string> = new Set()
 ): { prompts: SuggestedPrompt[]; seen: Set<string> } => {
   const kinds: PromptKind[] = [
@@ -378,21 +400,27 @@ export const pickSuggestedPrompts = (
       dataPrompts.some((prompt) => prompt.kind === kind)
     ),
   ];
-  const start = Math.floor(Math.random() * kinds.length);
-  const order = [...kinds.slice(start), ...kinds.slice(0, start)];
   const pools = new Map(kinds.map((kind) => [kind, poolFor(kind, dataPrompts)]));
-
   const picked: SuggestedPrompt[] = [];
-  takeNext(pools, order, new Set(seen), count, picked);
+  const blocked = new Set(seen);
+  let reused = false;
 
-  if (picked.length < count) {
-    const inBatch = new Set(picked.map((prompt) => prompt.text));
-    takeNext(pools, order, inBatch, count, picked);
-    return { prompts: picked, seen: new Set(picked.map((prompt) => prompt.text)) };
+  for (const kind of kinds) {
+    const pool = pools.get(kind) || [];
+    const quota = QUOTA[kind];
+    const taken = takeQuota(pool, quota, blocked, picked);
+    if (taken < quota && pool.length > taken) {
+      const batch = new Set(picked.map((prompt) => prompt.text));
+      takeQuota(pool, quota - taken, batch, picked);
+      reused = true;
+    }
   }
 
+  const prompts = shuffle(picked);
   return {
-    prompts: picked,
-    seen: new Set([...seen, ...picked.map((prompt) => prompt.text)]),
+    prompts,
+    seen: reused
+      ? new Set(prompts.map((prompt) => prompt.text))
+      : new Set([...seen, ...prompts.map((prompt) => prompt.text)]),
   };
 };

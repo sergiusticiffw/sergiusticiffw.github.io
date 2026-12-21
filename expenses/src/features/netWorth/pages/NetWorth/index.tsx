@@ -24,6 +24,7 @@ import { useApiClient } from '@shared/hooks/useApiClient';
 import { useLocalization } from '@shared/context/localization';
 import { useNotification } from '@shared/context/notification';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
+import SwipeActionButton from '@shared/components/Common/SwipeActionButton';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
 import {
   DeleteConfirmDrawer,
@@ -356,7 +357,7 @@ const NetWorth = () => {
                 return (
                   <li
                     key={asset.id}
-                    className={`relative overflow-hidden ${
+                    className={`relative overflow-visible ${
                       index < list.length - 1
                         ? 'border-b border-white/[0.04]'
                         : ''
@@ -372,14 +373,10 @@ const NetWorth = () => {
                         }`}
                       >
                         {isThisItemSwiped && deleteVisible && (
-                          <div className="absolute left-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_2px_12px_rgba(239,68,68,0.4)] [&_svg]:text-[1.1rem]">
-                            <FiTrash2 />
-                          </div>
+                          <SwipeActionButton kind="delete" />
                         )}
                         {isThisItemSwiped && editVisible && (
-                          <div className="absolute right-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-white shadow-[0_2px_12px_var(--color-app-accent-shadow)] [&_svg]:text-[1.1rem]">
-                            <FiEdit2 />
-                          </div>
+                          <SwipeActionButton kind="edit" />
                         )}
                       </div>
                     )}

@@ -17,6 +17,7 @@ import { useNotification } from '@shared/context/notification';
 import { notificationType, categories } from '@shared/utils/constants';
 import { useApiClient } from '@shared/hooks/useApiClient';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
+import SwipeActionButton from '@shared/components/Common/SwipeActionButton';
 import { DeleteConfirmDrawer } from '@shared/components/Common';
 import VaulDrawer from '@shared/components/VaulDrawer';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
@@ -481,7 +482,7 @@ const FamilySettings: React.FC = () => {
             ) : (
               <div className="flex flex-col gap-5">
                 {isManager ? (
-                  <div className="relative w-full overflow-hidden rounded-lg">
+                    <div className="relative w-full overflow-visible rounded-lg">
                     {!isDesktop && (
                       <div
                         data-swipe-actions
@@ -492,9 +493,7 @@ const FamilySettings: React.FC = () => {
                         }`}
                       >
                         {swipedItemId === NAME_SWIPE_ID && editVisible && (
-                          <div className="absolute right-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] text-white shadow-[0_2px_12px_var(--color-app-accent-shadow)] [&_svg]:text-base">
-                            <FiEdit2 />
-                          </div>
+                          <SwipeActionButton kind="edit" />
                         )}
                       </div>
                     )}
@@ -586,7 +585,7 @@ const FamilySettings: React.FC = () => {
                       return (
                         <li
                           key={m.user_id}
-                          className="relative w-full overflow-hidden rounded-lg"
+                          className="relative w-full overflow-visible rounded-lg"
                         >
                           {!isDesktop && allowDelete && (
                             <div
@@ -598,13 +597,13 @@ const FamilySettings: React.FC = () => {
                               }`}
                             >
                               {isThisSwiped && deleteVisible && (
-                                <div className="absolute left-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_2px_12px_rgba(239,68,68,0.4)] [&_svg]:text-base">
+                                <SwipeActionButton kind="delete">
                                   {m.user_id === myUid ? (
                                     <FiTrash2 />
                                   ) : (
                                     <FiUserMinus />
                                   )}
-                                </div>
+                                </SwipeActionButton>
                               )}
                             </div>
                           )}
@@ -1036,7 +1035,7 @@ const FamilySettings: React.FC = () => {
                   return (
                     <li
                       key={inv.id}
-                      className="relative w-full overflow-hidden rounded-lg"
+                      className="relative w-full overflow-visible rounded-lg"
                     >
                       {!isDesktop && (
                         <div
@@ -1046,9 +1045,7 @@ const FamilySettings: React.FC = () => {
                           }`}
                         >
                           {isThisSwiped && deleteVisible && (
-                            <div className="absolute left-3 flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-red-500 to-red-600 text-white shadow-[0_2px_12px_rgba(239,68,68,0.4)] [&_svg]:text-base">
-                              <FiTrash2 />
-                            </div>
+                            <SwipeActionButton kind="delete" />
                           )}
                         </div>
                       )}
