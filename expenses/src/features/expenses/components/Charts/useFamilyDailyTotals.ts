@@ -3,6 +3,7 @@ import { useApiClient } from '@shared/hooks/useApiClient';
 import { useEncryptionState } from '../../../../crypto/encryptionState';
 import {
   getDataProviderKind,
+  getHouseholdCached,
   type FamilyCategoryDailyTotal,
   type Household,
 } from '../../../../data';
@@ -38,7 +39,7 @@ const loadDaily = async (
   encryptionOn: boolean,
   tag: string
 ): Promise<DailySnapshot> => {
-  const house = await api.getHousehold();
+  const house = await getHouseholdCached();
   if (!house.success || !house.data) return emptySnapshot();
 
   const household = house.data;

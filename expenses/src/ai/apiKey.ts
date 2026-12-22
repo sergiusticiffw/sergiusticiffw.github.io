@@ -15,9 +15,8 @@ export const fetchApiKeyFromServer = (
 ): Promise<string> => {
   if (!geminiServerKeyRequest) {
     geminiServerKeyRequest = (async () => {
-      const provider = getDataProvider();
-      provider.configure(token);
-      const result = await provider.getProfile(String(uid));
+      const { getProfileCached } = await import('../data/profileCache');
+      const result = await getProfileCached(String(uid), token);
       if (!result.success || !result.data) throw new Error('profile failed');
       return (result.data.gemini_api_key || '').trim();
     })().finally(() => {
@@ -61,9 +60,8 @@ export const fetchOpenrouterApiKeyFromServer = (
 ): Promise<string> => {
   if (!openrouterServerKeyRequest) {
     openrouterServerKeyRequest = (async () => {
-      const provider = getDataProvider();
-      provider.configure(token);
-      const result = await provider.getProfile(String(uid));
+      const { getProfileCached } = await import('../data/profileCache');
+      const result = await getProfileCached(String(uid), token);
       if (!result.success || !result.data) throw new Error('profile failed');
 
       const column = (result.data.openrouter_api_key || '').trim();
@@ -80,6 +78,8 @@ export const fetchOpenrouterApiKeyFromServer = (
       if (!legacy) return '';
 
       if (getDataProviderKind() === 'supabase') {
+        const provider = getDataProvider();
+        provider.configure(token);
         await provider.updateProfile(String(uid), {
           openrouter_api_key: legacy,
         });

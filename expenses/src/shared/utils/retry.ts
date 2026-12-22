@@ -51,24 +51,30 @@ const sleep = (ms: number): Promise<void> => {
  * By default, network errors and 5xx errors are retryable
  */
 const isRetryableError = (error: unknown): boolean => {
-  // Network errors
-  if (error instanceof TypeError && error.message.includes('fetch')) {
+  if (error instanceof TypeError) {
     return true;
   }
 
-  // HTTP errors (if error has status property)
   if (error && typeof error === 'object' && 'status' in error) {
-    const status = (error as { status: number }).status;
-    // Retry on 5xx errors and 429 (Too Many Requests)
-    return status >= 500 || status === 429;
+    const status = Number((error as { status: number }).status);
+    if (status === 429 || status >= 500) return true;
+    if (status >= 400 && status < 500) return false;
   }
 
-  // Timeout errors
   if (error instanceof Error) {
-    return error.name === 'TimeoutError' || error.message.includes('timeout');
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') {
+      return error.name === 'TimeoutError';
+    }
+    const msg = error.message.toLowerCase();
+    return (
+      msg.includes('timeout') ||
+      msg.includes('failed to fetch') ||
+      msg.includes('network') ||
+      msg.includes('load failed')
+    );
   }
 
-  return true; // Default to retryable
+  return false;
 };
 
 /**

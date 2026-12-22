@@ -25,6 +25,12 @@ import {
 } from './mappers';
 import { isUuid, resolveEntityId } from './stableId';
 import * as householdApi from './household';
+import { retryWithBackoff } from '@shared/utils/retry';
+import { seedProfileCache } from '../../profileCache';
+import {
+  invalidateHouseholdCache,
+  seedHouseholdCache,
+} from '../../householdCache';
 
 export function createSupabaseDataProvider(): DataProvider {
   let token = '';
@@ -176,6 +182,90 @@ export function createSupabaseDataProvider(): DataProvider {
     }
   };
 
+  const isAuthFailure = (error: unknown): boolean => {
+    if (!error || typeof error !== 'object') return false;
+    const status = Number((error as { status?: number }).status || 0);
+    const code = String((error as { code?: string }).code || '');
+    const msg = String(
+      (error as { message?: string }).message || error
+    ).toLowerCase();
+    return (
+      status === 401 ||
+      code === 'PGRST301' ||
+      msg.includes('jwt') ||
+      msg.includes('unauthorized') ||
+      msg.includes('session') ||
+      msg.includes('expired')
+    );
+  };
+
+  const recoverAuthOnce = async (): Promise<boolean> => {
+    authSyncFailed = false;
+    const auth = await ensureAuth();
+    return auth.authenticated;
+  };
+
+  const isRetryableSupabaseError = (error: unknown): boolean => {
+    if (!error || typeof error !== 'object') {
+      if (error instanceof TypeError) return true;
+      return false;
+    }
+    const status = Number((error as { status?: number }).status || 0);
+    if (status === 429 || status >= 500) return true;
+    if (status >= 400 && status < 500) return false;
+    const msg = String(
+      (error as { message?: string }).message || error
+    ).toLowerCase();
+    return (
+      msg.includes('fetch') ||
+      msg.includes('network') ||
+      msg.includes('timeout') ||
+      msg.includes('failed to fetch')
+    );
+  };
+
+  const withSupabaseRetry = async <T,>(
+    run: () => PromiseLike<{
+      data: T;
+      error: { message: string; code?: string; status?: number } | null;
+    }>
+  ): Promise<{
+    data: T;
+    error: { message: string; code?: string; status?: number } | null;
+  }> => {
+    const result = await retryWithBackoff(
+      async () => {
+        const next = await run();
+        if (next.error && isRetryableSupabaseError(next.error)) {
+          const err = new Error(next.error.message) as Error & {
+            status?: number;
+          };
+          err.status = next.error.status;
+          throw err;
+        }
+        return next;
+      },
+      {
+        maxAttempts: 3,
+        initialDelay: 400,
+        maxDelay: 4000,
+        retryable: isRetryableSupabaseError,
+      }
+    );
+    if (!result.success) {
+      return {
+        data: null as T,
+        error: {
+          message:
+            result.error instanceof Error
+              ? result.error.message
+              : 'Request failed',
+        },
+      };
+    }
+    return result.data!;
+  };
+
   /** PostgREST caps a single response (default 1000). Page until exhausted. */
   const PAGE_SIZE = 1000;
   const fetchAllRows = async <T,>(
@@ -187,13 +277,60 @@ export function createSupabaseDataProvider(): DataProvider {
     const all: T[] = [];
     for (let from = 0; ; from += PAGE_SIZE) {
       const to = from + PAGE_SIZE - 1;
-      const { data, error } = await build(from, to);
+      let { data, error } = await withSupabaseRetry(() => build(from, to));
+      if (error && isAuthFailure(error) && (await recoverAuthOnce())) {
+        ({ data, error } = await withSupabaseRetry(() => build(from, to)));
+      }
       if (error) return { data: all, error };
       const chunk = data || [];
       all.push(...chunk);
       if (chunk.length < PAGE_SIZE) break;
     }
     return { data: all, error: null };
+  };
+
+  const retryProviderResult = async <T,>(
+    run: () => Promise<ProviderResult<T>>
+  ): Promise<ProviderResult<T>> => {
+    const result = await retryWithBackoff(
+      async () => {
+        let next = await run();
+        if (!next.success && isAuthFailure(next.error) && (await recoverAuthOnce())) {
+          next = await run();
+        }
+        if (!next.success && isRetryableSupabaseError(next.error)) {
+          throw next.error;
+        }
+        return next;
+      },
+      {
+        maxAttempts: 3,
+        initialDelay: 400,
+        maxDelay: 4000,
+        retryable: isRetryableSupabaseError,
+      }
+    );
+    if (!result.success) {
+      return {
+        success: false,
+        error:
+          result.error instanceof Error
+            ? result.error
+            : new Error('Request failed'),
+      };
+    }
+    return result.data!;
+  };
+
+  const loadHouse = async () => {
+    const { supabase, userId: uid } = await ensureAuth();
+    const result = await householdApi.loadHousehold(
+      supabase,
+      fetchAllRows,
+      uid
+    );
+    if (result.success) seedHouseholdCache(result.data ?? null);
+    return result;
   };
 
   return {
@@ -216,18 +353,41 @@ export function createSupabaseDataProvider(): DataProvider {
       }
     },
 
-    async listTransactions() {
+    async listTransactions(options?: { since?: string; idsOnly?: boolean }) {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const { data, error } = await fetchAllRows((from, to) =>
-          supabase
+        if (options?.idsOnly) {
+          const { data, error } = await fetchAllRows<{ id: string }>((from, to) =>
+            supabase.from('transactions').select('id').range(from, to)
+          );
+          if (error) {
+            onAuthError(error);
+            return { success: false, error: new Error(error.message) };
+          }
+          return {
+            success: true,
+            data: data.map((row) => ({
+              id: String(row.id),
+              dt: '',
+              sum: '',
+              type: 'transaction',
+            })) as TransactionOrIncomeItem[],
+          };
+        }
+
+        const { data, error } = await fetchAllRows((from, to) => {
+          let query = supabase
             .from('transactions')
             .select('*')
             .order('date', { ascending: false })
             .order('created_at', { ascending: false })
-            .range(from, to)
-        );
+            .range(from, to);
+          if (options?.since) {
+            query = query.gt('updated_at', options.since);
+          }
+          return query;
+        });
         if (error) {
           onAuthError(error);
           return { success: false, error: new Error(error.message) };
@@ -530,11 +690,14 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const { data, error } = await supabase
-          .from('profiles')
-          .select('*')
-          .eq('id', uid)
-          .maybeSingle();
+        let { data, error } = await withSupabaseRetry(() =>
+          supabase.from('profiles').select('*').eq('id', uid).maybeSingle()
+        );
+        if (error && isAuthFailure(error) && (await recoverAuthOnce())) {
+          ({ data, error } = await withSupabaseRetry(() =>
+            supabase.from('profiles').select('*').eq('id', uid).maybeSingle()
+          ));
+        }
         if (error) {
           onAuthError(error);
           return { success: false, error: new Error(error.message) };
@@ -542,7 +705,9 @@ export function createSupabaseDataProvider(): DataProvider {
         if (!data) {
           return { success: false, error: new Error('Profile not found') };
         }
-        return { success: true, data: profileFromRow(data) };
+        const profile = profileFromRow(data);
+        seedProfileCache(profile);
+        return { success: true, data: profile };
       } catch (error) {
         return {
           success: false,
@@ -582,7 +747,9 @@ export function createSupabaseDataProvider(): DataProvider {
           onAuthError(error);
           return { success: false, error: new Error(error.message) };
         }
-        return { success: true, data: profileFromRow(data) };
+        const profile = profileFromRow(data);
+        seedProfileCache(profile);
+        return { success: true, data: profile };
       } catch (error) {
         return {
           success: false,
@@ -594,8 +761,9 @@ export function createSupabaseDataProvider(): DataProvider {
     async getHousehold() {
       if (!isOnline()) return failOffline();
       try {
-        const { supabase } = await ensureAuth();
-        return householdApi.loadHousehold(supabase, fetchAllRows);
+        const result = await loadHouse();
+        if (result.success) seedHouseholdCache(result.data ?? null);
+        return result;
       } catch (error) {
         return {
           success: false,
@@ -608,7 +776,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.createHousehold(supabase, name, reload);
       } catch (error) {
         return {
@@ -622,7 +790,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.updateHouseholdName(supabase, name, reload);
       } catch (error) {
         return {
@@ -636,7 +804,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.updateSharedCategories(
           supabase,
           categoryIds,
@@ -654,7 +822,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.inviteByEmail(supabase, email, reload);
       } catch (error) {
         return {
@@ -668,7 +836,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.revokeInvite(supabase, inviteId, reload);
       } catch (error) {
         return {
@@ -682,7 +850,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.removeMember(supabase, memberUserId, reload);
       } catch (error) {
         return {
@@ -696,7 +864,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.leaveHousehold(supabase);
+        const result = await householdApi.leaveHousehold(supabase);
+        if (result.success) seedHouseholdCache(null);
+        return result;
       } catch (error) {
         return {
           success: false,
@@ -709,7 +879,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.transferOwnership(
           supabase,
           newOwnerUserId,
@@ -727,7 +897,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.deleteHousehold(supabase);
+        const result = await householdApi.deleteHousehold(supabase);
+        if (result.success) seedHouseholdCache(null);
+        return result;
       } catch (error) {
         return {
           success: false,
@@ -740,7 +912,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.setMemberRole(supabase, userId, role, reload);
       } catch (error) {
         return {
@@ -754,7 +926,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.setMyDisplayName(supabase, name, reload);
       } catch (error) {
         return {
@@ -768,7 +940,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.upsertCategoryGoal(
           supabase,
           categoryId,
@@ -787,7 +959,7 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        const reload = () => householdApi.loadHousehold(supabase, fetchAllRows);
+        const reload = () => loadHouse();
         return householdApi.deleteCategoryGoal(supabase, categoryId, reload);
       } catch (error) {
         return {
@@ -801,7 +973,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listHouseholdActivity(supabase);
+        return retryProviderResult(() =>
+          householdApi.listHouseholdActivity(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -827,7 +1001,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyCategoryTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyCategoryTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -840,7 +1016,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyCategoryMemberTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyCategoryMemberTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -853,7 +1031,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyCategoryDailyTotals(supabase, month);
+        return retryProviderResult(() =>
+          householdApi.listFamilyCategoryDailyTotals(supabase, month)
+        );
       } catch (error) {
         return {
           success: false,
@@ -866,7 +1046,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyIncomeTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyIncomeTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -879,7 +1061,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyIncomeMemberTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyIncomeMemberTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -892,7 +1076,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyTagTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyTagTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -905,7 +1091,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyTagMemberTotals(supabase);
+        return retryProviderResult(() =>
+          householdApi.listFamilyTagMemberTotals(supabase)
+        );
       } catch (error) {
         return {
           success: false,
@@ -918,7 +1106,9 @@ export function createSupabaseDataProvider(): DataProvider {
       if (!isOnline()) return failOffline();
       try {
         const { supabase } = await ensureAuth();
-        return householdApi.listFamilyTagDailyTotals(supabase, month, tag);
+        return retryProviderResult(() =>
+          householdApi.listFamilyTagDailyTotals(supabase, month, tag)
+        );
       } catch (error) {
         return {
           success: false,

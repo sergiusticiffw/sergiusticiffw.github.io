@@ -11,9 +11,13 @@ import { logger } from '@shared/utils/logger';
 import type { ActionType } from '@shared/type/types';
 import { expenseDispatch } from '@stores/expenseStore';
 import { hydrateSettings } from '@stores/settingsStore';
-import { refreshStatus } from '../../crypto/encryptionState';
-import { refreshTagCatalog } from '../../tags/store';
 import { hydrateEmergencyFund } from '../../features/goals/store';
+import { hydrateProfileFromServer } from '../../features/profile/hydrateProfile';
+import {
+  fetchExpenses,
+  shouldRevalidateExpenses,
+} from '../../features/expenses/api/expenses';
+import { getDataProvider } from '../../data';
 
 const AuthStateContext = React.createContext<AuthState | null>(null);
 const AuthDispatchContext =
@@ -47,12 +51,7 @@ function SyncEffect(): null {
   useEffect(() => {
     if (!token || !userIsLoggedIn) return;
     hydrateEmergencyFund();
-    refreshStatus(true);
-    refreshTagCatalog();
-    // Pull cloud prefs on refresh (not only on fresh login).
-    void import('../../features/profile/preferencesSync').then((m) =>
-      m.pullPreferencesFromProfile()
-    );
+    void hydrateProfileFromServer();
     import('@shared/utils/indexedDB').then(
       ({ cleanupInvalidSyncOperations }) => {
         cleanupInvalidSyncOperations().then((count) => {
@@ -65,9 +64,11 @@ function SyncEffect(): null {
 
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return;
-      void import('../../features/profile/preferencesSync').then((m) =>
-        m.pullPreferencesFromProfile()
-      );
+      void hydrateProfileFromServer();
+      if (!shouldRevalidateExpenses()) return;
+      const provider = getDataProvider();
+      provider.configure(token);
+      void fetchExpenses(provider, expenseDispatch, { revalidate: true });
     };
     document.addEventListener('visibilitychange', onVisible);
 

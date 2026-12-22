@@ -184,6 +184,9 @@ export async function updateUILocally(dataDispatch: any): Promise<void> {
     totals: processedData.monthsTotals,
     loading: false,
   });
+  void import('../../features/expenses/components/Charts/useFamilySharedTotals').then(
+    (m) => m.clearFamilySharedTotalsCache()
+  );
 }
 
 // Update UI with local loans/payments data

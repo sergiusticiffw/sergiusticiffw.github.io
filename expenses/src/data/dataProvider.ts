@@ -37,7 +37,10 @@ export interface DataProvider {
   /** Bind the active access token (and optional hooks). */
   configure(token: string, hooks?: DataProviderHooks): void;
 
-  listTransactions(): Promise<ProviderResult<TransactionOrIncomeItem[]>>;
+  listTransactions(options?: {
+    since?: string;
+    idsOnly?: boolean;
+  }): Promise<ProviderResult<TransactionOrIncomeItem[]>>;
   createTransaction(body: unknown): Promise<ProviderResult<WriteResult>>;
   updateTransaction(
     id: string,

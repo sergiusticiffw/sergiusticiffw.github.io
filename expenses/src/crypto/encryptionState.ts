@@ -109,6 +109,20 @@ export const applyLoginStatus = (value: unknown) => {
   }
 };
 
+export const applyEncryptionProfile = (profile: {
+  encryption_status?: string;
+  raw?: Record<string, unknown>;
+}): void => {
+  const status =
+    parseStatus(profile.encryption_status) ??
+    parseStatus(
+      (profile.raw as { field_encryption_status?: Array<{ value?: unknown }> })
+        ?.field_encryption_status?.[0]?.value
+    ) ??
+    'off';
+  setStatus(status);
+};
+
 let pendingRefresh: Promise<EncryptionStatus | null> | null = null;
 
 /** Re-reads encryption_status from the active profile provider. */
@@ -121,22 +135,14 @@ export const refreshStatus = (force = false): Promise<EncryptionStatus | null> =
     return Promise.resolve(snapshot.status);
   }
   if (!pendingRefresh) {
-    pendingRefresh = import('../data')
-      .then(({ getDataProvider }) => {
-        const provider = getDataProvider();
-        provider.configure(session.token);
-        return provider.getProfile(session.uid);
-      })
+    pendingRefresh = import('../data/profileCache')
+      .then(({ getProfileCached }) =>
+        getProfileCached(session.uid, session.token, { force })
+      )
       .then((result) => {
         if (!result.success || !result.data) return snapshot.status;
-        const status =
-          parseStatus(result.data.encryption_status) ??
-          parseStatus(
-            (result.data.raw as any)?.field_encryption_status?.[0]?.value
-          ) ??
-          'off';
-        setStatus(status);
-        return status;
+        applyEncryptionProfile(result.data);
+        return snapshot.status;
       })
       .catch(() => snapshot.status)
       .finally(() => {

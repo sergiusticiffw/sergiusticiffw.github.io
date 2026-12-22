@@ -107,7 +107,7 @@ export function createDrupalDataProvider(): DataProvider {
       });
     },
 
-    async listTransactions() {
+    async listTransactions(_options?: { since?: string; idsOnly?: boolean }) {
       const response = await ensureClient().get<TransactionOrIncomeItem[]>(
         API_ENDPOINTS.EXPENSES
       );
@@ -219,9 +219,12 @@ export function createDrupalDataProvider(): DataProvider {
           error: response.error || new Error('Failed to load profile'),
         };
       }
+      const profile = profileFromDrupalUser(response.data);
+      const { seedProfileCache } = await import('../../profileCache');
+      seedProfileCache(profile);
       return {
         success: true,
-        data: profileFromDrupalUser(response.data),
+        data: profile,
       };
     },
 
@@ -240,9 +243,12 @@ export function createDrupalDataProvider(): DataProvider {
           error: response.error || new Error('Failed to update profile'),
         };
       }
+      const profile = profileFromDrupalUser(response.data);
+      const { seedProfileCache } = await import('../../profileCache');
+      seedProfileCache(profile);
       return {
         success: true,
-        data: profileFromDrupalUser(response.data),
+        data: profile,
       };
     },
 

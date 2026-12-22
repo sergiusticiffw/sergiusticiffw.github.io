@@ -87,7 +87,8 @@ const FamilySettings: React.FC = () => {
       return;
     }
     setLoading(true);
-    const result = await api.getHousehold();
+    const { getHouseholdCached } = await import('../../data');
+    const result = await getHouseholdCached();
     if (result.success) {
       setHousehold(result.data ?? null);
       if (result.data) {
@@ -157,6 +158,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       setRenameOpen(false);
       showNotification(t('family.saved'), notificationType.SUCCESS);
@@ -173,7 +175,12 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
+      const { getSession } = await import('../../crypto/encryptionState');
+      const { writePersistedDisplayName } = await import('./displayNameCache');
+      const uid = String(getSession()?.uid || '');
+      if (uid) writePersistedDisplayName(uid, displayName.trim());
       showNotification(t('family.displayNameSaved'), notificationType.SUCCESS);
     });
 
@@ -210,6 +217,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       setInviteEmail('');
       showNotification(t('family.inviteSent'), notificationType.SUCCESS);
@@ -226,6 +234,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
     });
 
@@ -309,6 +318,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       showNotification(t('family.roleUpdated'), notificationType.SUCCESS);
     });
@@ -329,6 +339,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       setGoalCategory('');
       setGoalLimit('');
@@ -346,6 +357,7 @@ const FamilySettings: React.FC = () => {
         );
         return;
       }
+      clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       showNotification(t('family.goalDeleted'), notificationType.SUCCESS);
     });

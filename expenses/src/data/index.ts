@@ -43,3 +43,23 @@ export {
   envDefaultDataProviderKind,
   DATA_PROVIDER_PREF_KEY,
 } from './providerPreference';
+export {
+  displayNameFromHousehold,
+  getHouseholdCached,
+  invalidateHouseholdCache,
+  peekHouseholdCache,
+  seedHouseholdCache,
+} from './householdCache';
+export {
+  getProfileCached,
+  getSessionProfileCached,
+  invalidateProfileCache,
+  seedProfileCache,
+} from './profileCache';
+export {
+  readLastTxSyncAt,
+  writeLastTxSyncAt,
+  clearLastTxSyncAt,
+  maxUpdatedAt,
+  syncSinceWithOverlap,
+} from './txSyncMeta';

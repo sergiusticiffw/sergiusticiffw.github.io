@@ -3,14 +3,15 @@ import { useExpenseData } from '@stores/expenseStore';
 import { useApiClient } from '@shared/hooks/useApiClient';
 import { useEncryptionState } from '../../../../crypto/encryptionState';
 import { getAiItems, type AiItem } from '../../../../ai/data';
-import { clearFamilyAiCache } from '../../../../ai/tools/familyTools';
 import {
   getDataProviderKind,
+  getHouseholdCached,
   type FamilyCategoryMemberTotal,
   type FamilyTagMemberTotal,
   type FamilyTagTotal,
   type Household,
 } from '../../../../data';
+import { invalidateFamilyCaches } from './familyCache';
 import { sharedTotalsFromItems, totalsToAiItems } from './familyTotals';
 
 export type FamilyTotalsSource =
@@ -43,7 +44,7 @@ const loadFamilySharedTotals = async (
   personalItems: AiItem[],
   encryptionOn: boolean
 ): Promise<SharedSnapshot> => {
-  const house = await api.getHousehold();
+  const house = await getHouseholdCached();
   if (!house.success || !house.data) {
     return {
       household: null,
@@ -218,9 +219,7 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
     () => getAiItems(data.raw || []),
     [data.raw]
   );
-  const cacheKey = `${encryptionOn ? 'enc' : 'plain'}:${String(
-    (data.raw as unknown[] | undefined)?.length ?? 0
-  )}:${data.raw}`;
+  const cacheKey = `${encryptionOn ? 'enc' : 'plain'}:${data.dataRevision ?? 0}`;
 
   useEffect(() => {
     if (getDataProviderKind() !== 'supabase' || !api) {
@@ -311,7 +310,7 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
 
 /** Clear module cache (e.g. after household membership changes). */
 export const clearFamilySharedTotalsCache = (): void => {
-  clearFamilyAiCache();
+  invalidateFamilyCaches();
   cached = null;
   cachedKey = null;
   inFlight = null;

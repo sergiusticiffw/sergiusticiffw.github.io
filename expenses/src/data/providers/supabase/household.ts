@@ -59,9 +59,9 @@ export const loadHousehold = async (
       data: T[] | null;
       error: { message: string; code?: string } | null;
     }>
-  ) => Promise<{ data: T[]; error: { message: string; code?: string } | null }>
+  ) => Promise<{ data: T[]; error: { message: string; code?: string } | null }>,
+  userId?: string
 ): Promise<ProviderResult<Household | null>> => {
-  const userId = (await supabase.auth.getUser()).data.user?.id;
   // Empty string is not a valid UUID — PostgREST returns 22P02.
   if (!userId) return { success: true, data: null };
 
@@ -208,7 +208,7 @@ export const createHousehold = async (
   name: string,
   reload: () => Promise<ProviderResult<Household | null>>
 ): Promise<ProviderResult<Household>> => {
-  const uid = (await supabase.auth.getUser()).data.user?.id;
+  const uid = (await supabase.auth.getSession()).data.session?.user?.id;
   if (!uid) return unsupported('Not signed in');
 
   const existing = await reload();
@@ -320,7 +320,7 @@ export const inviteByEmail = async (
       error: current.error || new Error('No household'),
     };
   }
-  const uid = (await supabase.auth.getUser()).data.user?.id;
+  const uid = (await supabase.auth.getSession()).data.session?.user?.id;
   if (!uid) return unsupported('Not signed in');
 
   const normalized = email.trim().toLowerCase();
@@ -394,7 +394,7 @@ export const removeMember = async (
 export const leaveHousehold = async (
   supabase: SupabaseClient
 ): Promise<ProviderResult<void>> => {
-  const uid = (await supabase.auth.getUser()).data.user?.id;
+  const uid = (await supabase.auth.getSession()).data.session?.user?.id;
   if (!uid) return unsupported('Not signed in');
   const { data: membership } = await supabase
     .from('household_members')

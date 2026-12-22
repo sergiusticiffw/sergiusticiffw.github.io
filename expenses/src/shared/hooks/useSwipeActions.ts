@@ -30,7 +30,7 @@ const RESIST_RATIO = 0.28;
 const NEAR_DAMPING = 0.65;
 const FAR_DAMPING = 0.35;
 const ACTION_THRESHOLD = 40;
-const SPRING_MS = 420;
+const SPRING_MS = 300;
 
 const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
@@ -50,6 +50,10 @@ const useSwipeActions = (): SwipeActions => {
   const [editVisible, setEditVisible] = useState<boolean>(false);
   const [extraRowStyle] = useState<React.CSSProperties>({});
   const [isSwiping, setIsSwiping] = useState<boolean | null>(null);
+  const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const swipedItemIdRef = useRef<string | null>(null);
+  const isSwipingRef = useRef<boolean | null>(null);
   const scrollPositionRef = useRef<number>(0);
   const isFixedRef = useRef<boolean>(false);
 
@@ -66,6 +70,10 @@ const useSwipeActions = (): SwipeActions => {
   ) => {
     const touch = e.touches[0];
     if (!touch) return;
+    startXRef.current = touch.clientX;
+    startYRef.current = touch.clientY;
+    swipedItemIdRef.current = id;
+    isSwipingRef.current = null;
     setStartX(touch.clientX);
     setStartY(touch.clientY);
     setSwipedItemId(id);
@@ -82,17 +90,25 @@ const useSwipeActions = (): SwipeActions => {
     e: React.TouchEvent<HTMLDivElement>,
     containerRef: React.RefObject<HTMLElement>
   ) => {
-    if (isSwiping === null) {
+    if (isSwipingRef.current === null) {
       const touch = e.touches[0];
-      if (touch && startX !== null && startY !== null) {
-        const distanceX = startX - touch.clientX;
-        const distanceY = startY - touch.clientY;
-        setIsSwiping(Math.abs(distanceX) > Math.abs(distanceY));
+      if (
+        touch &&
+        startXRef.current !== null &&
+        startYRef.current !== null
+      ) {
+        const distanceX = startXRef.current - touch.clientX;
+        const distanceY = startYRef.current - touch.clientY;
+        const horizontal = Math.abs(distanceX) > Math.abs(distanceY);
+        isSwipingRef.current = horizontal;
+        setIsSwiping(horizontal);
+        if (!horizontal) return;
+      } else {
+        return;
       }
-      return;
     }
 
-    if (!isSwiping) return;
+    if (!isSwipingRef.current) return;
 
     if (!isFixedRef.current) {
       isFixedRef.current = true;
@@ -130,9 +146,9 @@ const useSwipeActions = (): SwipeActions => {
       }
     }
 
-    const diff = e.touches[0].clientX - (startX ?? 0);
+    const diff = e.touches[0].clientX - (startXRef.current ?? 0);
     const row = containerRef.current?.querySelector(
-      `[data-id="${swipedItemId}"]`
+      `[data-id="${swipedItemIdRef.current}"]`
     ) as HTMLElement | null;
     if (!row) return;
 
@@ -192,17 +208,18 @@ const useSwipeActions = (): SwipeActions => {
     }
 
     const touch = e.changedTouches[0];
-    if (touch && startX !== null) {
+    if (touch && startXRef.current !== null) {
       const endX = touch.clientX;
+      const startAt = startXRef.current;
       const row = containerRef.current?.querySelector(
         `[data-id="${id}"]`
       ) as HTMLElement | null;
 
-      if (isSwiping && row) {
-        const diff = Math.abs(endX - startX);
+      if (isSwipingRef.current && row) {
+        const diff = Math.abs(endX - startAt);
         const width = row.getBoundingClientRect().width || 1;
         if ((diff / width) * 100 > ACTION_THRESHOLD) {
-          if (endX > startX) {
+          if (endX > startAt) {
             setShowDeleteModal(id);
           } else {
             handleEdit(id);
@@ -214,7 +231,7 @@ const useSwipeActions = (): SwipeActions => {
         const reduced = prefersReducedMotion();
         row.style.transition = reduced
           ? 'transform 0.2s ease'
-          : 'transform 0.42s cubic-bezier(0.34, 1.56, 0.64, 1)';
+          : 'transform 0.28s cubic-bezier(0.22, 1, 0.36, 1)';
         row.style.transform = 'translate3d(0, 0, 0) scale(1)';
         window.setTimeout(() => {
           row.style.transition = '';
@@ -222,6 +239,10 @@ const useSwipeActions = (): SwipeActions => {
         }, reduced ? 220 : SPRING_MS);
       }
 
+      startXRef.current = null;
+      startYRef.current = null;
+      swipedItemIdRef.current = null;
+      isSwipingRef.current = null;
       setStartX(null);
       setSwipedItemId(null);
       setDeleteVisible(false);

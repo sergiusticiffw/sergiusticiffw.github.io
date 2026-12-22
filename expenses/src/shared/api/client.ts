@@ -40,6 +40,15 @@ export interface ApiResponse<T = any> {
   success: boolean;
 }
 
+export class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
 /**
  * Centralized API Client Class
  */
@@ -82,64 +91,71 @@ class ApiClient {
     return headers;
   }
 
+  private isAuthFailure(status: number): boolean {
+    return status === 401 || status === 403;
+  }
+
+  private expireSession(): never {
+    if (this.dispatch && this.dataDispatch) {
+      logout(this.dispatch, this.dataDispatch);
+    } else {
+      localStorage.removeItem('currentUser');
+      localStorage.removeItem('token');
+    }
+    if (this.showNotification) {
+      this.showNotification(
+        'Session expired. Please log in again.',
+        'error',
+        { groupId: 'session-expired', duration: 10000 }
+      );
+    }
+    this.onSessionExpired?.();
+    throw new HttpError(403, 'Session expired. Please log in again.');
+  }
+
+  /** One Drupal `/jwt/token` refresh. Returns false when the session is dead. */
+  private async refreshJwtOnce(): Promise<boolean> {
+    try {
+      const refreshResponse = await fetchWithFallback(
+        `${getApiBaseUrl()}/jwt/token`,
+        { method: 'GET', headers: this.createHeaders() }
+      );
+      if (!refreshResponse.ok) return false;
+      const text = await refreshResponse.text().catch(() => '');
+      if (!text) return true;
+      try {
+        const parsed = JSON.parse(text) as {
+          token?: string;
+          jwt_token?: string;
+          access_token?: string;
+        };
+        const next = parsed.token || parsed.jwt_token || parsed.access_token;
+        if (next) this.token = String(next);
+      } catch {
+        // Drupal may return a bare JWT string.
+        const trimmed = text.trim().replace(/^"|"$/g, '');
+        if (trimmed && !trimmed.startsWith('{')) this.token = trimmed;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Handle API errors
    */
   private async handleErrorResponse(
     response: Response,
-    url: string
+    _url: string
   ): Promise<never> {
-    // Handle 403 - Unauthorized (session expired)
-    if (response.status === 403) {
-      logger.error('API request unauthorized (403)');
-
-      // Try to refresh token or logout
-      if (this.dispatch && this.dataDispatch) {
-        try {
-          const refreshResponse = await fetchWithFallback(
-            `${getApiBaseUrl()}/jwt/token`,
-            { method: 'GET', headers: this.createHeaders() }
-          );
-
-          if (refreshResponse.status === 403) {
-            logout(this.dispatch, this.dataDispatch);
-            if (this.showNotification) {
-              this.showNotification(
-                'Session expired. Please log in again.',
-                'error',
-                { groupId: 'session-expired', duration: 10000 }
-              );
-            }
-            this.onSessionExpired?.();
-            throw new Error('Session expired. Please log in again.');
-          }
-        } catch (error) {
-          if (this.dispatch && this.dataDispatch) {
-            logout(this.dispatch, this.dataDispatch);
-          }
-          if (this.showNotification) {
-            this.showNotification(
-              'Session expired. Please log in again.',
-              'error',
-              { groupId: 'session-expired', duration: 10000 }
-            );
-          }
-          this.onSessionExpired?.();
-          throw new Error('Session expired. Please log in again.');
-        }
-      } else {
-        // No dispatch: clear storage so login page shows correctly, then redirect
-        localStorage.removeItem('currentUser');
-        localStorage.removeItem('token');
-        this.onSessionExpired?.();
-      }
-    }
-
-    // Handle other errors (include status so callers can detect 422, etc.)
     const errorText = await response.text().catch(() => response.statusText);
     const errorMessage = errorText || response.statusText || 'Request failed';
 
-    throw new Error(`HTTP ${response.status}: ${errorMessage}`);
+    throw new HttpError(
+      response.status,
+      `HTTP ${response.status}: ${errorMessage}`
+    );
   }
 
   /**
@@ -197,37 +213,54 @@ class ApiClient {
       ? endpoint
       : `${getApiBaseUrl()}${endpoint}`.replace(/([^:]\/)\/+/g, '$1');
 
-    const headers = this.createHeaders(skipAuth);
+    const extraHeaders = fetchOptions.headers;
 
-    // Merge custom headers
-    if (fetchOptions.headers) {
-      if (fetchOptions.headers instanceof Headers) {
-        fetchOptions.headers.forEach((value, key) => {
-          headers.set(key, value);
-        });
-      } else {
-        Object.entries(fetchOptions.headers).forEach(([key, value]) => {
-          headers.set(key, String(value));
-        });
+    const buildRequestOptions = (): RequestInit => {
+      const headers = this.createHeaders(skipAuth);
+      if (extraHeaders) {
+        if (extraHeaders instanceof Headers) {
+          extraHeaders.forEach((value, key) => {
+            headers.set(key, value);
+          });
+        } else {
+          Object.entries(extraHeaders).forEach(([key, value]) => {
+            headers.set(key, String(value));
+          });
+        }
       }
-    }
+      return { ...fetchOptions, headers };
+    };
 
-    const requestOptions: RequestInit = {
-      ...fetchOptions,
-      headers,
+    const send = () => fetchWithFallback(url, buildRequestOptions());
+
+    const recoverAuth = async (response: Response): Promise<Response> => {
+      if (
+        skipAuth ||
+        !this.isAuthFailure(response.status) ||
+        url.includes('/jwt/token')
+      ) {
+        return response;
+      }
+      logger.error(`API request unauthorized (${response.status})`);
+      const refreshed = await this.refreshJwtOnce();
+      if (!refreshed) this.expireSession();
+      const retried = await send();
+      if (this.isAuthFailure(retried.status)) this.expireSession();
+      return retried;
     };
 
     try {
       let response: Response;
 
       if (skipRetry) {
-        response = await fetchWithFallback(url, requestOptions);
+        response = await send();
       } else {
         // Use retry logic. fetchWithFallback also tries the other API host.
         const retryResult = await retryWithBackoff(
           async () => {
-            const res = await fetchWithFallback(url, requestOptions);
-            if (!res.ok) {
+            const res = await send();
+            // 401/403 are recovered once after retries, not retried as network errors.
+            if (!res.ok && !this.isAuthFailure(res.status)) {
               await this.handleErrorResponse(res, url);
             }
             return res;
@@ -262,6 +295,11 @@ class ApiClient {
         } else {
           response = retryResult.data!;
         }
+      }
+
+      response = await recoverAuth(response);
+      if (!response.ok) {
+        await this.handleErrorResponse(response, url);
       }
 
       // Parse response

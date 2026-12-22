@@ -45,7 +45,16 @@ import TagSettings from '../../../features/profile/TagSettings';
 import FamilySettings from '../../../features/profile/FamilySettings';
 import PrivacySettings from '../../../features/privacy/PrivacySettings';
 import BiometricSettings from '../../../features/privacy/BiometricSettings';
-import { getDataProvider, getDataProviderKind } from '../../../data';
+import {
+  displayNameFromHousehold,
+  getDataProvider,
+  getDataProviderKind,
+  peekHouseholdCache,
+} from '../../../data';
+import {
+  readPersistedDisplayName,
+  writePersistedDisplayName,
+} from '../../../features/profile/displayNameCache';
 import {
   PAGE_CONTAINER_CLASS,
   BTN_SUBMIT_CLASS,
@@ -128,7 +137,21 @@ const Profile = () => {
   const importFileRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
   const isSupabase = getDataProviderKind() === 'supabase';
-  const [resolvedDisplayName, setResolvedDisplayName] = useState('');
+  const sessionUid = String(
+    userDetails && typeof userDetails === 'object'
+      ? userDetails.current_user?.uid || ''
+      : ''
+  );
+  const [resolvedDisplayName, setResolvedDisplayName] = useState(() => {
+    if (!isSupabase || !sessionUid) return '';
+    return (
+      displayNameFromHousehold(peekHouseholdCache(), sessionUid) ||
+      readPersistedDisplayName(sessionUid)
+    );
+  });
+  const [displayNameReady, setDisplayNameReady] = useState(
+    () => !isSupabase || !!resolvedDisplayName
+  );
 
   const handleGoalsEnabledChange = async (checked: boolean) => {
     setGoalsEnabled(checked);
@@ -485,6 +508,7 @@ const Profile = () => {
   useEffect(() => {
     if (!isSupabase || !currentUser?.uid) {
       setResolvedDisplayName('');
+      setDisplayNameReady(true);
       return;
     }
     const uid = String(currentUser.uid);
@@ -493,33 +517,36 @@ const Profile = () => {
       let fromAuth = '';
       let fromHousehold = '';
       try {
-        const [{ getSupabaseClient }, { displayNameFromUser }] =
-          await Promise.all([
-            import('../../../data/providers/supabase/client'),
-            import('../../../data/providers/supabase/auth'),
-          ]);
-        const { data } = await getSupabaseClient().auth.getUser();
-        fromAuth = displayNameFromUser(data.user) || '';
-      } catch {
-        // ignore
-      }
-      try {
         if (token) {
           const provider = getDataProvider();
           provider.configure(token);
-          const house = await provider.getHousehold();
-          if (house.success && house.data?.members) {
-            const me = house.data.members.find(
-              (m) => String(m.user_id) === uid
-            );
-            fromHousehold = String(me?.display_name || '').trim();
-          }
+          const { getHouseholdCached } = await import('../../../data');
+          const house = await getHouseholdCached();
+          fromHousehold = displayNameFromHousehold(house.data, uid);
         }
       } catch {
         // ignore — no household is fine
       }
+      if (!fromHousehold) {
+        try {
+          const [{ getSupabaseClient }, { displayNameFromUser }] =
+            await Promise.all([
+              import('../../../data/providers/supabase/client'),
+              import('../../../data/providers/supabase/auth'),
+            ]);
+          const { data } = await getSupabaseClient().auth.getUser();
+          fromAuth = displayNameFromUser(data.user) || '';
+        } catch {
+          // ignore
+        }
+      }
       if (!cancelled) {
-        setResolvedDisplayName(fromHousehold || fromAuth);
+        const next = fromHousehold || fromAuth;
+        if (next) {
+          setResolvedDisplayName(next);
+          writePersistedDisplayName(uid, next);
+        }
+        setDisplayNameReady(true);
       }
     })();
     return () => {
@@ -536,7 +563,7 @@ const Profile = () => {
   const storedIsEmail = storedName.includes('@');
   const displayName =
     resolvedDisplayName ||
-    (!storedIsEmail && storedName ? storedName : '');
+    (displayNameReady && !storedIsEmail && storedName ? storedName : '');
   const accountEmail = String(
     currentUser.email || (storedIsEmail ? storedName : '') || ''
   ).trim();

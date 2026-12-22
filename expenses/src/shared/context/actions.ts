@@ -22,6 +22,8 @@ import {
   setDataProviderKind,
 } from '../../data';
 import type { AuthSession } from '../../data';
+import { clearLastTxSyncAt } from '../../data/txSyncMeta';
+import { invalidateProfileCache } from '../../data/profileCache';
 
 const persistSession = (dispatch: any, data: AuthSession) => {
   const kind = data.provider || getDataProviderKind();
@@ -118,6 +120,17 @@ export const logout = async (dispatch: any, dataDispatch: any) => {
     (stored?.current_user as { uid?: string | number } | undefined)?.uid ?? ''
   );
   if (uid) clearUnlockOnLogout(uid);
+  if (uid) {
+    void import('../../features/profile/displayNameCache').then((m) =>
+      m.clearPersistedDisplayName(uid)
+    );
+  }
+
+  clearLastTxSyncAt();
+  invalidateProfileCache();
+  void import('../../features/expenses/components/Charts/useFamilySharedTotals').then(
+    (m) => m.clearFamilySharedTotalsCache()
+  );
 
   // Clear local session first so Login / requireAuth stop treating us as signed in
   // (avoids bounce back to /expenses while Supabase signOut is still in flight).

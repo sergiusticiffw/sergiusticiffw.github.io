@@ -500,7 +500,34 @@ export const persistNetWorthToSupabase = async (options?: {
  * Pull prefs from profile (login + hard refresh). Cloud is source of truth for
  * feature toggles when the preferences blob exists.
  */
-export const pullPreferencesFromProfile = async (): Promise<boolean> => {
+export const applyPreferencesFromProfile = (profile: {
+  currency?: string;
+  preferences?: ProfilePreferences | Record<string, unknown>;
+}): boolean => {
+  if (!profile.preferences) return false;
+  const prefs = profile.preferences as ProfilePreferences;
+  applyPreferencesLocally({
+    ...prefs,
+    loansEnabled:
+      typeof prefs.loansEnabled === 'boolean' ? prefs.loansEnabled : false,
+  });
+  if (profile.currency) {
+    hydrateSettings({ currency: profile.currency });
+  }
+  setTimeout(() => {
+    schedulePreferencesPush({
+      aiUsageEvents: readAiUsageEventsForPrefs(),
+    });
+  }, 0);
+  return true;
+};
+
+export const pullPreferencesFromProfile = async (
+  profile?: {
+    currency?: string;
+    preferences?: ProfilePreferences | Record<string, unknown>;
+  }
+): Promise<boolean> => {
   if (getDataProviderKind() !== 'supabase') return false;
   const session = getSession();
   const token = getStoredToken();
@@ -509,6 +536,8 @@ export const pullPreferencesFromProfile = async (): Promise<boolean> => {
   }
 
   try {
+    if (profile) return applyPreferencesFromProfile(profile);
+
     if (!(await ensureFreshSupabaseSession())) {
       return false;
     }
@@ -519,30 +548,10 @@ export const pullPreferencesFromProfile = async (): Promise<boolean> => {
     const { data: auth } = await getSupabaseClient().auth.getSession();
     const liveToken = auth.session?.access_token || token;
 
-    const provider = getDataProvider();
-    provider.configure(liveToken);
-    const result = await provider.getProfile(session.uid);
+    const { getProfileCached } = await import('../../data/profileCache');
+    const result = await getProfileCached(session.uid, liveToken);
     if (!result.success || !result.data?.preferences) return false;
-
-    const prefs = result.data.preferences as ProfilePreferences;
-    // loansEnabled defaults off: if the cloud blob has no key yet, force false
-    // so a stale local enable cannot survive hard refresh before the first sync.
-    applyPreferencesLocally({
-      ...prefs,
-      loansEnabled:
-        typeof prefs.loansEnabled === 'boolean' ? prefs.loansEnabled : false,
-    });
-    // Also hydrate currency from profile columns if present.
-    if (result.data.currency) {
-      hydrateSettings({ currency: result.data.currency });
-    }
-    // Upload merged usage events after apply releases applyingRemote.
-    setTimeout(() => {
-      schedulePreferencesPush({
-        aiUsageEvents: readAiUsageEventsForPrefs(),
-      });
-    }, 0);
-    return true;
+    return applyPreferencesFromProfile(result.data);
   } catch {
     return false;
   }

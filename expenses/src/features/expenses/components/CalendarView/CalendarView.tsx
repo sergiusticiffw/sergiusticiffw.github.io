@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo } from 'react';
 import { formatNumber, getLocale } from '@shared/utils/utils';
 import { useLocalization } from '@shared/context/localization';
 import { useAuthState } from '@shared/context/context';
@@ -16,10 +16,7 @@ import {
   partnerDayTotal,
   partnerDaysWithSpend,
 } from '@features/expenses/components/Charts/familyTotals';
-import {
-  clearFamilyDailyTotalsCache,
-  useFamilyDailyTotals,
-} from '@features/expenses/components/Charts/useFamilyDailyTotals';
+import { useFamilyDailyTotals } from '@features/expenses/components/Charts/useFamilyDailyTotals';
 import './calendar.css';
 
 /** Calendar day drawer: personal txs + other members' shared category totals. */
@@ -181,10 +178,6 @@ const CalendarView: React.FC<CalendarViewProps> = ({
 
   const familyEnabled =
     variant === 'expense' && getDataProviderKind() === 'supabase';
-
-  useEffect(() => {
-    if (familyEnabled) clearFamilyDailyTotalsCache();
-  }, [familyEnabled, monthKey]);
 
   const {
     household,

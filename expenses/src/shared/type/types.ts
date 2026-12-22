@@ -6,6 +6,8 @@ export interface TransactionOrIncomeItem {
   cat?: string;
   dsc?: string;
   cr?: number; // Created timestamp for sorting
+  /** Server `updated_at` (ISO). Used for incremental sync. */
+  upd?: string;
 }
 
 export interface Daily {
@@ -74,6 +76,8 @@ export interface DataItems {
   totalsPerYearAndMonth?: DataStructure;
   totalIncomePerYear?: ItemTotal;
   changedItems: Record<string, ChangedItemEntry>;
+  /** Bumped on SET_DATA when `raw` is replaced. Family charts key off this. */
+  dataRevision?: number;
 }
 
 export interface FilteredDataResult {

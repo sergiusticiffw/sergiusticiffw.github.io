@@ -47,6 +47,7 @@ export const initialData = {
   textFilter: '',
   selectedTag: '',
   dateRange: null as { start: string; end: string } | null,
+  dataRevision: 0,
 };
 
 export const initialLoanData = {
@@ -237,6 +238,9 @@ export const DataReducer = (
       const newState = {
         ...initialState,
         ...action,
+        dataRevision: Array.isArray(action.raw)
+          ? (initialState.dataRevision || 0) + 1
+          : initialState.dataRevision || 0,
         changedItems: {
           ...initialState.changedItems,
           ...changedItems,

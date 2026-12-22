@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { getSession } from '../crypto/encryptionState';
 import { getDataProvider } from '../data';
+
 import {
   TagCatalog,
   catalogFromUser,
@@ -69,7 +70,24 @@ const catalogFromProfile = (profile: {
   return emptyCatalog();
 };
 
-export const refreshTagCatalog = async () => {
+export const applyTagCatalogFromProfile = (
+  uid: string,
+  profile: {
+    tag_mode?: TagCatalog['mode'];
+    custom_tags?: TagCatalog['custom'];
+    raw?: Record<string, unknown>;
+  }
+): void => {
+  const catalog = catalogFromProfile(profile);
+  writeTagCache(uid, catalog);
+  publish({ uid: String(uid), catalog, status: 'ready' });
+};
+
+export const refreshTagCatalog = async (profile?: {
+  tag_mode?: TagCatalog['mode'];
+  custom_tags?: TagCatalog['custom'];
+  raw?: Record<string, unknown>;
+}) => {
   const session = getSession();
   if (!session) {
     resetTagCatalog();
@@ -89,14 +107,16 @@ export const refreshTagCatalog = async () => {
   }
 
   try {
-    const provider = getDataProvider();
-    provider.configure(session.token);
-    const result = await provider.getProfile(session.uid);
+    if (profile) {
+      if (id !== requestId) return;
+      applyTagCatalogFromProfile(session.uid, profile);
+      return;
+    }
+    const { getProfileCached } = await import('../data/profileCache');
+    const result = await getProfileCached(session.uid, session.token);
     if (!result.success || !result.data) throw new Error('profile failed');
-    const catalog = catalogFromProfile(result.data);
     if (id !== requestId) return;
-    writeTagCache(session.uid, catalog);
-    publish({ uid: session.uid, catalog, status: 'ready' });
+    applyTagCatalogFromProfile(session.uid, result.data);
   } catch {
     if (id !== requestId) return;
     publish({ ...snapshot, uid: session.uid, status: 'ready' });

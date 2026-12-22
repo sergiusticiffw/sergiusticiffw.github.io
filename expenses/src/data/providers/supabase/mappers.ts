@@ -51,6 +51,7 @@ export const transactionRowFromBody = (
         ? asText(first(body.field_category) ?? body.cat ?? body.category)
         : null,
     encrypted_payload: encrypted,
+    updated_at: new Date().toISOString(),
   };
   if (resolvedId) row.id = resolvedId;
   return row;
@@ -70,6 +71,7 @@ export const transactionFromRow = (row: any): TransactionOrIncomeItem => {
       : dt
         ? new Date(dt).getTime()
         : Date.now(),
+    ...(row.updated_at ? { upd: String(row.updated_at) } : {}),
     ...(row.encrypted_payload
       ? { encrypted_payload: row.encrypted_payload }
       : {}),

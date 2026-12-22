@@ -66,6 +66,8 @@ const sessionFromSupabase = async (
     const mapped = profileFromRow(profile);
     currency = mapped.currency;
     encryption_status = mapped.encryption_status;
+    const { seedProfileCache } = await import('../../profileCache');
+    seedProfileCache(mapped);
   }
 
   const normalizedEmail = String(email || '')

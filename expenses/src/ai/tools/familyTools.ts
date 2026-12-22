@@ -19,6 +19,7 @@ import {
 import {
   getDataProvider,
   getDataProviderKind,
+  getHouseholdCached,
   type FamilyCategoryDailyTotal,
   type FamilyCategoryMemberTotal,
   type FamilyCategoryTotal,
@@ -139,7 +140,7 @@ const fetchRemote = async (
 
   const provider = getDataProvider();
   provider.configure(token);
-  const house = await provider.getHousehold();
+  const house = await getHouseholdCached();
   if (!house.success || !house.data) return null;
   const household = house.data;
 

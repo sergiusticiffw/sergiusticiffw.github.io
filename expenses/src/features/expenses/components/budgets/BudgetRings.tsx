@@ -260,7 +260,7 @@ const SummaryBar: React.FC<{ ratio: number; pace: number }> = ({
       aria-hidden
     >
       <span
-        className="absolute inset-y-0 left-0 rounded-full transition-[width]"
+        className="absolute inset-y-0 left-0 rounded-full"
         style={{
           width: `${Math.min(animated, 1) * 100}%`,
           backgroundColor: color,
