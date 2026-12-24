@@ -1,0 +1,205 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { describe, expect, it, vi } from 'vitest'
+
+import { createAssistantRuntime } from '../src/server/expenses/generated/assistantRuntime.mjs'
+import { accountFixture, daysAgo, fakeSupabase, USER_A } from './helpers/fakeSupabase.mjs'
+
+const mocks = vi.hoisted(() => {
+  // The original modules touch these browser globals when they load.
+  const noop = () => {}
+  globalThis.localStorage = { getItem: () => null, setItem: noop, removeItem: noop }
+  globalThis.sessionStorage = globalThis.localStorage
+  globalThis.window = { addEventListener: noop, removeEventListener: noop, location: { search: '', hash: '' } }
+  globalThis.document = { addEventListener: noop, documentElement: { setAttribute: noop, getAttribute: () => null } }
+  return { supabase: null, uid: '' }
+})
+
+// Only the browser session and network layer are replaced; the tools are the originals.
+vi.mock('../../expenses/src/crypto/encryptionState', () => ({
+  getSession: () => ({ uid: mocks.uid, token: 't' }),
+  getEncryptionSnapshot: () => ({ status: 'off' }),
+  isWriteBlocked: () => false,
+}))
+vi.mock('../../expenses/src/data', async () => {
+  const household = await import('../../expenses/src/data/providers/supabase/household')
+  const all = async (build) => build(0, 999)
+  return {
+    getDataProviderKind: () => 'supabase',
+    getHouseholdCached: () => household.loadHousehold(mocks.supabase, all, mocks.uid),
+    getDataProvider: () => ({
+      configure: () => {},
+      listHouseholdActivity: () => household.listHouseholdActivity(mocks.supabase),
+      listFamilyCategoryTotals: () => household.listFamilyCategoryTotals(mocks.supabase),
+      listFamilyCategoryMemberTotals: () => household.listFamilyCategoryMemberTotals(mocks.supabase),
+      listFamilyIncomeTotals: () => household.listFamilyIncomeTotals(mocks.supabase),
+      listFamilyIncomeMemberTotals: () => household.listFamilyIncomeMemberTotals(mocks.supabase),
+      listFamilyCategoryDailyTotals: (month) => household.listFamilyCategoryDailyTotals(mocks.supabase, month),
+    }),
+  }
+})
+vi.mock('../../expenses/src/tags/store', () => ({
+  getTagCatalog: () => ({ mode: 'default', custom: {} }),
+}))
+
+const month = daysAgo(0).slice(0, 7)
+const from = daysAgo(200)
+const to = daysAgo(0)
+
+/** Arguments for every tool, so a newly added tool fails the test until it is covered. */
+const CASES = {
+  aggregate: [{ groupBy: 'month' }, { groupBy: 'category', from, to, kind: 'all' }, { groupBy: 'hashtag' }],
+  query_transactions: [{ limit: 20 }, { text: 'kaufland', minAmount: 12, sort: 'amount_desc' }],
+  get_month_summary: [{ month }],
+  compare_periods: [{ aFrom: from, aTo: daysAgo(100), bFrom: daysAgo(99), bTo: to }],
+  suggest_category: [{ query: 'kaufland' }],
+  list_category_tags: [{}, { category: '1' }],
+  find_similar_expenses: [{ query: 'kaufland' }],
+  detect_recurring: [{}],
+  find_spending_gaps: [{ from, to }],
+  rank_empty_days_by_month: [{ from, to }],
+  get_budget_status: [{}, { month, window: '3' }],
+  compare_budget_vs_spend: [{}],
+  detect_spend_spikes: [{ month }],
+  get_savings_rate_trend: [{}],
+  list_loans: [{}],
+  get_loan_detail: [{}],
+  query_loan_payments: [{}],
+  simulate_extra_payment: [{ amount: 1000 }],
+  get_extra_payments_impact: [{}],
+  simulate_recurring_extra: [{ extraAmount: 100 }],
+  solve_loan_goal: [{ goal: 'payoff_by', targetDate: daysAgo(-300) }],
+  simulate_rate_change: [{ rate: 6 }],
+  simulate_loan_scenario: [
+    {
+      events: [
+        { type: 'extra_payment', date: daysAgo(-30), amount: 500 },
+        { type: 'rate_change', date: daysAgo(-90), rate: 6 },
+      ],
+    },
+  ],
+  get_amortization_schedule: [{ groupBy: 'year' }],
+  get_loan_progress: [{}],
+  allocate_extra_payment: [{ amount: 800 }],
+  compare_prepay_vs_invest: [{ amount: 1000, annualReturn: 5 }],
+  get_emergency_fund: [{}],
+  query_fund_movements: [{}],
+  get_net_worth: [{}],
+  get_family_overview: [{}],
+  get_family_shared_totals: [{ month }, { groupBy: 'member' }],
+  get_family_member_contribution: [{ category: '1', month }],
+  get_family_goals: [{ month }],
+  get_family_income: [{}],
+  get_family_daily_spend: [{ month }],
+  get_family_activity: [{}],
+  find_family_spending_gaps: [{ month }],
+}
+
+/** The context `useAiChat` builds, from the original modules. */
+async function originalApp(fixture, shareDescriptions) {
+  const [{ getAiItems }, { buildLoanContext }, { executeTool }, { getToolDeclarations }] = await Promise.all([
+    import('../../expenses/src/ai/data.ts'),
+    import('../../expenses/src/ai/loans.ts'),
+    import('../../expenses/src/ai/tools/executors.ts'),
+    import('../../expenses/src/ai/tools/definitions.ts'),
+  ])
+  const mappers = await import('../../expenses/src/data/providers/supabase/mappers.ts')
+  const { processLoans } = await import('../../expenses/src/shared/utils/loanSort.ts')
+  const { normalizeEmergencyFund } = await import('../../expenses/src/features/goals/model.ts')
+  const { buildNetWorth, sanitizeNetWorthAssets } = await import('../../expenses/src/features/netWorth/model.ts')
+  const { computeLoanLiabilities } = await import('../../expenses/src/features/netWorth/loanLiabilities.ts')
+  const family = await import('../../expenses/src/ai/tools/familyTools.ts')
+  const { buildDataSummary } = await import('../../expenses/src/ai/context/summary.ts')
+  const { formatGoalsSummary } = await import('../../expenses/src/ai/tools/goalTools.ts')
+  const { formatNetWorthSummary } = await import('../../expenses/src/ai/tools/netWorthTools.ts')
+
+  const items = getAiItems(fixture.tables.transactions.map(mappers.transactionFromRow))
+  const loans = processLoans(fixture.tables.loans.map(mappers.loanFromRow))
+  const payments = loans.map((loan) => ({
+    loanId: loan.id,
+    data: fixture.tables.payments.map(mappers.paymentFromRow),
+  }))
+  const loanContext = buildLoanContext(loans, payments, shareDescriptions)
+  const fund = normalizeEmergencyFund(fixture.rpcs.integration_profile[0].emergency_fund)
+  const netWorth = buildNetWorth({
+    emergencyFund: fund.balance,
+    cash: 0,
+    customAssets: sanitizeNetWorthAssets(fixture.rpcs.integration_profile[0].net_worth_assets).items,
+    loans: computeLoanLiabilities(loans, payments),
+  })
+  expect(fund.balance).toBe(5000)
+  expect(netWorth.assets).toBe(95000)
+  const familyContext = await family.loadFamilyAiContext(items)
+  const ctx = {
+    items, shareDescriptions, loans: loanContext.snapshots, loanPayments: loanContext.payments,
+    loanSources: loanContext.sources, goalsEnabled: true, emergencyFund: fund, family: familyContext,
+    netWorthEnabled: true, netWorth, loansLoaded: true,
+  }
+  return {
+    declarations: getToolDeclarations({
+      loansEnabled: true, hasLoans: true, goalsEnabled: true, netWorthEnabled: true, hasFamily: true,
+    }),
+    call: (name, args) => executeTool(name, args, ctx),
+    summary: [
+      buildDataSummary(items, 'MDL', shareDescriptions),
+      loanContext.summary,
+      formatGoalsSummary(fund, items),
+      formatNetWorthSummary(netWorth, { goalsEnabled: true, loansLoaded: true }),
+      family.formatFamilySummary(familyContext),
+    ].filter(Boolean).join('\n\n'),
+  }
+}
+
+describe.each([true, false])('parity with the in-app tools (share descriptions: %s)', (share) => {
+  const fixture = accountFixture(USER_A, 'alice', { profile: { share_descriptions: share } })
+
+  it('gives identical declarations, summary and results', async () => {
+    mocks.supabase = fakeSupabase(fixture)
+    mocks.uid = USER_A
+    const app = await originalApp(fixture, share)
+    const runtime = await createAssistantRuntime({ supabase: fakeSupabase(fixture), uid: USER_A })
+
+    const tools = await runtime.listTools()
+    expect(tools[0].name).toBe('get_financial_context')
+    expect(tools.slice(1)).toEqual(app.declarations.filter((tool) => tool.name !== 'prepare_transaction'))
+    expect(tools.slice(1).map((tool) => tool.name).sort()).toEqual(Object.keys(CASES).sort())
+
+    expect((await runtime.callTool('get_financial_context', {})).summary).toBe(app.summary)
+    for (const [name, cases] of Object.entries(CASES)) {
+      for (const args of cases) {
+        const actual = await runtime.callTool(name, args)
+        expect(actual, `${name} ${JSON.stringify(args)}`).toEqual(await app.call(name, args))
+        // Text tools refuse to run when descriptions are not shared.
+        if (share) expect(actual.error, name).toBeUndefined()
+      }
+    }
+  }, 60_000)
+})
+
+const expensesDir = fileURLToPath(new URL('../../expenses', import.meta.url))
+
+describe.skipIf(!existsSync(join(expensesDir, 'node_modules')))('generated bundle', () => {
+  it('is up to date (run `yarn build:integration` in expenses)', () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'integration-'))
+    try {
+      execFileSync('yarn', ['-s', 'build:integration'], {
+        cwd: expensesDir,
+        env: { ...process.env, INTEGRATION_OUT_DIR: outDir, NODE_ENV: 'production' },
+        stdio: 'ignore',
+      })
+      const checkedIn = new URL('../src/server/expenses/generated/assistantRuntime.mjs', import.meta.url)
+      expect(readFileSync(join(outDir, 'assistantRuntime.mjs'), 'utf8') === readFileSync(checkedIn, 'utf8')).toBe(true)
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+    }
+  }, 60_000)
+
+  it('contains no browser or write code', () => {
+    const code = readFileSync(new URL('../src/server/expenses/generated/assistantRuntime.mjs', import.meta.url), 'utf8')
+    expect(code.match(/^import .*$/gm)).toEqual(['import { AsyncLocalStorage } from "node:async_hooks";'])
+    expect(code).not.toMatch(/localStorage|indexedDB|document\.|\.(insert|update|upsert|delete)\(\{/)
+  })
+})

@@ -15,6 +15,7 @@ import Profile from '@shared/pages/Profile';
 
 const LazyCharts = lazy(() => import('@features/expenses/pages/LazyCharts'));
 const LazyAssistant = lazy(() => import('@features/assistant/pages/Assistant'));
+const LazyOAuthConsent = lazy(() => import('@shared/pages/OAuthConsent'));
 import Login from '@shared/pages/Login';
 import NewHome from '@features/expenses/pages/NewHome';
 import Loans from '@features/loans/pages/Loans';
@@ -177,6 +178,14 @@ const userRoute = createRoute({
   component: Profile,
 });
 
+/** Supabase OAuth server sends users here to approve an external AI client. */
+const oauthConsentRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/expenses/oauth/consent',
+  component: LazyOAuthConsent,
+  pendingComponent: LoadingSpinner,
+});
+
 const routeTree = rootRoute.addChildren([
   indexRoute,
   loginRoute,
@@ -188,6 +197,7 @@ const routeTree = rootRoute.addChildren([
   netWorthRoute,
   assistantRoute,
   userRoute,
+  oauthConsentRoute,
 ]);
 
 export const router = createRouter({

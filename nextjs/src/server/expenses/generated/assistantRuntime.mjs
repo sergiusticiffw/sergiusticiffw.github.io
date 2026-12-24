@@ -1,0 +1,7345 @@
+/* eslint-disable */
+// Generated from expenses/src by `yarn build:integration`. Do not edit.
+import { AsyncLocalStorage } from "node:async_hooks";
+// \0rolldown/runtime.js
+var __esmMin = (fn, res, err) => () => {
+	if (err) throw err[0];
+	try {
+		return fn && (res = fn(fn = 0)), res;
+	} catch (e) {
+		throw err = [e], e;
+	}
+};
+// src/data/providers/supabase/household.ts
+var mapAggregateRows, mapMemberAggregateRows, loadHousehold, listHouseholdActivity, listFamilyCategoryTotals, listFamilyCategoryMemberTotals, listFamilyCategoryDailyTotals, listFamilyIncomeTotals, listFamilyIncomeMemberTotals;
+var init_household = __esmMin((() => {
+	mapAggregateRows = (rows) => rows.map((row) => ({
+		category_id: String(row.category_id),
+		month: String(row.month),
+		total: Number(row.total) || 0
+	}));
+	mapMemberAggregateRows = (rows) => rows.map((row) => ({
+		category_id: String(row.category_id),
+		month: String(row.month),
+		user_id: String(row.user_id),
+		total: Number(row.total) || 0
+	})).filter((row) => row.total > 0 && row.month.length === 7);
+	loadHousehold = async (supabase, fetchAllRows, userId) => {
+		if (!userId) return {
+			success: true,
+			data: null
+		};
+		const { data: membership, error: memErr } = await supabase.from("household_members").select("household_id, role").eq("user_id", userId).maybeSingle();
+		if (memErr) return {
+			success: false,
+			error: new Error(memErr.message)
+		};
+		if (!membership) return {
+			success: true,
+			data: null
+		};
+		const hid = membership.household_id;
+		const myRole = membership.role;
+		const { data: house, error: hErr } = await supabase.from("households").select("*").eq("id", hid).single();
+		if (hErr || !house) return {
+			success: false,
+			error: new Error(hErr?.message || "Household not found")
+		};
+		const [{ data: membersRpc, error: membersRpcErr }, { data: invites }, { data: cats }, goalsRes, activityRes] = await Promise.all([
+			supabase.rpc("household_members_with_email", { p_household_id: hid }),
+			supabase.from("household_invites").select("id, email, status, invited_by, created_at, expires_at").eq("household_id", hid).eq("status", "pending").order("created_at", { ascending: false }),
+			supabase.from("household_shared_categories").select("category_id").eq("household_id", hid),
+			supabase.from("household_category_goals").select("category_id, monthly_limit, updated_at").eq("household_id", hid),
+			supabase.from("household_activity").select("id, event_type, actor_id, payload, created_at").eq("household_id", hid).order("created_at", { ascending: false }).limit(30)
+		]);
+		const goals = goalsRes.error ? null : goalsRes.data;
+		const activity = activityRes.error ? null : activityRes.data;
+		let memberRows = Array.isArray(membersRpc) ? membersRpc : [];
+		if (membersRpcErr || !memberRows.length) {
+			let membersQuery = await supabase.from("household_members").select("user_id, role, joined_at, display_name").eq("household_id", hid);
+			if (membersQuery.error) membersQuery = await supabase.from("household_members").select("user_id, role, joined_at").eq("household_id", hid);
+			memberRows = (membersQuery.data || []).map((m) => ({
+				user_id: String(m.user_id),
+				role: String(m.role),
+				joined_at: m.joined_at,
+				email: null,
+				display_name: m.display_name ? String(m.display_name) : null
+			}));
+		}
+		return {
+			success: true,
+			data: {
+				id: String(house.id),
+				name: house.name || "Family",
+				created_by: String(house.created_by),
+				my_role: myRole,
+				members: memberRows.map((m) => ({
+					user_id: String(m.user_id),
+					role: m.role,
+					joined_at: m.joined_at,
+					email: m.email ? String(m.email).trim().toLowerCase() : void 0,
+					display_name: m.display_name ? String(m.display_name).trim() : void 0
+				})),
+				invites: (invites || []).map((i) => ({
+					id: String(i.id),
+					email: String(i.email),
+					status: i.status,
+					invited_by: String(i.invited_by),
+					created_at: i.created_at,
+					expires_at: i.expires_at
+				})),
+				shared_categories: (cats || []).map((c) => String(c.category_id)),
+				goals: (goals || []).map((g) => ({
+					category_id: String(g.category_id),
+					monthly_limit: Number(g.monthly_limit) || 0,
+					updated_at: g.updated_at
+				})),
+				activity: (activity || []).map((a) => ({
+					id: String(a.id),
+					event_type: String(a.event_type),
+					actor_id: a.actor_id ? String(a.actor_id) : null,
+					payload: a.payload || {},
+					created_at: String(a.created_at)
+				}))
+			}
+		};
+	};
+	listHouseholdActivity = async (supabase) => {
+		const hid = (await supabase.rpc("my_household_id")).data;
+		if (!hid) return {
+			success: true,
+			data: []
+		};
+		const { data, error } = await supabase.from("household_activity").select("id, event_type, actor_id, payload, created_at").eq("household_id", hid).order("created_at", { ascending: false }).limit(30);
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		return {
+			success: true,
+			data: (data || []).map((a) => ({
+				id: String(a.id),
+				event_type: String(a.event_type),
+				actor_id: a.actor_id ? String(a.actor_id) : null,
+				payload: a.payload || {},
+				created_at: String(a.created_at)
+			}))
+		};
+	};
+	listFamilyCategoryTotals = async (supabase) => {
+		const { data, error } = await supabase.rpc("family_shared_category_totals");
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		return {
+			success: true,
+			data: mapAggregateRows(data || [])
+		};
+	};
+	listFamilyCategoryMemberTotals = async (supabase) => {
+		const { data, error } = await supabase.rpc("family_shared_category_member_totals");
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		return {
+			success: true,
+			data: mapMemberAggregateRows(data || [])
+		};
+	};
+	listFamilyCategoryDailyTotals = async (supabase, month) => {
+		if (!month || month.length !== 7) return {
+			success: true,
+			data: []
+		};
+		const { data, error } = await supabase.rpc("family_shared_category_daily_totals", { p_month: month });
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		const raw = data || [];
+		const mapped = raw.map((row) => ({
+			category_id: String(row.category_id ?? ""),
+			day: String(row.day ?? "").slice(0, 10),
+			user_id: String(row.user_id ?? row.userId ?? "").trim(),
+			total: Number(row.total) || 0
+		})).filter((row) => row.total > 0 && row.day.length === 10 && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.user_id));
+		if (raw.length > 0 && mapped.length === 0) return {
+			success: false,
+			error: /* @__PURE__ */ new Error("family_shared_category_daily_totals missing user_id — apply migration 20260328137100")
+		};
+		return {
+			success: true,
+			data: mapped
+		};
+	};
+	listFamilyIncomeTotals = async (supabase) => {
+		const { data, error } = await supabase.rpc("family_shared_income_totals");
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		return {
+			success: true,
+			data: mapAggregateRows(data || [])
+		};
+	};
+	listFamilyIncomeMemberTotals = async (supabase) => {
+		const { data, error } = await supabase.rpc("family_shared_income_member_totals");
+		if (error) return {
+			success: false,
+			error: new Error(error.message)
+		};
+		return {
+			success: true,
+			data: mapMemberAggregateRows(data || [])
+		};
+	};
+}));
+// src/integrations/server/fetchAllRows.ts
+var PAGE_SIZE, fetchAllRows;
+var init_fetchAllRows = __esmMin((() => {
+	PAGE_SIZE = 1e3;
+	fetchAllRows = async (build) => {
+		const all = [];
+		for (let from = 0;; from += PAGE_SIZE) {
+			const { data, error } = await build(from, from + PAGE_SIZE - 1);
+			if (error) return {
+				data: all,
+				error
+			};
+			all.push(...data || []);
+			if ((data || []).length < PAGE_SIZE) return {
+				data: all,
+				error: null
+			};
+		}
+	};
+}));
+// src/integrations/server/requestScope.ts
+/**
+* Per-request state for the server build of the assistant tools.
+* In the browser the session, tag catalog and data provider are module globals;
+* on a server they must belong to one request, or users would share data.
+*/
+var storage, runInScope, currentScope;
+var init_requestScope = __esmMin((() => {
+	storage = new AsyncLocalStorage();
+	runInScope = (scope, fn) => storage.run(scope, fn);
+	currentScope = () => {
+		const scope = storage.getStore();
+		if (!scope) throw new Error("Assistant tools were called outside a request");
+		return scope;
+	};
+}));
+// src/integrations/server/data.ts
+var required, loadFamilyData, family, getDataProviderKind, getHouseholdCached, provider, getDataProvider;
+var init_data$1 = __esmMin((() => {
+	init_household();
+	init_fetchAllRows();
+	init_requestScope();
+	required = (result) => {
+		if (!result.success) throw new Error("Family data could not be loaded");
+		return result;
+	};
+	loadFamilyData = async (supabase, uid) => {
+		const house = required(await loadHousehold(supabase, fetchAllRows, uid));
+		if (!house.data) return null;
+		const [shared, goals] = await Promise.all([supabase.from("household_shared_categories").select("category_id").eq("household_id", house.data.id), supabase.from("household_category_goals").select("category_id, monthly_limit, updated_at").eq("household_id", house.data.id)]);
+		if (shared.error || goals.error || shared.data.length !== house.data.shared_categories.length || goals.data.length !== (house.data.goals || []).length) throw new Error("Family data could not be loaded");
+		const [activity, totals, memberTotals, income, incomeMembers] = await Promise.all([
+			listHouseholdActivity(supabase).then(required),
+			listFamilyCategoryTotals(supabase).then(required),
+			listFamilyCategoryMemberTotals(supabase).then(required),
+			listFamilyIncomeTotals(supabase).then(required),
+			listFamilyIncomeMemberTotals(supabase).then(required)
+		]);
+		return {
+			house,
+			activity,
+			totals,
+			memberTotals,
+			income,
+			incomeMembers
+		};
+	};
+	family = () => {
+		const data = currentScope().family;
+		if (!data) throw new Error("Family data was not loaded for this request");
+		return data;
+	};
+	getDataProviderKind = () => "supabase";
+	getHouseholdCached = async () => family().house;
+	provider = {
+		configure: () => void 0,
+		listHouseholdActivity: async () => family().activity,
+		listFamilyCategoryTotals: async () => family().totals,
+		listFamilyCategoryMemberTotals: async () => family().memberTotals,
+		listFamilyIncomeTotals: async () => family().income,
+		listFamilyIncomeMemberTotals: async () => family().incomeMembers,
+		listFamilyCategoryDailyTotals: (month) => listFamilyCategoryDailyTotals(currentScope().supabase, month)
+	};
+	getDataProvider = () => provider;
+}));
+// src/integrations/server/authStorage.ts
+var getStoredToken;
+var init_authStorage = __esmMin((() => {
+	getStoredToken = () => null;
+}));
+// src/integrations/server/encryptionState.ts
+var getSession, getEncryptionSnapshot;
+var init_encryptionState = __esmMin((() => {
+	init_requestScope();
+	getSession = () => ({
+		uid: currentScope().uid,
+		token: "scoped"
+	});
+	getEncryptionSnapshot = () => ({ status: "off" });
+}));
+// src/ai/config.ts
+var AI_LIMITS;
+var init_config = __esmMin((() => {
+	AI_LIMITS = {
+		/** Safety cap per step; includes thinking tokens. Actual usage is much lower. */
+		chatMaxOutputTokens: 4096,
+		/** Tool-call rounds per question before the model is forced to answer. */
+		maxToolRounds: 5,
+		/** Past user+model turns kept in the request (older ones are dropped). */
+		maxHistoryTurns: 8,
+		/** After this long without a finished request, the chat offers a smaller model. */
+		slowRequestMs: 5e3,
+		/**
+		* Soft timeout for the non-final provider. On expiry the cascade moves on.
+		* The last provider has no soft timeout.
+		*/
+		providerFailoverMs: 25e3,
+		toolRowsDefault: 50,
+		toolRowsMax: 300,
+		toolGroupsDefault: 60,
+		toolGroupsMax: 200,
+		summaryTopDescriptions: 30
+	};
+}));
+// src/features/goals/model.ts
+var defaultEmergencyFund, normalizeContribution, normalizeContributions, contributionsTotal, normalizeEmergencyFund, NON_ESSENTIAL_CATEGORY_IDS, resolveTarget, monthsCovered, progressRatio, monthsToGoal;
+var init_model$2 = __esmMin((() => {
+	defaultEmergencyFund = () => ({
+		balance: 0,
+		targetMonths: 6,
+		monthlyContribution: null,
+		contributions: [],
+		updatedAt: null
+	});
+	normalizeContribution = (raw) => {
+		if (!raw || typeof raw !== "object") return null;
+		const item = raw;
+		const month = String(item.month || "");
+		if (!/^\d{4}-\d{2}$/.test(month)) return null;
+		const amount = Number(item.amount);
+		if (!Number.isFinite(amount) || amount === 0) return null;
+		return {
+			id: typeof item.id === "string" && item.id ? item.id : `c_${month}_${amount}_${Math.random().toString(36).slice(2, 8)}`,
+			month,
+			amount,
+			createdAt: typeof item.createdAt === "string" && item.createdAt ? item.createdAt : (/* @__PURE__ */ new Date()).toISOString()
+		};
+	};
+	normalizeContributions = (raw) => {
+		if (!Array.isArray(raw)) return [];
+		const list = [];
+		for (const item of raw) {
+			const next = normalizeContribution(item);
+			if (next) list.push(next);
+		}
+		return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	};
+	contributionsTotal = (contributions) => contributions.reduce((sum, entry) => sum + entry.amount, 0);
+	normalizeEmergencyFund = (raw) => {
+		const base = defaultEmergencyFund();
+		if (!raw || typeof raw !== "object") return base;
+		const targetMonths = [
+			3,
+			6,
+			12
+		].includes(Number(raw.targetMonths)) ? Number(raw.targetMonths) : base.targetMonths;
+		const contributions = normalizeContributions(raw.contributions);
+		const storedBalance = typeof raw.balance === "number" && raw.balance >= 0 ? raw.balance : base.balance;
+		return {
+			balance: contributions.length > 0 ? contributionsTotal(contributions) : storedBalance,
+			targetMonths,
+			monthlyContribution: typeof raw.monthlyContribution === "number" && raw.monthlyContribution > 0 ? raw.monthlyContribution : null,
+			contributions,
+			updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null
+		};
+	};
+	NON_ESSENTIAL_CATEGORY_IDS = /* @__PURE__ */ new Set([
+		"2",
+		"4",
+		"11",
+		"13"
+	]);
+	resolveTarget = (fund, avgSpend) => {
+		if (avgSpend > 0) return avgSpend * fund.targetMonths;
+		return 0;
+	};
+	monthsCovered = (balance, avgSpend) => {
+		if (avgSpend <= 0 || balance <= 0) return 0;
+		return balance / avgSpend;
+	};
+	progressRatio = (balance, target) => {
+		if (target <= 0) return 0;
+		return Math.max(0, balance / target);
+	};
+	monthsToGoal = (balance, target, contribution) => {
+		if (target <= 0) return null;
+		const remaining = target - balance;
+		if (remaining <= 0) return 0;
+		if (contribution == null || contribution <= 0) return null;
+		return remaining / contribution;
+	};
+}));
+// src/features/netWorth/model.ts
+var roundWhole$1, newId, emptyNetWorthAssets, isValidAssetKind, sanitizeNetWorthAssets, buildNetWorth;
+var init_model$1 = __esmMin((() => {
+	roundWhole$1 = (value) => Math.round(value);
+	newId = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+	emptyNetWorthAssets = () => ({
+		v: 1,
+		cash: 0,
+		items: [],
+		updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+	});
+	isValidAssetKind = (value) => value === "cash" || value === "property" || value === "vehicle" || value === "other";
+	sanitizeNetWorthAssets = (value) => {
+		if (!value || typeof value !== "object") return emptyNetWorthAssets();
+		const raw = value;
+		const cashRaw = Number(raw.cash);
+		const cash = Number.isFinite(cashRaw) ? roundWhole$1(cashRaw) : 0;
+		const items = [];
+		const seen = /* @__PURE__ */ new Set();
+		if (Array.isArray(raw.items)) for (const row of raw.items) {
+			if (!row || typeof row !== "object") continue;
+			const item = row;
+			const name = String(item.name || "").replace(/\s+/g, " ").trim().slice(0, 80);
+			const amount = Number(item.value);
+			if (!name || !Number.isFinite(amount) || amount < 0) continue;
+			const id = typeof item.id === "string" && item.id ? item.id : newId();
+			if (seen.has(id)) continue;
+			seen.add(id);
+			items.push({
+				id,
+				name,
+				value: roundWhole$1(amount),
+				kind: isValidAssetKind(item.kind) ? item.kind : "other"
+			});
+		}
+		return {
+			v: 1,
+			cash,
+			items,
+			updatedAt: typeof raw.updatedAt === "string" && raw.updatedAt ? raw.updatedAt : (/* @__PURE__ */ new Date()).toISOString()
+		};
+	};
+	buildNetWorth = (input) => {
+		const emergencyFund = roundWhole$1(Math.max(0, Number(input.emergencyFund) || 0));
+		const cash = roundWhole$1(Number(input.cash) || 0);
+		const customAssets = (input.customAssets || []).map((asset) => ({
+			...asset,
+			value: roundWhole$1(Math.max(0, Number(asset.value) || 0))
+		})).filter((asset) => asset.name);
+		const customAssetsTotal = roundWhole$1(customAssets.reduce((sum, asset) => sum + asset.value, 0));
+		const loans = input.loans.map((loan) => {
+			const principal = roundWhole$1(Math.max(0, Number(loan.principal) || 0));
+			const interest = roundWhole$1(Math.max(0, Number(loan.interest) || 0));
+			return {
+				...loan,
+				principal,
+				interest,
+				remaining: roundWhole$1(principal + interest)
+			};
+		}).filter((loan) => loan.status !== "completed" || loan.remaining > 0);
+		const liabilities = roundWhole$1(loans.reduce((sum, loan) => sum + loan.remaining, 0));
+		const assets = roundWhole$1(emergencyFund + cash + customAssetsTotal);
+		return {
+			assets,
+			emergencyFund,
+			cash,
+			customAssets,
+			customAssetsTotal,
+			liabilities,
+			loans,
+			netWorth: roundWhole$1(assets - liabilities)
+		};
+	};
+}));
+// src/shared/utils/loanSort.ts
+var processLoans;
+var init_loanSort = __esmMin((() => {
+	processLoans = (loans) => {
+		return loans.map((loan) => {
+			if (!loan.cr && loan.sdt) loan.cr = new Date(loan.sdt).getTime();
+			return loan;
+		}).sort((a, b) => {
+			const crA = a.cr || (a.sdt ? new Date(a.sdt).getTime() : 0);
+			return (b.cr || (b.sdt ? new Date(b.sdt).getTime() : 0)) - crA;
+		});
+	};
+}));
+// src/tags/catalog.ts
+var INCOME_TAG_KEY, NO_TAGS, tagGroups, defaultTagsFor, activeTags, sanitizeMap;
+var init_catalog = __esmMin((() => {
+	init_constants();
+	INCOME_TAG_KEY = "income";
+	NO_TAGS = [];
+	tagGroups = () => [...categories.filter((category) => category.value).map((category) => ({
+		key: category.value,
+		label: category.label
+	})), {
+		key: INCOME_TAG_KEY,
+		label: "Income"
+	}];
+	defaultTagsFor = (key) => {
+		if (key === "income") return incomeSuggestions;
+		return getSuggestions()[key] ?? NO_TAGS;
+	};
+	activeTags = (catalog, key) => {
+		if (catalog.mode !== "custom") return defaultTagsFor(key);
+		return catalog.custom[key] ?? NO_TAGS;
+	};
+	sanitizeMap = (value) => {
+		if (!value || typeof value !== "object") return {};
+		const map = {};
+		for (const [key, tags] of Object.entries(value)) {
+			if (!Array.isArray(tags)) continue;
+			const clean = tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean);
+			if (clean.length) map[key] = clean;
+		}
+		return map;
+	};
+})), transformToNumber, transformDateFormat, getLoanStatus, extractHashtags;
+var init_utils = __esmMin((() => {
+	init_constants();
+	init_loanSort();
+	categories.reduce((acc, item) => {
+		acc[item.value] = item.label;
+		return acc;
+	}, {});
+	transformToNumber = (value) => {
+		if (typeof value === "number") return value;
+		return value?.includes(".") ? parseFloat(value) : parseInt(value, 10);
+	};
+	transformDateFormat = (dateString) => {
+		const [year, month, day] = dateString.split("-");
+		return `${day}.${month}.${year}`;
+	};
+	getLoanStatus = (status) => {
+		if (status === "completed") return "completed";
+		if (status === "in_progress") return "active";
+		return "pending";
+	};
+	extractHashtags = (text) => {
+		if (!text) return [];
+		const matches = text.match(/#([\w-]+)/g);
+		if (!matches) return [];
+		return matches.map((match) => match.substring(1));
+	};
+}));
+// src/integrations/server/tagStore.ts
+var getTagCatalog;
+var init_tagStore = __esmMin((() => {
+	init_requestScope();
+	getTagCatalog = () => currentScope().tagCatalog;
+}));
+// src/ai/data.ts
+var categoryLabel, normalizeText, cache$1, getAiItems, visibleDescription, round, localToday, sumAmounts;
+var init_data = __esmMin((() => {
+	init_constants();
+	init_utils();
+	categoryLabel = (id) => categories.find((c) => c.value === id)?.label || "";
+	normalizeText = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+	cache$1 = /* @__PURE__ */ new WeakMap();
+	getAiItems = (raw) => {
+		const cached = cache$1.get(raw);
+		if (cached) return cached;
+		const items = raw.filter((item) => item.type === "transaction" || item.type === "incomes").map((item) => {
+			const date = (item.dt || "").slice(0, 10);
+			const desc = (item.dsc || "").trim();
+			return {
+				date,
+				month: date.slice(0, 7),
+				amount: parseFloat(item.sum) || 0,
+				kind: item.type === "incomes" ? "income" : "expense",
+				cat: item.type === "incomes" ? "" : item.cat || "",
+				desc,
+				search: normalizeText(desc)
+			};
+		}).filter((item) => item.date.length === 10).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+		cache$1.set(raw, items);
+		return items;
+	};
+	visibleDescription = (desc, shareDescriptions) => shareDescriptions ? desc.replace(/\|/g, "/").replace(/\s+/g, " ") : extractHashtags(desc).map((tag) => `#${tag}`).join(" ");
+	round = (value, decimals = 2) => {
+		const factor = 10 ** decimals;
+		return Math.round(value * factor) / factor;
+	};
+	localToday = () => {
+		const now = /* @__PURE__ */ new Date();
+		const offset = now.getTimezoneOffset() * 6e4;
+		return new Date(now.getTime() - offset).toISOString().slice(0, 10);
+	};
+	sumAmounts = (items) => round(items.reduce((sum, i) => sum + i.amount, 0));
+}));
+// src/features/expenses/budgets/model.ts
+var monthKeyLabel, monthPaceForView, budgetStatus, budgetChoices, labelFor$1, expenseMonthsBefore, countCompleteExpenseMonths, buildBudgetBaseline, buildBudgets, summarizeBudgets;
+var init_model = __esmMin((() => {
+	init_data();
+	init_constants();
+	monthKeyLabel = (key) => {
+		const [year, month] = key.split("-").map(Number);
+		if (!year || !month || month < 1 || month > 12) return key;
+		return `${monthNames[month - 1]} ${year}`;
+	};
+	monthPaceForView = (viewedKey, today) => {
+		const current = today.slice(0, 7);
+		if (viewedKey < current) return 1;
+		if (viewedKey > current) return 0;
+		const [year, month, day] = today.split("-").map(Number);
+		return Math.min(1, day / new Date(year, month, 0).getDate());
+	};
+	budgetStatus = (ratio, pace) => {
+		if (ratio > 1.001) return "over";
+		if (ratio > pace + .15) return "ahead";
+		return "ok";
+	};
+	budgetChoices = (completeMonths) => {
+		if (completeMonths <= 0) return {
+			options: [],
+			defaultWindow: 1
+		};
+		const options = [];
+		if (completeMonths >= 3) options.push(3);
+		if (completeMonths >= 6) options.push(6);
+		if (completeMonths >= 12) options.push(12);
+		if (completeMonths >= 1 && completeMonths < 3) options.push(1);
+		options.push("all");
+		return {
+			options,
+			defaultWindow: completeMonths >= 12 ? 12 : completeMonths >= 6 ? 6 : completeMonths >= 3 ? 3 : completeMonths >= 1 ? 1 : "all"
+		};
+	};
+	labelFor$1 = (id) => id === "0" || id === "" ? "Uncategorized" : categoryLabel(id) || "Category";
+	expenseMonthsBefore = (items, viewedKey) => [...new Set(items.filter((item) => item.kind === "expense" && item.month < viewedKey).map((item) => item.month))].sort();
+	countCompleteExpenseMonths = (items, viewedKey) => expenseMonthsBefore(items, viewedKey).length;
+	buildBudgetBaseline = (items, viewedKey, windowSize) => {
+		const before = expenseMonthsBefore(items, viewedKey);
+		const months = windowSize === "all" ? before : before.slice(-windowSize);
+		if (!months.length) return null;
+		const monthSet = new Set(months);
+		const totals = /* @__PURE__ */ new Map();
+		const spentByCategory = {};
+		for (const item of items) {
+			if (item.kind !== "expense") continue;
+			const id = item.cat || "0";
+			if (item.month === viewedKey) spentByCategory[id] = (spentByCategory[id] || 0) + item.amount;
+			if (monthSet.has(item.month)) totals.set(id, (totals.get(id) || 0) + item.amount);
+		}
+		const categories = [...totals.entries()].map(([id, total]) => ({
+			id,
+			label: labelFor$1(id),
+			average: round(total / months.length)
+		})).filter((category) => category.average > 1).sort((a, b) => b.average - a.average || a.label.localeCompare(b.label));
+		if (!categories.length) return null;
+		const budgeted = new Set(categories.map((category) => category.id));
+		const unbudgeted = Object.entries(spentByCategory).filter(([id, spent]) => !budgeted.has(id) && spent > 0).map(([id, spent]) => ({
+			id,
+			label: labelFor$1(id),
+			spent: round(spent)
+		})).sort((a, b) => b.spent - a.spent);
+		return {
+			months,
+			categories,
+			spentByCategory: Object.fromEntries(Object.entries(spentByCategory).map(([id, value]) => [id, round(value)])),
+			unbudgeted
+		};
+	};
+	buildBudgets = (baseline) => baseline.categories.map((category) => {
+		const spent = baseline.spentByCategory[category.id] || 0;
+		return {
+			id: category.id,
+			label: category.label,
+			spent,
+			budget: category.average,
+			ratio: spent / category.average,
+			left: round(category.average - spent)
+		};
+	}).sort((a, b) => b.ratio - a.ratio || b.spent - a.spent);
+	summarizeBudgets = (rings) => {
+		const spent = round(rings.reduce((sum, ring) => sum + ring.spent, 0));
+		const budget = round(rings.reduce((sum, ring) => sum + ring.budget, 0));
+		return {
+			spent,
+			budget,
+			ratio: budget > 0 ? spent / budget : 0,
+			over: rings.filter((ring) => ring.ratio > 1.001).length
+		};
+	};
+}));
+// src/features/expenses/components/Charts/familyTotals.ts
+var sharedTotalsFromItems;
+var init_familyTotals = __esmMin((() => {
+	sharedTotalsFromItems = (items, shared) => {
+		const map = /* @__PURE__ */ new Map();
+		for (const item of items) {
+			const cat = item.cat != null ? String(item.cat) : "";
+			if (item.kind !== "expense" || !cat || !shared.has(cat)) continue;
+			if (item.month.length !== 7) continue;
+			const key = `${item.month}\0${cat}`;
+			map.set(key, (map.get(key) || 0) + item.amount);
+		}
+		return [...map.entries()].map(([key, amount]) => {
+			const [month, cat] = key.split("\0");
+			return {
+				date: `${month}-01`,
+				month,
+				amount,
+				kind: "expense",
+				cat,
+				desc: "",
+				search: ""
+			};
+		}).filter((row) => row.amount > 0).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+	};
+}));
+// src/ai/tools/familyTools.ts
+var CACHE_TTL_MS, MAX_ACTIVITY, MAX_DAILY_ROWS, MAX_DAILY_MONTHS, dailyCache, cache, memberLabel, shiftMonth$2, ok, fetchRemote, buildSnapshot, hasActiveFamilyMembership, loadFamilyAiContext, SOURCE_NOTES, withSource, labelFor, categoryName, monthSpendByCategory, goalRows, formatFamilySummary, requireFamily, MONTH, parseMonth$1, parseRange, allTimeMonthRange, parseSharedTotalsRange, resolveCategoryId, resolveMember, getFamilyOverview, getFamilySharedTotals, getFamilyMemberContribution, getFamilyGoals, getFamilyIncome, monthsBetween$1, loadDailyRows, getFamilyDailySpend, detailOf, getFamilyActivity, DAY_MS$1, DATE_ONLY$1, dayNumber$1, dateOfDayNumber$1, findFamilySpendingGaps, familyToolDeclarations, familyToolExecutors, FAMILY_TOOL_LABELS;
+var init_familyTools = __esmMin((() => {
+	init_authStorage();
+	init_model();
+	init_familyTotals();
+	init_encryptionState();
+	init_data$1();
+	init_data();
+	CACHE_TTL_MS = 6e4;
+	MAX_ACTIVITY = 50;
+	MAX_DAILY_ROWS = 200;
+	MAX_DAILY_MONTHS = 24;
+	dailyCache = /* @__PURE__ */ new Map();
+	cache = null;
+	memberLabel = (m, myUid) => {
+		const isYou = m.user_id === myUid;
+		const display = (m.display_name || "").trim();
+		const email = (m.email || "").trim();
+		const name = (m.name || "").trim();
+		return {
+			userId: m.user_id,
+			label: isYou ? "You" : display || email || name || `${m.user_id.slice(0, 8)}…`,
+			role: m.role,
+			isYou
+		};
+	};
+	shiftMonth$2 = (month, delta) => {
+		const [y, m] = month.split("-").map(Number);
+		const d = new Date(y, m - 1 + delta, 1);
+		return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+	};
+	ok = (result) => result.success && result.data ? result.data : null;
+	fetchRemote = async (encrypted) => {
+		const session = getSession();
+		const token = getStoredToken() || session?.token;
+		if (!session?.uid || !token) return null;
+		const provider = getDataProvider();
+		provider.configure(token);
+		const house = await getHouseholdCached();
+		if (!house.success || !house.data) return null;
+		const household = house.data;
+		const activityPromise = provider.listHouseholdActivity();
+		if (encrypted) return {
+			household,
+			totals: null,
+			memberTotals: [],
+			incomeTotals: [],
+			incomeMemberTotals: [],
+			activity: ok(await activityPromise) ?? []
+		};
+		const [totals, members, income, incomeMembers, activity] = await Promise.all([
+			provider.listFamilyCategoryTotals(),
+			provider.listFamilyCategoryMemberTotals(),
+			provider.listFamilyIncomeTotals(),
+			provider.listFamilyIncomeMemberTotals(),
+			activityPromise
+		]);
+		return {
+			household,
+			totals: ok(totals),
+			memberTotals: ok(members) ?? [],
+			incomeTotals: ok(income) ?? [],
+			incomeMemberTotals: ok(incomeMembers) ?? [],
+			activity: ok(activity) ?? []
+		};
+	};
+	buildSnapshot = (remote, items, encrypted, myUid) => {
+		const { household } = remote;
+		const sharedCategoryIds = (household.shared_categories || []).map(String);
+		const local = sharedTotalsFromItems(items, new Set(sharedCategoryIds)).map((item) => ({
+			category_id: item.cat,
+			month: item.month,
+			total: item.amount
+		}));
+		let totalsSource;
+		let categoryTotals;
+		if (encrypted) {
+			totalsSource = "encryption_local";
+			categoryTotals = local;
+		} else {
+			const rows = remote.totals;
+			const hasRpcSpend = !!rows?.some((row) => Number(row.total) > 0);
+			if (rows && (hasRpcSpend || rows.length === 0 && local.length === 0)) {
+				totalsSource = "rpc";
+				categoryTotals = rows.filter((row) => row.month?.length === 7 && row.total > 0);
+			} else {
+				totalsSource = "personal_fallback";
+				categoryTotals = local;
+			}
+		}
+		const rpc = totalsSource === "rpc";
+		return {
+			householdId: household.id,
+			name: household.name || "Family",
+			myRole: household.my_role || "member",
+			myUid,
+			sharedCategoryIds,
+			members: (household.members || []).map((m) => memberLabel(m, myUid)),
+			categoryTotals,
+			memberTotals: rpc ? remote.memberTotals : [],
+			incomeTotals: encrypted ? [] : remote.incomeTotals,
+			incomeMemberTotals: encrypted ? [] : remote.incomeMemberTotals,
+			goals: household.goals || [],
+			invites: (household.invites || []).filter((invite) => invite.status === "pending"),
+			activity: remote.activity,
+			totalsSource
+		};
+	};
+	hasActiveFamilyMembership = (family) => {
+		if (!family?.householdId) return false;
+		return family.members.some((m) => m.isYou);
+	};
+	loadFamilyAiContext = async (items) => {
+		if (getDataProviderKind() !== "supabase") return null;
+		const session = getSession();
+		if (!session?.uid) return null;
+		const encrypted = getEncryptionSnapshot().status === "on";
+		const now = Date.now();
+		let remote;
+		if (cache && cache.uid === session.uid && cache.encrypted === encrypted && now - cache.at < CACHE_TTL_MS) remote = cache.remote;
+		else {
+			try {
+				remote = await fetchRemote(encrypted);
+			} catch {
+				remote = null;
+			}
+			cache = {
+				uid: session.uid,
+				encrypted,
+				at: now,
+				remote
+			};
+		}
+		if (!remote) return null;
+		const snapshot = buildSnapshot(remote, items, encrypted, session.uid);
+		return hasActiveFamilyMembership(snapshot) ? snapshot : null;
+	};
+	SOURCE_NOTES = {
+		personal_fallback: "Family totals are not available from the server right now, so these figures only include the user's own spending in shared categories. Say so; do not present them as the household total.",
+		encryption_local: "Encryption is on, so other members' amounts cannot be read. These figures only include the user's own spending in shared categories. Say so; do not present them as the household total."
+	};
+	withSource = (family, result) => {
+		if (family.totalsSource === "rpc") return {
+			dataSource: "household",
+			...result
+		};
+		return {
+			dataSource: "own_spend_only",
+			dataSourceNote: SOURCE_NOTES[family.totalsSource],
+			...result
+		};
+	};
+	labelFor = (family, userId) => family.members.find((m) => m.userId === userId)?.label || `${String(userId).slice(0, 8)}…`;
+	categoryName = (id) => categoryLabel(id) || (id && id !== "0" ? id : "uncategorized");
+	monthSpendByCategory = (family, month) => {
+		const byCat = /* @__PURE__ */ new Map();
+		for (const row of family.categoryTotals) {
+			if (row.month !== month) continue;
+			byCat.set(row.category_id, (byCat.get(row.category_id) || 0) + row.total);
+		}
+		return byCat;
+	};
+	goalRows = (family, month) => {
+		const spent = monthSpendByCategory(family, month);
+		const pace = monthPaceForView(month, localToday());
+		return family.goals.map((goal) => {
+			const limit = Number(goal.monthly_limit) || 0;
+			const used = spent.get(goal.category_id) || 0;
+			const ratio = limit > 0 ? used / limit : 0;
+			return {
+				categoryId: goal.category_id,
+				limit,
+				spent: used,
+				remaining: limit - used,
+				ratio,
+				status: budgetStatus(ratio, pace)
+			};
+		}).sort((a, b) => b.ratio - a.ratio);
+	};
+	formatFamilySummary = (family) => {
+		const cats = family.sharedCategoryIds.map((id) => categoryLabel(id) || id).filter(Boolean);
+		const month = localToday().slice(0, 7);
+		let monthTotal = 0;
+		for (const row of family.categoryTotals) if (row.month === month) monthTotal += row.total;
+		const members = family.members.map((m) => `${m.label} (${m.role}${m.isYou ? ", you" : ""})`).join("; ");
+		const lines = [
+			"FAMILY BUDGET (shared categories only — combined totals, no partner transaction details):",
+			`Household: ${family.name}`,
+			`Your role: ${family.myRole}`,
+			`Members: ${members || "—"}`,
+			`Shared categories: ${cats.join(", ") || "none"}`,
+			`This month (${month}) shared total: ${round(monthTotal)}${family.totalsSource === "rpc" ? "" : " (YOUR OWN spend only, see note)"}`
+		];
+		if (family.totalsSource !== "rpc") lines.push(`NOTE: ${SOURCE_NOTES[family.totalsSource]}`);
+		if (family.goals.length) {
+			const over = goalRows(family, month).filter((row) => row.status === "over");
+			lines.push(`Family goals (monthly limits): ${family.goals.length}; over the limit this month: ${over.length ? over.map((row) => categoryName(row.categoryId)).join(", ") : "none"}. Use get_family_goals for details.`);
+		}
+		if (family.invites.length) lines.push(`Pending invites: ${family.invites.length}.`);
+		return lines.join("\n");
+	};
+	requireFamily = (ctx) => {
+		if (!hasActiveFamilyMembership(ctx.family)) return { error: "Family budget is not active for this account (no household, or you are not a member)." };
+		return ctx.family;
+	};
+	MONTH = /^\d{4}-\d{2}$/;
+	parseMonth$1 = (value, fallback) => {
+		if (value == null || value === "") return fallback;
+		const month = String(value).slice(0, 7);
+		if (!MONTH.test(month)) return { error: "month must be YYYY-MM" };
+		return month;
+	};
+	parseRange = (args, current) => {
+		if (args.from || args.to) {
+			const start = String(args.from || args.to).slice(0, 7);
+			const end = String(args.to || args.from).slice(0, 7);
+			if (!MONTH.test(start) || !MONTH.test(end)) return { error: "from/to must be YYYY-MM" };
+			return start <= end ? {
+				start,
+				end
+			} : {
+				start: end,
+				end: start
+			};
+		}
+		const month = parseMonth$1(args.month, current);
+		if (typeof month !== "string") return month;
+		return {
+			start: month,
+			end: month
+		};
+	};
+	allTimeMonthRange = (family, fallback) => {
+		let start = "";
+		let end = "";
+		const consider = (month) => {
+			if (!MONTH.test(month)) return;
+			if (!start || month < start) start = month;
+			if (!end || month > end) end = month;
+		};
+		for (const row of family.categoryTotals) consider(row.month);
+		for (const row of family.memberTotals) consider(row.month);
+		if (!start || !end) return {
+			start: fallback,
+			end: fallback
+		};
+		if (end > fallback) end = fallback;
+		return {
+			start,
+			end
+		};
+	};
+	parseSharedTotalsRange = (family, args, current) => {
+		if (args.from || args.to || args.month != null && String(args.month).trim() !== "") return parseRange(args, current);
+		return allTimeMonthRange(family, current);
+	};
+	resolveCategoryId = (family, raw) => {
+		const needle = String(raw || "").trim();
+		if (!needle) return { error: "category is required" };
+		if (new Set(family.sharedCategoryIds).has(needle)) return needle;
+		const norm = normalizeText(needle);
+		for (const id of family.sharedCategoryIds) {
+			const label = categoryLabel(id);
+			if (normalizeText(label) === norm || normalizeText(label).includes(norm)) return id;
+		}
+		return { error: `Unknown shared category "${needle}". Use a shared category id or name. Available: ${family.sharedCategoryIds.map((id) => `${id}=${categoryLabel(id) || id}`).join(", ")}` };
+	};
+	resolveMember = (family, raw) => {
+		const needle = normalizeText(String(raw || ""));
+		const mine = [
+			"me",
+			"my",
+			"you",
+			"eu",
+			"mine"
+		];
+		const found = family.members.find((m) => mine.includes(needle) && m.isYou || normalizeText(m.label) === needle || normalizeText(m.label).includes(needle));
+		if (found) return found;
+		return { error: `Unknown member "${String(raw)}". Members: ${family.members.map((m) => m.label).join(", ")}` };
+	};
+	getFamilyOverview = (ctx, _args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		const month = localToday().slice(0, 7);
+		let monthTotal = 0;
+		const byCat = {};
+		for (const row of family.categoryTotals) {
+			if (row.month !== month) continue;
+			monthTotal += row.total;
+			byCat[row.category_id] = (byCat[row.category_id] || 0) + row.total;
+		}
+		return withSource(family, {
+			name: family.name,
+			yourRole: family.myRole,
+			members: family.members.map((m) => ({
+				label: m.label,
+				role: m.role,
+				isYou: m.isYou
+			})),
+			sharedCategories: family.sharedCategoryIds.map((id) => ({
+				id,
+				name: categoryLabel(id) || id
+			})),
+			goalCount: family.goals.length,
+			pendingInvites: family.invites.length,
+			currentMonth: month,
+			currentMonthTotal: round(monthTotal),
+			currentMonthByCategory: Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([id, total]) => `${categoryLabel(id) || id}|${round(total)}`).join("\n"),
+			columns: "category|amount"
+		});
+	};
+	getFamilySharedTotals = (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		const current = localToday().slice(0, 7);
+		const range = parseSharedTotalsRange(family, args, current);
+		if ("error" in range) return range;
+		const { start, end } = range;
+		const cats = Array.isArray(args.categories) && args.categories.length ? new Set(args.categories.map(String)) : null;
+		const inRange = (month, category) => month >= start && month <= end && (!cats || cats.has(category));
+		const filtered = family.categoryTotals.filter((row) => inRange(row.month, row.category_id));
+		const total = filtered.reduce((s, r) => s + r.total, 0);
+		const monthCount = new Set(filtered.map((row) => row.month)).size;
+		const base = {
+			from: start,
+			to: end,
+			total: round(total),
+			monthCount,
+			monthlyAverage: monthCount ? round(total / monthCount) : 0
+		};
+		const groupBy = args.groupBy === "month" || args.groupBy === "category" || args.groupBy === "member" ? args.groupBy : start === end ? "category" : "monthCategory";
+		if (groupBy === "member") {
+			if (!family.memberTotals.length) return withSource(family, {
+				...base,
+				columns: "member|amount",
+				rows: "",
+				note: "Per-member totals are not available for this data source."
+			});
+			const byMember = /* @__PURE__ */ new Map();
+			for (const row of family.memberTotals) {
+				if (!inRange(row.month, row.category_id)) continue;
+				byMember.set(row.user_id, (byMember.get(row.user_id) || 0) + row.total);
+			}
+			return withSource(family, {
+				...base,
+				columns: "member|amount",
+				rows: [...byMember.entries()].sort((a, b) => b[1] - a[1]).map(([uid, amount]) => `${labelFor(family, uid)}|${round(amount)}`).join("\n")
+			});
+		}
+		const group = /* @__PURE__ */ new Map();
+		for (const row of filtered) {
+			const key = groupBy === "month" ? row.month : groupBy === "category" ? categoryLabel(row.category_id) || row.category_id : `${row.month}|${categoryLabel(row.category_id) || row.category_id}`;
+			group.set(key, (group.get(key) || 0) + row.total);
+		}
+		const entries = [...group.entries()];
+		if (groupBy === "category") entries.sort((a, b) => b[1] - a[1]);
+		else entries.sort((a, b) => a[0] < b[0] ? 1 : a[0] > b[0] ? -1 : 0);
+		return withSource(family, {
+			...base,
+			columns: groupBy === "month" ? "month|amount" : groupBy === "category" ? "category|amount" : "month|category|amount",
+			rows: entries.map(([key, amount]) => `${key}|${round(amount)}`).join("\n")
+		});
+	};
+	getFamilyMemberContribution = (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		const catOrErr = resolveCategoryId(family, args.category);
+		if (typeof catOrErr !== "string") return catOrErr;
+		const categoryId = catOrErr;
+		const monthParsed = parseMonth$1(args.month, "");
+		if (typeof monthParsed !== "string") return monthParsed;
+		const month = monthParsed;
+		const totals = /* @__PURE__ */ new Map();
+		if (family.totalsSource === "rpc") for (const row of family.memberTotals) {
+			if (row.category_id !== categoryId) continue;
+			if (month && row.month !== month) continue;
+			totals.set(row.user_id, (totals.get(row.user_id) || 0) + row.total);
+		}
+		else for (const row of family.categoryTotals) {
+			if (row.category_id !== categoryId) continue;
+			if (month && row.month !== month) continue;
+			totals.set(family.myUid, (totals.get(family.myUid) || 0) + row.total);
+		}
+		const rows = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([uid, amount]) => `${labelFor(family, uid)}|${round(amount)}`);
+		const total = [...totals.values()].reduce((s, n) => s + n, 0);
+		return withSource(family, {
+			categoryId,
+			category: categoryLabel(categoryId) || categoryId,
+			month: month || "all",
+			total: round(total),
+			columns: "member|amount",
+			rows: rows.join("\n")
+		});
+	};
+	getFamilyGoals = (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		const month = parseMonth$1(args.month, localToday().slice(0, 7));
+		if (typeof month !== "string") return month;
+		if (!family.goals.length) return withSource(family, {
+			goalCount: 0,
+			note: "The household has no family goals (monthly limits per shared category)."
+		});
+		const rows = goalRows(family, month);
+		return withSource(family, {
+			month,
+			goalCount: rows.length,
+			overCount: rows.filter((row) => row.status === "over").length,
+			monthElapsed: round(monthPaceForView(month, localToday()), 2),
+			columns: "category|limit|spent|remaining|usedPercent|status",
+			rows: rows.map((row) => `${categoryName(row.categoryId)}|${round(row.limit)}|${round(row.spent)}|${round(row.remaining)}|${round(row.ratio * 100, 0)}|${row.status}`).join("\n"),
+			statusMeaning: "ok = on track, ahead = spending faster than the month is passing, over = limit exceeded."
+		});
+	};
+	getFamilyIncome = (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		if (family.totalsSource === "encryption_local") return { error: "Family income is not readable while encryption is on (other members' amounts are encrypted)." };
+		const range = parseRange(args, localToday().slice(0, 7));
+		if ("error" in range) return range;
+		const { start, end } = range;
+		const rows = family.incomeTotals.filter((row) => row.month >= start && row.month <= end);
+		const total = rows.reduce((s, r) => s + r.total, 0);
+		const byCat = /* @__PURE__ */ new Map();
+		for (const row of rows) byCat.set(row.category_id, (byCat.get(row.category_id) || 0) + row.total);
+		const byMember = /* @__PURE__ */ new Map();
+		for (const row of family.incomeMemberTotals) {
+			if (row.month < start || row.month > end) continue;
+			byMember.set(row.user_id, (byMember.get(row.user_id) || 0) + row.total);
+		}
+		const memberSum = [...byMember.values()].reduce((s, n) => s + n, 0);
+		return withSource(family, {
+			from: start,
+			to: end,
+			total: round(total),
+			columns: "category|amount",
+			rows: [...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([id, amount]) => `${categoryName(id)}|${round(amount)}`).join("\n"),
+			memberColumns: "member|amount|sharePercent",
+			memberRows: [...byMember.entries()].sort((a, b) => b[1] - a[1]).map(([uid, amount]) => `${labelFor(family, uid)}|${round(amount)}|${memberSum ? round(amount / memberSum * 100, 1) : 0}`).join("\n")
+		});
+	};
+	monthsBetween$1 = (start, end) => {
+		const months = [];
+		for (let m = start; m <= end && months.length <= MAX_DAILY_MONTHS;) {
+			months.push(m);
+			m = shiftMonth$2(m, 1);
+		}
+		return months;
+	};
+	loadDailyRows = async (family, months) => {
+		const provider = getDataProvider();
+		const token = getStoredToken() || getSession()?.token;
+		if (token) provider.configure(token);
+		const now = Date.now();
+		const failed = [];
+		return {
+			rows: (await Promise.all(months.map(async (month) => {
+				const key = `${family.myUid}|${month}`;
+				const hit = dailyCache.get(key);
+				if (hit && now - hit.at < CACHE_TTL_MS) return hit.rows;
+				try {
+					const result = await provider.listFamilyCategoryDailyTotals(month);
+					const rows = ok(result);
+					if (!rows) {
+						failed.push(month);
+						return [];
+					}
+					dailyCache.set(key, {
+						at: now,
+						rows
+					});
+					return rows;
+				} catch {
+					failed.push(month);
+					return [];
+				}
+			}))).flat(),
+			failed
+		};
+	};
+	getFamilyDailySpend = async (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		if (family.totalsSource !== "rpc") return withSource(family, { error: "Daily family spend needs the household totals, which are unavailable for this data source." });
+		const day = typeof args.day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(args.day) ? args.day : "";
+		const current = localToday().slice(0, 7);
+		const range = day ? {
+			start: day.slice(0, 7),
+			end: day.slice(0, 7)
+		} : parseRange(args, current);
+		if ("error" in range) return range;
+		const months = monthsBetween$1(range.start, range.end);
+		if (months.length > MAX_DAILY_MONTHS) return { error: `Daily data is limited to ${MAX_DAILY_MONTHS} months at a time. Narrow from/to.` };
+		let member = null;
+		if (args.member) {
+			const found = resolveMember(family, args.member);
+			if ("error" in found) return found;
+			member = found;
+		}
+		let categoryId = "";
+		if (args.category) {
+			const found = resolveCategoryId(family, args.category);
+			if (typeof found !== "string") return found;
+			categoryId = found;
+		}
+		const loaded = await loadDailyRows(family, months);
+		if (loaded.failed.length === months.length) return { error: `Daily family data could not be loaded for ${loaded.failed.join(", ")}.` };
+		const rows = loaded.rows.filter((row) => (!day || row.day === day) && (!member || row.user_id.toLowerCase() === member.userId.toLowerCase()) && (!categoryId || row.category_id === categoryId));
+		const groupBy = args.groupBy === "member" || args.groupBy === "category" ? args.groupBy : "day";
+		const grouped = /* @__PURE__ */ new Map();
+		const perDay = /* @__PURE__ */ new Map();
+		for (const row of rows) {
+			const key = groupBy === "member" ? labelFor(family, row.user_id) : groupBy === "category" ? categoryName(row.category_id) : row.day;
+			grouped.set(key, (grouped.get(key) || 0) + row.total);
+			perDay.set(row.day, (perDay.get(row.day) || 0) + row.total);
+		}
+		const total = rows.reduce((s, r) => s + r.total, 0);
+		const busiest = [...perDay.entries()].sort((a, b) => b[1] - a[1])[0];
+		const entries = [...grouped.entries()].sort((a, b) => groupBy === "day" ? a[0] < b[0] ? 1 : -1 : b[1] - a[1]);
+		return withSource(family, {
+			from: months[0],
+			to: months[months.length - 1],
+			day: day || null,
+			total: round(total),
+			daysWithSpend: perDay.size,
+			busiestDay: busiest ? `${busiest[0]}|${round(busiest[1])}` : null,
+			groupedBy: groupBy,
+			columns: `${groupBy}|amount`,
+			truncated: entries.length > MAX_DAILY_ROWS,
+			...loaded.failed.length && { note: `Could not load ${loaded.failed.join(", ")}; those months are missing from the figures.` },
+			rows: entries.slice(0, MAX_DAILY_ROWS).map(([key, amount]) => `${key}|${round(amount)}`).join("\n")
+		});
+	};
+	detailOf = (payload) => {
+		if (!payload) return "";
+		return Object.entries(payload).filter(([, value]) => [
+			"string",
+			"number",
+			"boolean"
+		].includes(typeof value)).slice(0, 4).map(([key, value]) => `${key}=${String(value).slice(0, 40).replace(/\|/g, "/")}`).join(" ");
+	};
+	getFamilyActivity = (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		const n = Math.floor(Number(args.limit));
+		const limit = Number.isFinite(n) && n > 0 ? Math.min(n, MAX_ACTIVITY) : 20;
+		return {
+			eventColumns: "date|event|actor|detail",
+			events: [...family.activity].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, limit).map((event) => `${event.created_at.slice(0, 16)}|${event.event_type}|${event.actor_id ? labelFor(family, event.actor_id) : "system"}|${detailOf(event.payload)}`).join("\n"),
+			pendingInviteCount: family.invites.length,
+			inviteColumns: "email|invitedBy|created|expires",
+			pendingInvites: family.invites.map((invite) => `${invite.email}|${labelFor(family, invite.invited_by)}|${(invite.created_at || "").slice(0, 10)}|${(invite.expires_at || "").slice(0, 10)}`).join("\n")
+		};
+	};
+	DAY_MS$1 = 864e5;
+	DATE_ONLY$1 = /^\d{4}-\d{2}-\d{2}$/;
+	dayNumber$1 = (date) => {
+		const [y, m, d] = date.split("-").map(Number);
+		return Math.round(Date.UTC(y, m - 1, d) / DAY_MS$1);
+	};
+	dateOfDayNumber$1 = (n) => (/* @__PURE__ */ new Date(n * DAY_MS$1)).toISOString().slice(0, 10);
+	findFamilySpendingGaps = async (ctx, args) => {
+		const family = requireFamily(ctx);
+		if ("error" in family) return family;
+		if (family.totalsSource !== "rpc") return withSource(family, { error: "Family spending gaps need household daily totals, which are unavailable for this data source. Use find_spending_gaps with the shared category ids on the user's own transactions instead." });
+		const current = localToday().slice(0, 7);
+		const today = localToday();
+		const range = args.from || args.to || args.month != null && String(args.month).trim() !== "" ? parseRange(args, current) : allTimeMonthRange(family, current);
+		if ("error" in range) return range;
+		let months = monthsBetween$1(range.start, range.end);
+		let truncatedWindow = false;
+		if (months.length > MAX_DAILY_MONTHS) {
+			months = months.slice(-24);
+			truncatedWindow = true;
+		}
+		if (!months.length) return withSource(family, {
+			transactionDays: 0,
+			note: "No shared-category months in this period."
+		});
+		let categoryId = "";
+		if (args.category) {
+			const found = resolveCategoryId(family, args.category);
+			if (typeof found !== "string") return found;
+			categoryId = found;
+		}
+		let member = null;
+		if (args.member) {
+			const found = resolveMember(family, args.member);
+			if ("error" in found) return found;
+			member = found;
+		}
+		const n = Math.floor(Number(args.limit));
+		const limit = Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 5;
+		const loaded = await loadDailyRows(family, months);
+		if (loaded.failed.length === months.length) return { error: `Daily family data could not be loaded for ${loaded.failed.join(", ")}.` };
+		const spendByDay = /* @__PURE__ */ new Map();
+		for (const row of loaded.rows) {
+			if (!DATE_ONLY$1.test(row.day)) continue;
+			if (categoryId && row.category_id !== categoryId) continue;
+			if (member && row.user_id.toLowerCase() !== member.userId.toLowerCase()) continue;
+			spendByDay.set(row.day, (spendByDay.get(row.day) || 0) + row.total);
+		}
+		const sorted = [...spendByDay.entries()].filter(([, total]) => total !== 0).map(([day]) => dayNumber$1(day)).sort((a, b) => a - b);
+		if (!sorted.length) return withSource(family, {
+			from: months[0],
+			to: months[months.length - 1],
+			transactionDays: 0,
+			note: "No shared-category spend days in this window.",
+			...truncatedWindow && { windowNote: `Daily data is limited to ${MAX_DAILY_MONTHS} months; used ${months[0]}…${months[months.length - 1]}.` },
+			...loaded.failed.length && { loadNote: `Could not load ${loaded.failed.join(", ")}; those months are missing.` }
+		});
+		const gaps = [];
+		for (let i = 1; i < sorted.length; i++) {
+			const empty = sorted[i] - sorted[i - 1] - 1;
+			if (empty > 0) gaps.push({
+				start: dateOfDayNumber$1(sorted[i - 1]),
+				end: dateOfDayNumber$1(sorted[i]),
+				days: empty,
+				ongoing: false
+			});
+		}
+		const last = sorted[sorted.length - 1];
+		const endDate = today;
+		const currentEmptyDays = Math.max(0, dayNumber$1(endDate) - last - 1);
+		if (currentEmptyDays > 0) gaps.push({
+			start: dateOfDayNumber$1(last),
+			end: null,
+			days: currentEmptyDays,
+			ongoing: true
+		});
+		const ranked = gaps.sort((a, b) => b.days - a.days).slice(0, limit);
+		const longest = ranked[0];
+		return withSource(family, {
+			from: months[0],
+			to: months[months.length - 1],
+			category: categoryId ? categoryName(categoryId) : null,
+			member: member?.label || null,
+			windowStart: dateOfDayNumber$1(sorted[0]),
+			windowEnd: endDate,
+			transactionDays: sorted.length,
+			longestEmptyDays: longest?.days ?? 0,
+			longestFrom: longest?.start ?? null,
+			longestTo: longest?.end ?? null,
+			currentEmptyDays,
+			lastTransactionDate: dateOfDayNumber$1(last),
+			columns: "lastSpendBefore|firstSpendAfter|emptyDays|ongoing",
+			rows: ranked.map((g) => `${g.start}|${g.end ?? ""}|${g.days}|${g.ongoing ? "yes" : "no"}`).join("\n"),
+			note: "emptyDays counts full calendar days with no shared-category household spend between two spend days. Days before the first spend day in the window are not counted.",
+			...truncatedWindow && { windowNote: `Daily data is limited to ${MAX_DAILY_MONTHS} months; used ${months[0]}…${months[months.length - 1]}.` },
+			...loaded.failed.length && { loadNote: `Could not load ${loaded.failed.join(", ")}; those months are missing.` }
+		});
+	};
+	familyToolDeclarations = [
+		{
+			name: "get_family_overview",
+			description: "Family / household budget overview: household name, your role, members, shared category names, number of family goals and pending invites, and this month's combined shared spend. Prefer for \"what is our family budget\" questions.",
+			parameters: {
+				type: "object",
+				properties: {}
+			}
+		},
+		{
+			name: "get_family_shared_totals",
+			description: "Combined family spend on shared categories only (aggregates). When the user asks about Food, Utilities or any shared category (spend, trend or chart), use this for the family/shared variant AND also a personal aggregate for the personal variant — two labeled answers, not one mixed total. Omit month/from/to for ALL-TIME (full history in the household aggregates). Or pass month (YYYY-MM), or from/to months, and optional category ids. Returns the total, number of months and the monthly average. groupBy: member (who contributed most — prefer for ranking), category (default for one month), month, or omit for month x category over a range. Prefer this for family totals, averages, all-time contribution ranking and trends.",
+			parameters: {
+				type: "object",
+				properties: {
+					month: {
+						type: "string",
+						description: "YYYY-MM. Omit together with from/to for all-time."
+					},
+					from: {
+						type: "string",
+						description: "Start month YYYY-MM (range)."
+					},
+					to: {
+						type: "string",
+						description: "End month YYYY-MM (range)."
+					},
+					categories: {
+						type: "array",
+						items: { type: "string" },
+						description: "Optional shared category ids."
+					},
+					groupBy: {
+						type: "string",
+						enum: [
+							"category",
+							"month",
+							"member"
+						],
+						description: "How to group the rows. Use member for \"who contributed most\"."
+					}
+				}
+			}
+		},
+		{
+			name: "get_family_member_contribution",
+			description: "Per-member contribution to a shared category (aggregates only — no transaction details). Use with get_family_shared_totals when the user asks who paid / who contributed for a shared category. Requires category id or name. Optional month YYYY-MM (omit for all time).",
+			parameters: {
+				type: "object",
+				properties: {
+					category: {
+						type: "string",
+						description: "Shared category id or name."
+					},
+					month: {
+						type: "string",
+						description: "YYYY-MM. Omit for all-time."
+					}
+				},
+				required: ["category"]
+			}
+		},
+		{
+			name: "get_family_goals",
+			description: "Family goals: the household monthly limit per shared category versus the combined spend, with remaining amount, percent used and status (ok, ahead, over). Use for \"did we go over the family limit\", \"how much can we still spend on X as a family\". Not the personal budget (use get_budget_status for that).",
+			parameters: {
+				type: "object",
+				properties: { month: {
+					type: "string",
+					description: "YYYY-MM. Default current month."
+				} }
+			}
+		},
+		{
+			name: "get_family_income",
+			description: "Combined household income (shared income aggregates) by category, plus each member's amount and share of it. Optional month or from/to months, default current month. Use for \"who contributes more income\" or \"my share of the family income\".",
+			parameters: {
+				type: "object",
+				properties: {
+					month: {
+						type: "string",
+						description: "YYYY-MM. Default current month."
+					},
+					from: {
+						type: "string",
+						description: "Start month YYYY-MM (range)."
+					},
+					to: {
+						type: "string",
+						description: "End month YYYY-MM (range)."
+					}
+				}
+			}
+		},
+		{
+			name: "get_family_daily_spend",
+			description: "Shared-category spend per day (aggregates, no transaction details) for ANY month, e.g. \"the busiest family day in August\". Optional month (YYYY-MM, default current) or from/to months (max 24), day (YYYY-MM-DD), member (name or \"me\"), category, and groupBy day (default), member or category. Also returns the busiest day. Use for \"what did my partner spend yesterday\" or \"which day did we spend most\".",
+			parameters: {
+				type: "object",
+				properties: {
+					month: {
+						type: "string",
+						description: "YYYY-MM. Default current month."
+					},
+					from: {
+						type: "string",
+						description: "Start month YYYY-MM (range)."
+					},
+					to: {
+						type: "string",
+						description: "End month YYYY-MM (range)."
+					},
+					day: {
+						type: "string",
+						description: "YYYY-MM-DD."
+					},
+					member: {
+						type: "string",
+						description: "Member name, or \"me\"."
+					},
+					category: {
+						type: "string",
+						description: "Shared category id or name."
+					},
+					groupBy: {
+						type: "string",
+						enum: [
+							"day",
+							"member",
+							"category"
+						]
+					}
+				}
+			}
+		},
+		{
+			name: "get_family_activity",
+			description: "Recent household events (members joined or left, role changes, shared categories or goals changed, ownership transfer) and pending invites. Use for \"who changed the limit\" or \"who is invited\".",
+			parameters: {
+				type: "object",
+				properties: { limit: {
+					type: "integer",
+					description: "Max events, default 20, max 50."
+				} }
+			}
+		},
+		{
+			name: "find_family_spending_gaps",
+			description: "Longest stretches with no household spend on shared (common) categories, from daily aggregates: longest empty gap in days, the current gap since the last shared spend day, and the top gaps. Prefer for \"longest period without registrations on shared categories\", \"how many days in a row with nothing on the family budget\". Omit month/from/to for the full available history (capped at 24 months of daily data). Optional category or member filter. Exact; do not estimate from monthly totals.",
+			parameters: {
+				type: "object",
+				properties: {
+					month: {
+						type: "string",
+						description: "YYYY-MM. Omit with from/to for all available history."
+					},
+					from: {
+						type: "string",
+						description: "Start month YYYY-MM."
+					},
+					to: {
+						type: "string",
+						description: "End month YYYY-MM."
+					},
+					category: {
+						type: "string",
+						description: "Optional shared category id or name."
+					},
+					member: {
+						type: "string",
+						description: "Optional member name, or \"me\"."
+					},
+					limit: {
+						type: "integer",
+						description: "Top gaps to list, default 5, max 20."
+					}
+				}
+			}
+		}
+	];
+	familyToolExecutors = {
+		get_family_overview: getFamilyOverview,
+		get_family_shared_totals: getFamilySharedTotals,
+		get_family_member_contribution: getFamilyMemberContribution,
+		get_family_goals: getFamilyGoals,
+		get_family_income: getFamilyIncome,
+		get_family_daily_spend: getFamilyDailySpend,
+		get_family_activity: getFamilyActivity,
+		find_family_spending_gaps: findFamilySpendingGaps
+	};
+	FAMILY_TOOL_LABELS = {
+		get_family_overview: "Checking family budget",
+		get_family_shared_totals: "Calculating family shared totals",
+		get_family_member_contribution: "Checking member contributions",
+		get_family_goals: "Checking family goals",
+		get_family_income: "Checking family income",
+		get_family_daily_spend: "Checking daily family spend",
+		get_family_activity: "Reading family activity",
+		find_family_spending_gaps: "Finding family gaps without shared spend"
+	};
+}));
+// src/data/providers/supabase/mappers.ts
+var asText, transactionFromRow, LOAN_SHORT_TO_COL, loanFromRow, paymentFromRow;
+var init_mappers = __esmMin((() => {
+	asText = (value) => value === void 0 || value === null ? "" : String(value);
+	transactionFromRow = (row) => {
+		const dt = asText(row.date);
+		return {
+			id: String(row.id),
+			type: asText(row.type || "transaction"),
+			sum: asText(row.amount),
+			dt,
+			dsc: asText(row.description),
+			cat: row.category != null ? asText(row.category) : void 0,
+			cr: row.created_at ? new Date(row.created_at).getTime() : dt ? new Date(dt).getTime() : Date.now(),
+			...row.updated_at ? { upd: String(row.updated_at) } : {},
+			...row.encrypted_payload ? { encrypted_payload: row.encrypted_payload } : {}
+		};
+	};
+	LOAN_SHORT_TO_COL = {
+		title: "title",
+		fp: "fp",
+		sdt: "sdt",
+		edt: "edt",
+		fr: "fr",
+		fpm: "fpm",
+		fif: "fif",
+		pdt: "pdt",
+		frpd: "frpd",
+		fls: "fls"
+	};
+	loanFromRow = (row) => {
+		const loan = { id: String(row.id) };
+		for (const key of Object.keys(LOAN_SHORT_TO_COL)) if (row[key] != null && row[key] !== "") loan[key] = row[key];
+		if (row.encrypted_payload) loan.encrypted_payload = row.encrypted_payload;
+		if (row.created_at) loan.cr = new Date(row.created_at).getTime();
+		return loan;
+	};
+	paymentFromRow = (row) => {
+		const payment = {
+			id: String(row.id),
+			loan_id: row.loan_id ? String(row.loan_id) : void 0,
+			title: row.title,
+			fdt: row.fdt,
+			fr: row.fr,
+			fpi: row.fpi,
+			fpsf: row.fpsf,
+			fnra: row.fnra,
+			fnp: row.fnp,
+			fpm: row.fpm,
+			fisp: row.fisp,
+			fiep: row.fiep
+		};
+		if (row.encrypted_payload) payment.encrypted_payload = row.encrypted_payload;
+		if (row.created_at) payment.cr = new Date(row.created_at).getTime();
+		return payment;
+	};
+}));
+// src/shared/utils/constants.ts
+var categories, monthNames, getSuggestions, incomeSuggestions;
+var init_constants = __esmMin((() => {
+	categories = [
+		{
+			value: "",
+			label: "Category"
+		},
+		{
+			value: "2",
+			label: "Entertainment"
+		},
+		{
+			value: "3",
+			label: "Food"
+		},
+		{
+			value: "4",
+			label: "Gifts"
+		},
+		{
+			value: "5",
+			label: "Household Items/Supplies"
+		},
+		{
+			value: "6",
+			label: "Housing"
+		},
+		{
+			value: "7",
+			label: "Medical / Healthcare"
+		},
+		{
+			value: "9",
+			label: "Transportation"
+		},
+		{
+			value: "10",
+			label: "Utilities"
+		},
+		{
+			value: "1",
+			label: "Clothing"
+		},
+		{
+			value: "12",
+			label: "Family"
+		},
+		{
+			value: "8",
+			label: "Personal"
+		},
+		{
+			value: "11",
+			label: "Travel"
+		},
+		{
+			value: "13",
+			label: "Investment"
+		}
+	];
+	monthNames = [
+		"January",
+		"February",
+		"March",
+		"April",
+		"May",
+		"June",
+		"July",
+		"August",
+		"September",
+		"October",
+		"November",
+		"December"
+	];
+	getSuggestions = () => {
+		return {
+			"": [],
+			1: [
+				"haine",
+				"incaltaminte",
+				"pantaloni",
+				"tricouri",
+				"Nelea",
+				"Leo",
+				"Sergiu"
+			],
+			2: [
+				"happy hour",
+				"benzinarie",
+				"ceai/cafea",
+				"restaurant",
+				"ingetata",
+				"parc",
+				"alcool"
+			],
+			3: [
+				"market",
+				"apa",
+				"lunch",
+				"inghetata",
+				"straus/glovo food"
+			],
+			4: [
+				"flori",
+				"Nelea",
+				"Sergiu",
+				"zi de nastere"
+			],
+			5: [
+				"igiena/curatinie",
+				"scutece",
+				"Leo"
+			],
+			6: [
+				"house",
+				"rata la jakala/ffw",
+				"rata la ipoteca",
+				"rata la cred de consum",
+				"apartment rent"
+			],
+			7: [
+				"farmacie",
+				"stomatolog",
+				"pediatru",
+				"Nelea",
+				"Sergiu",
+				"Leo",
+				"sport",
+				"asigurare"
+			],
+			8: [
+				"haircut",
+				"nails",
+				"Nelea",
+				"Sergiu",
+				"beauty",
+				"subscription"
+			],
+			9: [
+				"benzina",
+				"motorina",
+				"car service",
+				"lichid parbriz",
+				"car wash",
+				"taxi",
+				"parcare",
+				"troleibus"
+			],
+			10: [
+				"gaz",
+				"lumina",
+				"orange",
+				"bloc"
+			],
+			11: ["Romania", "travel funds"],
+			12: [
+				"Nelea",
+				"Leo",
+				"Sergiu",
+				"gradinita",
+				"jucarii",
+				"teren de joaca"
+			],
+			13: [],
+			14: [
+				"vin",
+				"bere",
+				"whiskey",
+				"cognac",
+				"gin",
+				"cocktails"
+			]
+		};
+	};
+	incomeSuggestions = [
+		"salary",
+		"bonus",
+		"freelance",
+		"overtime",
+		"interest",
+		"gift",
+		"cashback",
+		"sale",
+		"family",
+		"wedding",
+		"godparent",
+		"up-dejun"
+	];
+}));
+// src/ai/context/summary.ts
+init_constants();
+init_utils();
+init_config();
+init_data();
+var whole$2 = (value) => Math.round(value);
+var topCounts = (entries, limit) => [...entries.entries()].sort((a, b) => b[1].total - a[1].total || a[0].localeCompare(b[0])).slice(0, limit).map(([key, { count, total }]) => `${key}|${count}|${whole$2(total)}`);
+/**
+* Compact, deterministic overview of the whole history (~2–4k tokens for five
+* years). It is the stable prefix of every chat request, so identical output
+* for identical data keeps Gemini's implicit prompt cache effective.
+*/
+var buildDataSummary = (items, currency, shareDescriptions) => {
+	const months = /* @__PURE__ */ new Map();
+	const years = /* @__PURE__ */ new Map();
+	const recentDescriptions = /* @__PURE__ */ new Map();
+	const recentTags = /* @__PURE__ */ new Map();
+	const today = localToday();
+	const yearAgo = `${parseInt(today.slice(0, 4)) - 1}${today.slice(4)}`;
+	let expenseCount = 0;
+	let incomeCount = 0;
+	for (const item of items) {
+		const month = months.get(item.month) || {
+			spent: 0,
+			income: 0,
+			cats: /* @__PURE__ */ new Map()
+		};
+		const year = years.get(item.date.slice(0, 4)) || {
+			spent: 0,
+			income: 0
+		};
+		if (item.kind === "income") {
+			incomeCount++;
+			month.income += item.amount;
+			year.income += item.amount;
+		} else {
+			expenseCount++;
+			month.spent += item.amount;
+			year.spent += item.amount;
+			month.cats.set(item.cat, (month.cats.get(item.cat) || 0) + item.amount);
+			if (item.date > yearAgo) {
+				if (shareDescriptions && item.search) {
+					const key = item.search.replace(/\s*#.*$/, "").trim() || item.search;
+					const entry = recentDescriptions.get(key) || {
+						count: 0,
+						total: 0
+					};
+					recentDescriptions.set(key, {
+						count: entry.count + 1,
+						total: entry.total + item.amount
+					});
+				}
+				for (const tag of extractHashtags(item.desc)) {
+					const key = `#${normalizeText(tag)}`;
+					const entry = recentTags.get(key) || {
+						count: 0,
+						total: 0
+					};
+					recentTags.set(key, {
+						count: entry.count + 1,
+						total: entry.total + item.amount
+					});
+				}
+			}
+		}
+		months.set(item.month, month);
+		years.set(item.date.slice(0, 4), year);
+	}
+	const firstDate = items.length ? items[items.length - 1].date : "-";
+	const lines = [
+		`TODAY ${today} | CURRENCY ${currency} | summary amounts rounded to whole units`,
+		`CATEGORIES ${categories.filter((c) => c.value).map((c) => `${c.value}=${c.label}`).join(" ")}`,
+		`HISTORY since ${firstDate} | ${expenseCount} expenses | ${incomeCount} incomes`,
+		"",
+		"YEARS year|spent|income|saved",
+		...[...years.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([y, v]) => `${y}|${whole$2(v.spent)}|${whole$2(v.income)}|${whole$2(v.income - v.spent)}`),
+		"",
+		"MONTHS month|spent|income|spent per category id:amount",
+		...[...months.entries()].sort((a, b) => b[0].localeCompare(a[0])).map(([m, v]) => {
+			const cats = [...v.cats.entries()].sort((a, b) => b[1] - a[1]).map(([id, total]) => `${id || "?"}:${whole$2(total)}`).join(" ");
+			return `${m}|${whole$2(v.spent)}|${whole$2(v.income)}|${cats}`;
+		})
+	];
+	if (recentDescriptions.size) lines.push("", "TOP EXPENSE DESCRIPTIONS LAST 12 MONTHS description|count|total", ...topCounts(recentDescriptions, AI_LIMITS.summaryTopDescriptions));
+	if (recentTags.size) lines.push("", "TOP HASHTAGS LAST 12 MONTHS tag|count|total", ...topCounts(recentTags, 15));
+	return lines.join("\n");
+};
+// src/features/loans/utils/loanEngine.ts
+/**
+* Pure loan calculation engine for banking-grade financial software
+*
+* ARCHITECTURAL PRINCIPLES:
+*
+* 1. SEPARATION OF CALCULATION AND PRESENTATION
+*    - All calculation functions return raw floating-point values (unrounded)
+*    - Rounding is deferred to the presentation/display layer only
+*    - This prevents cumulative rounding errors that can cause financial discrepancies
+*
+* 2. PRECISION PRESERVATION (Banking Standard)
+*    - Financial calculations maintain full IEEE 754 double precision (64-bit)
+*    - Intermediate calculations never round values
+*    - Only final display values are rounded to 2 decimal places
+*
+* 3. WHY ROUNDING IS DELAYED:
+*
+*    a) CUMULATIVE ERROR PREVENTION:
+*       Rounding errors compound over multiple calculations. For example:
+*       - Payment 1: 1,234.567 → rounded to 1,234.57 (error: -0.003)
+*       - Payment 2: 1,234.567 → rounded to 1,234.57 (error: -0.003)
+*       - After 360 payments: cumulative error = -1.08 (significant!)
+*
+*    b) REGULATORY COMPLIANCE:
+*       Banking regulations (Basel III, IFRS) require calculations to maintain
+*       precision until final presentation. Rounding intermediate values violates
+*       these standards and can lead to audit findings.
+*
+*    c) BALANCE RECONCILIATION:
+*       Loan balances must reconcile to the penny. Rounding intermediate values
+*       can cause final balance discrepancies that require manual adjustments,
+*       which are not acceptable in automated banking systems.
+*
+*    d) INTEREST ACCURACY:
+*       Interest calculations depend on exact principal balances. Rounding
+*       principal prematurely causes interest calculation errors that compound
+*       over the loan term, potentially violating usury laws.
+*
+*    e) CROSS-SYSTEM CONSISTENCY:
+*       Banking systems must produce identical results across platforms.
+*       Rounding at calculation time introduces platform-dependent variations.
+*       Rounding only at display ensures consistent core calculations.
+*
+* 4. FRAMEWORK AGNOSTIC:
+*    - No dependencies on React, Angular, Vue, or other UI frameworks
+*    - Can be used in Node.js, browser, or server-side environments
+*    - Fully testable without framework setup
+*
+* 5. PURE FUNCTIONS:
+*    - All functions are pure (no side effects)
+*    - Same inputs always produce same outputs
+*    - No global state or external dependencies
+*    - Thread-safe and parallelizable
+*/
+/**
+* Split date string (DD.MM.YYYY) into components
+*/
+var splitDate$1 = (date) => {
+	const splitted = date.split(".");
+	return [
+		splitted[0],
+		splitted[1],
+		splitted[2]
+	];
+};
+/**
+* Calculate number of months between two dates
+*/
+var getNumberOfMonths = (firstDate, secondDate) => {
+	const [day1, month1, year1] = splitDate$1(firstDate);
+	const [day2, month2, year2] = splitDate$1(secondDate);
+	const date1 = new Date(Number(year1), Number(month1) - 1, Number(day1));
+	const date2 = new Date(Number(year2), Number(month2) - 1, Number(day2));
+	return (date2.getFullYear() - date1.getFullYear()) * 12 + (date2.getMonth() - date1.getMonth());
+};
+/**
+* Calculate number of payment periods between two dates.
+*
+* Banking convention used here:
+* - We count payments by month, but the end day matters.
+* - If `endDay` is before `startDay` (e.g. 22.05 → 20.05), the last month does not
+*   represent a full additional payment period, so we do NOT add the extra +1 period.
+* - If `endDay` is on/after `startDay`, we include the last period.
+*
+* Examples:
+* - 22.05.2026 → 20.05.2046: monthsDiff=240, endDay<startDay ⇒ periods=240
+* - 20.05.2026 → 20.05.2046: monthsDiff=240, endDay>=startDay ⇒ periods=241
+*/
+var getNumberOfPaymentPeriods = (startDate, endDate) => {
+	const [day1] = splitDate$1(startDate);
+	const [day2] = splitDate$1(endDate);
+	const startDay = Number(day1);
+	const endDay = Number(day2);
+	const monthsDiff = getNumberOfMonths(startDate, endDate);
+	return Math.max(1, monthsDiff + (endDay >= startDay ? 1 : 0));
+};
+/**
+* Calculate annuity payment using the standard present value of annuity formula
+*
+* MATHEMATICAL FOUNDATION:
+* This function implements the standard annuity formula used in banking and finance:
+*
+*   A = P × r / (1 - (1 + r)^(-n))
+*
+* Where:
+*   A = Monthly annuity payment (what we're calculating)
+*   P = Present value (remaining principal balance)
+*   r = Periodic interest rate (monthly rate = annualRate / 12 / 100)
+*   n = Number of payment periods (remaining months)
+*
+* DERIVATION:
+* The formula is derived from the present value of an ordinary annuity:
+*   PV = A × [(1 - (1 + r)^(-n)) / r]
+*
+* Solving for A (annuity payment):
+*   A = PV × r / (1 - (1 + r)^(-n))
+*
+* This ensures that the present value of all future payments equals the remaining principal,
+* maintaining the loan's amortization schedule.
+*
+* PRECISION CONSIDERATIONS:
+* - Returns unrounded value to maintain full floating-point precision
+* - Rounding is deferred to the presentation layer to prevent cumulative rounding errors
+* - Banking regulations require calculations to maintain precision until final display
+*
+* @param principal - Remaining principal balance (must be positive)
+* @param annualRate - Annual interest rate as percentage (e.g., 5.5 for 5.5% APR)
+* @param startDate - Start date for calculation period (DD.MM.YYYY format)
+* @param endDate - End date for calculation period (DD.MM.YYYY format)
+* @returns Monthly annuity payment in raw floating-point format (unrounded for precision)
+*
+* @throws Error if principal <= 0 or rate < 0 (invalid financial parameters)
+*/
+var calculateAnnuity = (principal, annualRate, startDate, endDate) => {
+	if (principal <= 0) throw new Error("calculateAnnuity: principal must be positive");
+	if (annualRate < 0) throw new Error("calculateAnnuity: rate must be non-negative");
+	const n = getNumberOfPaymentPeriods(startDate, endDate);
+	if (n <= 0) return principal;
+	const r = annualRate / 12 / 100;
+	if (r === 0 || annualRate === 0) return principal / n;
+	const onePlusR = 1 + r;
+	const denominator = 1 - Math.pow(onePlusR, -n);
+	if (Math.abs(denominator) < 1e-10) return principal / n;
+	return principal * r / denominator;
+};
+/**
+* Calculate fixed monthly principal reduction (Linear/Equal Principal method)
+*
+* MATHEMATICAL FOUNDATION:
+* In a decreasing installment loan (equal principal method), the principal
+* is paid down in equal chunks over the life of the loan.
+*
+*   PrincipalPayment = TotalPrincipal / TotalMonths
+*
+* @param principal - Remaining principal balance
+* @param startDate - Start date for calculation period
+* @param endDate - End date for calculation period
+* @returns Monthly principal payment
+*/
+var calculateLinearPrincipal = (principal, startDate, endDate) => {
+	if (principal <= 0) throw new Error("calculateLinearPrincipal: principal must be positive");
+	const n = getNumberOfPaymentPeriods(startDate, endDate);
+	if (n <= 0) return principal;
+	return principal / n;
+};
+/**
+* Recalculate annuity payment after interest rate change
+*
+* BANKING REGULATION COMPLIANCE:
+* When an interest rate changes during the loan term, the new payment must be recalculated
+* following strict financial accounting principles to ensure accurate amortization.
+*
+* CRITICAL RECALCULATION SEQUENCE (Banking Standard):
+* The order of operations is MANDATORY and follows international banking standards:
+*
+* Step 1: Apply final payment with OLD interest rate
+*   - Calculate interest accrued using the OLD rate for the period ending on rate change date
+*   - Apply the existing payment (calculated with old rate) to cover interest + principal
+*   - This ensures all interest accrued under the old rate is properly paid
+*
+* Step 2: Update remaining principal balance
+*   - Subtract principal reduction from current balance
+*   - This becomes the new principal for recalculation
+*   - Principal = CurrentPrincipal - (Payment - InterestAtOldRate)
+*
+* Step 3: Calculate remaining loan term
+*   - Determine months between rate change date and original loan maturity date
+*   - This is the new amortization period for the recalculated payment
+*   - Formula: remainingMonths = monthsBetween(rateChangeDate, loanEndDate)
+*
+* Step 4: Recalculate annuity with NEW interest rate
+*   - Use updated principal and remaining months
+*   - Apply NEW interest rate to calculate new monthly payment
+*   - Formula: newPayment = calculateAnnuity(updatedPrincipal, newRate, rateChangeDate, loanEndDate)
+*
+* WHY THIS ORDER MATTERS:
+* - Applying payment first ensures interest accrued under old rate is settled
+* - Recalculating from updated principal maintains loan balance accuracy
+* - Using remaining months (not original term) ensures correct amortization schedule
+* - This prevents principal balance discrepancies and ensures regulatory compliance
+*
+* FINANCIAL INVARIANTS (Must always hold):
+* 1. When rate decreases → new payment must decrease (or remain equal)
+* 2. When rate increases → new payment must increase (or remain equal)
+* 3. Total interest paid over loan life must be accurate
+* 4. Final principal balance must be within ±0.01 tolerance
+*
+* @param params - Recalculation parameters
+* @param params.currentPrincipal - Current principal balance before payment (must be positive)
+* @param params.currentPayment - Current monthly payment calculated with old rate (must be positive)
+* @param params.oldRate - Old annual interest rate as percentage (e.g., 5.5 for 5.5% APR)
+* @param params.newRate - New annual interest rate as percentage (e.g., 4.5 for 4.5% APR)
+* @param params.rateChangeDate - Date when rate change takes effect (DD.MM.YYYY format)
+* @param params.loanEndDate - Original loan maturity date (DD.MM.YYYY format)
+* @param params.applyPaymentFirst - Whether to apply payment with old rate first (default: true)
+*                                   Set to false if payment was already applied externally
+* @returns Object containing:
+*   - newPayment: Recalculated monthly payment using new rate (unrounded)
+*   - updatedPrincipal: Principal balance after applying old rate payment (unrounded)
+*   - remainingMonths: Number of months from rate change to loan maturity
+*
+* @throws Error if validation fails (invalid parameters, payment insufficient for interest)
+*/
+var recalculateAfterRateChange = (params) => {
+	const { currentPrincipal, currentPayment, oldRate, newRate, rateChangeDate, loanEndDate, applyPaymentFirst = true, method = "equal_installment" } = params;
+	if (currentPrincipal <= 0) throw new Error("recalculateAfterRateChange: currentPrincipal must be positive");
+	if (currentPayment <= 0) throw new Error("recalculateAfterRateChange: currentPayment must be positive");
+	if (oldRate < 0 || newRate < 0) throw new Error("recalculateAfterRateChange: rates must be non-negative");
+	const remainingMonths = getNumberOfPaymentPeriods(rateChangeDate, loanEndDate);
+	if (remainingMonths <= 0) return {
+		newPayment: currentPrincipal,
+		updatedPrincipal: currentPrincipal,
+		remainingMonths: 0
+	};
+	let updatedPrincipal = currentPrincipal;
+	if (applyPaymentFirst) {
+		const interestAmount = currentPrincipal * (oldRate / 12 / 100);
+		const principalReduction = currentPayment - interestAmount;
+		if (principalReduction < 0) throw new Error(`recalculateAfterRateChange: Payment ${currentPayment} is too small to cover interest ${interestAmount} with old rate ${oldRate}%`);
+		updatedPrincipal = currentPrincipal - principalReduction;
+		if (updatedPrincipal < 0) updatedPrincipal = 0;
+	}
+	return {
+		newPayment: method === "equal_installment" ? calculateAnnuity(updatedPrincipal, newRate, rateChangeDate, loanEndDate) : calculateLinearPrincipal(updatedPrincipal, rateChangeDate, loanEndDate),
+		updatedPrincipal,
+		remainingMonths
+	};
+};
+/**
+* Calculate interest accrued for a specific time period
+*
+* BANKING INTEREST CALCULATION FORMULA:
+* This function implements the standard simple interest formula used in banking:
+*
+*   Interest = Principal × (AnnualRate / 100) × (DaysInPeriod / DaysInYear)
+*
+* MATHEMATICAL BREAKDOWN:
+*
+* 1. Principal × (AnnualRate / 100):
+*    - Converts annual percentage rate to decimal form
+*    - Example: 5.5% → 0.055
+*    - This represents the interest rate as a decimal multiplier
+*
+* 2. × (DaysInPeriod / DaysInYear):
+*    - Calculates the time factor as a fraction of the year
+*    - Accounts for actual days in the period (not all months have 30 days)
+*    - Example: 30 days / 360 days = 0.08333... (1/12 of a year)
+*
+* 3. Combined Formula:
+*    - Interest = P × r × (d / D)
+*    - Where: P = Principal, r = AnnualRate/100, d = DaysInPeriod, D = DaysInYear
+*
+* DAY COUNT CONVENTIONS (Banking Standards):
+*
+* ACT/360 (Actual/360):
+*   - Uses actual number of days in period
+*   - Uses 360 days as the year denominator
+*   - Common in European banking and money markets
+*   - Example: 30-day period in February (28 days) = 28/360
+*   - Formula: Interest = Principal × Rate × (ActualDays / 360)
+*
+* ACT/365 (Actual/365):
+*   - Uses actual number of days in period
+*   - Uses 365 days as the year denominator (366 for leap years)
+*   - Common in UK banking and some international markets
+*   - Example: 30-day period = 30/365
+*   - Formula: Interest = Principal × Rate × (ActualDays / 365)
+*
+* WHY ACTUAL DAYS MATTER:
+* - Not all months have 30 days (February has 28/29)
+* - Interest accrues daily, so actual days must be used
+* - Using 30-day months causes inaccuracies over time
+* - Banking regulations require actual day counting for accuracy
+*
+* PRECISION:
+* - Returns unrounded value to maintain calculation precision
+* - Rounding is deferred to presentation layer
+* - Critical for accurate interest accrual over loan term
+*
+* @param principal - Principal balance at start of period (must be positive)
+* @param annualRate - Annual interest rate as percentage (e.g., 5.5 for 5.5% APR)
+* @param daysInPeriod - Actual number of days in the interest period (must be non-negative)
+* @param dayCountMethod - Day count convention: 'act/360' (European) or 'act/365' (UK/International)
+* @returns Interest amount accrued for the period in raw floating-point format (unrounded)
+*
+* @throws Error if principal <= 0, rate < 0, or daysInPeriod < 0
+*
+* Example:
+*   Principal: 100,000 RON
+*   Annual Rate: 5%
+*   Days: 30
+*   Method: act/360
+*   Interest = 100,000 × (5/100) × (30/360) = 416.666... RON
+*/
+var calculatePeriodInterest = (principal, annualRate, daysInPeriod, dayCountMethod = "act/360") => {
+	if (principal <= 0) throw new Error("calculatePeriodInterest: principal must be positive");
+	if (annualRate < 0) throw new Error("calculatePeriodInterest: rate must be non-negative");
+	if (daysInPeriod < 0) throw new Error("calculatePeriodInterest: daysInPeriod must be non-negative");
+	const daysInYear = dayCountMethod === "act/360" ? 360 : 365;
+	return principal * (annualRate / 100) * (daysInPeriod / daysInYear);
+};
+// src/features/loans/utils/paymentClassification.ts
+/** Title keywords that mark an advance/extra payment (not the regular installment). */
+var EARLY_PAYMENT_TITLE_KEYS = [
+	"anticipat",
+	"avans",
+	"înainte",
+	"inainte",
+	"prematur",
+	"extra",
+	"suplimentar",
+	"early",
+	"advance",
+	"premature",
+	"additional"
+];
+function isEarlyPaymentByTitle(title) {
+	const normalized = (title ?? "").toLowerCase();
+	return EARLY_PAYMENT_TITLE_KEYS.some((key) => normalized.includes(key));
+}
+function isSmallInstallment(amount, recurringAmount) {
+	return recurringAmount > 0 && amount > 0 && amount < recurringAmount * .5;
+}
+// src/features/loans/utils/paydown-node.ts
+var zeroFill = (i) => (i < 10 ? "0" : "") + i;
+var zeroFillDate = (date) => {
+	if (typeof date !== "string") throw new Error("zeroFillDate illegal parameter type");
+	if (!date) return "N/A";
+	const [day, month, year] = splitDate(date);
+	return `${zeroFill(Number(day))}.${zeroFill(Number(month))}.${year}`;
+};
+var splitDate = (date) => {
+	const splitted = date.split(".");
+	return [
+		splitted[0],
+		splitted[1],
+		splitted[2]
+	];
+};
+var dateToInteger = (date) => {
+	const [day, month, year] = splitDate(date);
+	return Number(year + zeroFill(Number(month)) + zeroFill(Number(day)));
+};
+var isLeapYear = (year) => {
+	return year % 4 === 0 && year % 100 !== 0 || year % 400 === 0;
+};
+var daysInMonth = (month, year) => {
+	if ([
+		1,
+		3,
+		5,
+		7,
+		8,
+		10,
+		12
+	].includes(month)) return 31;
+	else if ([
+		4,
+		6,
+		9,
+		11
+	].includes(month)) return 30;
+	else if (month === 2) return isLeapYear(year) ? 29 : 28;
+	else throw new Error("daysInMonth: invalid month");
+};
+var calculateDayCount = (firstDate, secondDate, excludeLastDay = false) => {
+	const lastDay = excludeLastDay ? 0 : 1;
+	const [day1, month1, year1] = splitDate(firstDate);
+	const [day2, month2, year2] = splitDate(secondDate);
+	const date1 = new Date(Number(year1), Number(month1) - 1, Number(day1));
+	const date2 = new Date(Number(year2), Number(month2) - 1, Number(day2));
+	return Math.round((date2.getTime() - date1.getTime()) / 864e5) + lastDay;
+};
+var checkDateValidity = (date) => {
+	const result = date.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})$/);
+	if (!result) return false;
+	const day = Number(result[1]);
+	const month = Number(result[2]);
+	const year = Number(result[3]);
+	if (month < 1 || month > 12) return false;
+	const lastDayOfMonth = daysInMonth(month, year);
+	return day >= 1 && day <= lastDayOfMonth;
+};
+var isNumeric = (n) => {
+	return !isNaN(parseFloat(n)) && isFinite(n);
+};
+var numberIsValid = (n) => {
+	return !isNaN(n) && typeof n === "number" && n >= 0;
+};
+/**
+* Format financial value to 2 decimal places for UI/output display
+*
+* BANKING DISPLAY STANDARD:
+* This function implements standard banking rounding to 2 decimal places
+* (cents/bani) for final presentation only.
+*
+* CRITICAL RESTRICTION:
+* This function MUST ONLY be used at the output/presentation layer.
+* It MUST NEVER be used in core financial calculations.
+*
+* ROUNDING METHOD:
+* Uses standard "round half up" method:
+*   - Multiply by 100 to shift decimal point
+*   - Round to nearest integer
+*   - Divide by 100 to restore decimal point
+*
+* Examples:
+*   1234.567 → 1234.57 (rounds up)
+*   1234.564 → 1234.56 (rounds down)
+*   1234.565 → 1234.57 (rounds up - half up)
+*
+* WHY NOT USED IN CALCULATIONS:
+* - Rounding intermediate values causes cumulative errors
+* - Violates banking precision requirements
+* - Can cause balance reconciliation failures
+* - See detailed explanation in FORMATTING LAYER comment above
+*
+* @param input - Raw floating-point value from calculation engine
+* @returns Value rounded to 2 decimal places for display
+*/
+var funcRound = (input) => {
+	return Math.round(input * 100) / 100;
+};
+var hasExplicitInstallment = (e) => e.pay_installment != null && typeof e.pay_installment === "number" && !isNaN(e.pay_installment) && e.pay_installment > 0;
+var isAutoRecurringOnly = (e) => Boolean(e.pay_recurring) && !hasExplicitInstallment(e) && !e.ending && !e.hasOwnProperty("new_principal");
+var canMergeEvents = (a, b) => {
+	if (a.ending || b.ending) return false;
+	const aInst = hasExplicitInstallment(a);
+	const bInst = hasExplicitInstallment(b);
+	if (aInst && bInst) return false;
+	if (isAutoRecurringOnly(a) && bInst) return true;
+	if (aInst && isAutoRecurringOnly(b)) return true;
+	if (isAutoRecurringOnly(a) && isAutoRecurringOnly(b)) return true;
+	const aRate = a.hasOwnProperty("rate");
+	const bRate = b.hasOwnProperty("rate");
+	const aFee = a.hasOwnProperty("pay_single_fee");
+	const bFee = b.hasOwnProperty("pay_single_fee");
+	const aNewPrin = a.hasOwnProperty("new_principal");
+	const bNewPrin = b.hasOwnProperty("new_principal");
+	if (aRate && bInst || bRate && aInst) return true;
+	if (aFee && bInst || bFee && aInst) return true;
+	if (aNewPrin && bRate || bNewPrin && aRate) return true;
+	if (aNewPrin && bInst || bNewPrin && aInst) return true;
+	if (aRate && isAutoRecurringOnly(b) || bRate && isAutoRecurringOnly(a)) return true;
+	if (aRate && bRate && !aInst && !bInst) return true;
+	return false;
+};
+var getMonthYearKey = (date) => {
+	const [, month, year] = date.split(".");
+	return `${month}.${year}`;
+};
+var isUserInstallmentEvent = (e) => hasExplicitInstallment(e) && !e.isSimulatedPayment;
+var shouldSkipAutoRecurring = (event, allEvents) => {
+	if (!isAutoRecurringOnly(event)) return false;
+	const eventDate = dateToInteger(event.date);
+	const monthKey = getMonthYearKey(event.date);
+	return allEvents.some((e) => {
+		if (!isUserInstallmentEvent(e)) return false;
+		if (getMonthYearKey(e.date) !== monthKey) return false;
+		return dateToInteger(e.date) >= eventDate;
+	});
+};
+var eventArraySorter = (a, b) => {
+	const dateA = dateToInteger(a.date);
+	const dateB = dateToInteger(b.date);
+	if (dateA !== dateB) return dateA - dateB;
+	const earlyA = a.isEarlyPayment ? 1 : 0;
+	const earlyB = b.isEarlyPayment ? 1 : 0;
+	if (earlyA !== earlyB) return earlyA - earlyB;
+	return (a.event_order ?? 0) - (b.event_order ?? 0);
+};
+var Days = class {
+	day;
+	month;
+	year;
+	constructor(initDate) {
+		if (initDate) this.setCurrent(initDate);
+	}
+	getCurrent() {
+		return `${zeroFill(this.day)}.${zeroFill(this.month)}.${this.year}`;
+	}
+	setCurrent(current) {
+		const [day, month, year] = splitDate(current);
+		this.day = Number(day);
+		this.month = Number(month);
+		this.year = Number(year);
+		return this;
+	}
+	getNext() {
+		const date = new Date(this.year, this.month - 1, this.day);
+		date.setDate(date.getDate() + 1);
+		this.day = date.getDate();
+		this.month = date.getMonth() + 1;
+		this.year = date.getFullYear();
+		return `${zeroFill(this.day)}.${zeroFill(this.month)}.${this.year}`;
+	}
+	getPrev() {
+		const date = new Date(this.year, this.month - 1, this.day);
+		date.setDate(date.getDate() - 1);
+		this.day = date.getDate();
+		this.month = date.getMonth() + 1;
+		this.year = date.getFullYear();
+		return `${zeroFill(this.day)}.${zeroFill(this.month)}.${this.year}`;
+	}
+	getNthMonthNthDay(periodInMonths, dayNumber) {
+		if (periodInMonths === 1 && (dayNumber === 31 || this.month === 1 && dayNumber > 28)) return this.getNextMonthLastDay();
+		let nextMonth = this.month + periodInMonths;
+		let year = this.year;
+		if (nextMonth > 12) {
+			nextMonth = nextMonth - 12;
+			year++;
+		}
+		const actualDay = dayNumber === 31 ? daysInMonth(nextMonth, year) : dayNumber;
+		this.day = actualDay;
+		this.month = nextMonth;
+		this.year = year;
+		return `${zeroFill(actualDay)}.${zeroFill(nextMonth)}.${year}`;
+	}
+	getNextMonthLastDay() {
+		let nextMonth = this.month;
+		let year = this.year;
+		if (nextMonth === 12) {
+			nextMonth = 1;
+			year++;
+		} else nextMonth++;
+		const lastDay = daysInMonth(nextMonth, year);
+		this.day = lastDay;
+		this.month = nextMonth;
+		this.year = year;
+		return `${lastDay}.${zeroFill(nextMonth)}.${year}`;
+	}
+};
+var PaydownCalculator = class {
+	eventArray = [];
+	sumOfInterests = 0;
+	sumOfReductions = 0;
+	latestCalculatedInterestDate = "";
+	latestPaymentDate = "";
+	currentRate = 0;
+	currentRecurringPayment = null;
+	currentPrincipal = 0;
+	gpiSumOfInterests = 0;
+	totalNumberOfDays = 0;
+	gpiTotalDays = 0;
+	paymentLogArray = [];
+	debugLogArray = [];
+	dayCountDivisor = 0;
+	latestPeriodEndDate = "";
+	init = {};
+	roundValues = true;
+	initialFee = 0;
+	sumOfFees = 0;
+	currentRecurringFee = 0;
+	currentSingleFee = 0;
+	recurringPaymentPeriod = 1;
+	rateHashMap = {};
+	loggedRateChangeEvents = /* @__PURE__ */ new Set();
+	annualSummaries = {};
+	paymentLoggingEnabled = false;
+	debugLoggingEnabled = false;
+	debugPrintToConsole = true;
+	/** Principal for display: new_principal if refinanced, else init principal */
+	effectivePrincipal = 0;
+	/** Remaining principal after last actual payment (was_payed) */
+	remainingPrincipalAfterPaid = 0;
+	parseDate = (dateStr) => {
+		const [day, month, year] = dateStr.split(".").map(Number);
+		return new Date(year, month - 1, day);
+	};
+	round = (input) => {
+		if (typeof input !== "number" || isNaN(input)) throw new Error("round: illegal parameter type");
+		return this.roundValues ? funcRound(input) : input;
+	};
+	/**
+	* Accrue interest from the day after latestCalculatedInterestDate up to boundaryDate (inclusive),
+	* using the CURRENT principal/rate. This is used for events like new_principal (refinance) where
+	* we must account for interest up to the event date BEFORE mutating principal.
+	*/
+	accrueInterestUntil = (dateObj, boundaryDate) => {
+		if (this.latestCalculatedInterestDate === boundaryDate) return;
+		const startDate = dateObj.setCurrent(this.latestCalculatedInterestDate).getNext();
+		const endDate = boundaryDate;
+		const accrued = this.getPeriodInterests(this.currentPrincipal, this.currentRate, startDate, endDate);
+		this.sumOfInterests += accrued;
+		this.latestCalculatedInterestDate = boundaryDate;
+		this.latestPeriodEndDate = boundaryDate;
+	};
+	getEffectivePrincipal() {
+		return this.effectivePrincipal;
+	}
+	getRemainingPrincipalAfterPaid() {
+		return this.remainingPrincipalAfterPaid;
+	}
+	getTotalNumberOfDays() {
+		return this.totalNumberOfDays;
+	}
+	logPayment = (payment) => {
+		if (this.paymentLoggingEnabled) {
+			if (payment.date.length !== 10) payment.date = zeroFillDate(payment.date);
+			this.paymentLogArray.push(payment);
+		}
+	};
+	checkDate = (date, context = "") => {
+		if (!date) throw new Error(`checkDate: ${context} date is missing`);
+		if (typeof date !== "string") throw new Error(`checkDate: ${context} date must be of type string: ${date}`);
+		if (!checkDateValidity(date)) throw new Error(`checkDate: ${context} date is invalid: ${date}`);
+	};
+	getPeriodInterests = (principal, rate, startDate, endDate) => {
+		let sumOfInterests = 0;
+		if (!principal) throw new Error("getPeriodInterests: invalid parameter: principal");
+		if (!startDate) throw new Error("getPeriodInterests: invalid parameter: startDate");
+		if (!endDate) throw new Error("getPeriodInterests: invalid parameter: endDate");
+		if (dateToInteger(startDate) > dateToInteger(endDate)) throw new Error(`getPeriodInterests: invalid date: startDate ${startDate} is after endDate ${endDate}`);
+		if (this.latestPeriodEndDate) {
+			if (calculateDayCount(this.latestPeriodEndDate, startDate, true) !== 1) throw new Error(`Date difference is not one day as expected, latestPeriodEndDate: ${this.latestPeriodEndDate} startDate: ${startDate}`);
+		}
+		const totalNumberOfDays = calculateDayCount(startDate, endDate);
+		this.totalNumberOfDays += totalNumberOfDays;
+		if (this.debugLoggingEnabled) this.debugLogPeriodStart(startDate, totalNumberOfDays, principal, rate);
+		if (this.rateHashMap.hasOwnProperty(dateToInteger(startDate))) {
+			rate = this.rateHashMap[dateToInteger(startDate)];
+			const startDateInt = dateToInteger(startDate);
+			if (!this.loggedRateChangeEvents.has(startDateInt)) {
+				this.logPayment({
+					date: startDate,
+					rate,
+					installment: "-",
+					reduction: "-",
+					interest: "-",
+					principal,
+					fee: "-"
+				});
+				this.loggedRateChangeEvents.add(startDateInt);
+			}
+		}
+		if (this.debugLoggingEnabled) this.debugLog(`Interest rate: ${rate}`);
+		let rateEvent = this.getFirstEventAfterDate("rate", startDate, endDate);
+		if (rateEvent) {
+			let subperiodStartDate = startDate;
+			let rateEventDate = rateEvent.date;
+			let currentRate = rate;
+			let numberOfDays, subperiodInterest;
+			while (rateEvent) {
+				numberOfDays = calculateDayCount(subperiodStartDate, rateEventDate, true);
+				this.gpiTotalDays += numberOfDays;
+				const dayCountMethod = this.dayCountDivisor === 360 ? "act/360" : "act/365";
+				subperiodInterest = calculatePeriodInterest(principal, currentRate, numberOfDays, dayCountMethod);
+				if (this.debugLoggingEnabled) this.debugLogSubperiod(numberOfDays, subperiodInterest, rateEvent.date, rateEvent.rate);
+				sumOfInterests += subperiodInterest;
+				currentRate = rateEvent.rate;
+				const rateEventDateInt = dateToInteger(rateEvent.date);
+				if (!this.loggedRateChangeEvents.has(rateEventDateInt)) {
+					this.logPayment({
+						date: rateEvent.date,
+						rate: rateEvent.rate,
+						installment: "-",
+						reduction: "-",
+						interest: "-",
+						principal,
+						fee: "-"
+					});
+					this.loggedRateChangeEvents.add(rateEventDateInt);
+				}
+				const nextRateEvent = this.getFirstEventAfterDate("rate", rateEventDate, endDate);
+				subperiodStartDate = rateEventDate;
+				if (nextRateEvent) rateEventDate = nextRateEvent.date;
+				rateEvent = nextRateEvent;
+			}
+			numberOfDays = calculateDayCount(rateEventDate, endDate);
+			this.gpiTotalDays += numberOfDays;
+			const dayCountMethod = this.dayCountDivisor === 360 ? "act/360" : "act/365";
+			subperiodInterest = calculatePeriodInterest(principal, currentRate, numberOfDays, dayCountMethod);
+			if (this.debugLoggingEnabled) this.debugLogSubperiod(numberOfDays, subperiodInterest);
+			sumOfInterests += subperiodInterest;
+			this.currentRate = currentRate;
+		} else {
+			let numberOfDays = calculateDayCount(startDate, endDate);
+			this.gpiTotalDays += numberOfDays;
+			const dayCountMethod = this.dayCountDivisor === 360 ? "act/360" : "act/365";
+			let subperiodInterest = calculatePeriodInterest(principal, rate, numberOfDays, dayCountMethod);
+			if (this.debugLoggingEnabled) this.debugLog(`Period daily interest: ${subperiodInterest / numberOfDays}`);
+			sumOfInterests += subperiodInterest;
+			this.currentRate = rate;
+		}
+		if (this.debugLoggingEnabled) this.debugLog("Period total interest: ", sumOfInterests);
+		this.gpiSumOfInterests += sumOfInterests;
+		this.latestPeriodEndDate = endDate;
+		return sumOfInterests;
+	};
+	getFirstEventAfterDate = (property, date, boundaryDate) => {
+		for (const event of this.eventArray) {
+			const eventDate = dateToInteger(event.date);
+			const targetDate = dateToInteger(date);
+			const boundaryDateInt = dateToInteger(boundaryDate);
+			if (eventDate > targetDate && event.hasOwnProperty(property) && eventDate <= boundaryDateInt) return event;
+			if (eventDate > boundaryDateInt) return false;
+		}
+		return false;
+	};
+	getLastRateEventOnOrBeforeDate = (date) => {
+		const targetDateInt = dateToInteger(date);
+		let lastEvent = null;
+		let lastEventDate = 0;
+		for (const event of this.eventArray) {
+			const eventDate = dateToInteger(event.date);
+			if (event.hasOwnProperty("rate") && eventDate <= targetDateInt && eventDate > lastEventDate) {
+				lastEvent = event;
+				lastEventDate = eventDate;
+			}
+		}
+		return lastEvent;
+	};
+	handleLastPayment = (reduction, date, periodInterest, fee = 0, numDays, wasPayed) => {
+		let installment;
+		reduction += this.currentPrincipal;
+		installment = reduction + periodInterest;
+		this.sumOfReductions += reduction;
+		const year = date.split(".")[2];
+		if (!this.annualSummaries[year]) this.annualSummaries[year] = {
+			total_principal: 0,
+			total_interest: 0,
+			total_fees: 0
+		};
+		this.annualSummaries[year].total_principal += reduction;
+		this.annualSummaries[year].total_interest += periodInterest;
+		this.annualSummaries[year].total_fees += fee;
+		this.logPayment({
+			date,
+			rate: this.currentRate,
+			installment,
+			reduction,
+			interest: periodInterest,
+			principal: 0,
+			fee,
+			was_payed: wasPayed,
+			num_days: numDays || null
+		});
+		this.currentPrincipal = 0;
+		this.latestPaymentDate = date;
+	};
+	funcPayInstallment = (index, dateObj, installmentOrPrincipal, fee = 0, isFixedPrincipal = false) => {
+		let accruedInterest;
+		let paymentInterest;
+		let reduction;
+		let startDate, endDate;
+		let numDays = 0;
+		const isEarly = Boolean(this.eventArray[index].isEarlyPayment);
+		if (isEarly) {
+			if (this.latestCalculatedInterestDate === this.eventArray[index].date) accruedInterest = 0;
+			else {
+				startDate = dateObj.setCurrent(this.latestCalculatedInterestDate).getNext();
+				endDate = this.eventArray[index].date;
+				accruedInterest = this.getPeriodInterests(this.currentPrincipal, this.currentRate, startDate, endDate);
+				numDays = calculateDayCount(startDate, endDate, false);
+			}
+			paymentInterest = accruedInterest;
+		} else if (this.latestCalculatedInterestDate === this.eventArray[index].date) {
+			accruedInterest = 0;
+			paymentInterest = 0;
+		} else {
+			startDate = dateObj.setCurrent(this.latestCalculatedInterestDate).getNext();
+			endDate = this.eventArray[index].date;
+			accruedInterest = this.getPeriodInterests(this.currentPrincipal, this.currentRate, startDate, endDate);
+			paymentInterest = accruedInterest;
+			numDays = calculateDayCount(startDate, endDate, false);
+		}
+		if (installmentOrPrincipal === 0) reduction = 0;
+		else if (isFixedPrincipal) reduction = installmentOrPrincipal;
+		else reduction = installmentOrPrincipal - accruedInterest;
+		if (reduction < 0) {
+			if (isEarly) {
+				paymentInterest = installmentOrPrincipal;
+				reduction = 0;
+			} else throw new Error(`Exception: installment ${this.round(installmentOrPrincipal)} is too small to cover the interest ${this.round(accruedInterest)}: ${startDate} - ${endDate}`);
+		}
+		this.sumOfInterests += accruedInterest;
+		this.currentPrincipal -= reduction;
+		this.latestCalculatedInterestDate = this.eventArray[index].date;
+		this.latestPaymentDate = this.eventArray[index].date;
+		if (this.currentPrincipal <= 0) {
+			this.handleLastPayment(reduction, this.eventArray[index].date, paymentInterest, fee, numDays, this.eventArray[index].was_payed);
+			return false;
+		}
+		const year = this.eventArray[index].date.split(".")[2];
+		if (!this.annualSummaries[year]) this.annualSummaries[year] = {
+			total_principal: 0,
+			total_interest: 0,
+			total_fees: 0
+		};
+		this.annualSummaries[year].total_principal += reduction;
+		this.annualSummaries[year].total_interest += accruedInterest;
+		this.annualSummaries[year].total_fees += fee;
+		this.sumOfReductions += reduction;
+		this.logPayment({
+			date: this.eventArray[index].date,
+			rate: this.currentRate,
+			installment: reduction + paymentInterest,
+			reduction,
+			interest: paymentInterest,
+			principal: this.currentPrincipal,
+			fee,
+			was_payed: this.eventArray[index].was_payed,
+			num_days: numDays,
+			isEarlyPayment: isEarly || void 0
+		});
+		return true;
+	};
+	/**
+	* Calculate recurring payment amount using standard annuity formula or linear principal
+	* Delegates to pure loanEngine module
+	*/
+	calculateRecurringAmount = ({ principal, rate, startDate, endDate, method }) => {
+		return method === "equal_principal" ? calculateLinearPrincipal(principal, startDate, endDate) : calculateAnnuity(principal, rate, startDate, endDate);
+	};
+	/**
+	* Calculate initial recurring payment from PaydownInit
+	* Uses first_payment_date if available, otherwise start_date
+	*/
+	calculateInitialRecurringAmount = (data) => {
+		return this.calculateRecurringAmount({
+			principal: data.principal,
+			rate: data.rate,
+			startDate: data.start_date,
+			endDate: data.end_date,
+			method: data.recurring?.method
+		});
+	};
+	setInit = (data) => {
+		if (!(typeof data === "object" && data !== null)) throw new Error("setInit: invalid or missing init_obj");
+		this.init.start_date = data.start_date;
+		this.init.end_date = data.end_date;
+		this.init.principal = data.principal;
+		this.init.rate = data.rate;
+		this.init.day_count_method = data.day_count_method || "act/360";
+		if (data.recurring) {
+			this.currentRecurringPayment = this.calculateInitialRecurringAmount(data);
+			if (!data.recurring.first_payment_date) throw new Error("setInit: missing first recurring payment date");
+			this.init.first_payment_date = data.recurring.first_payment_date;
+			if (!numberIsValid(data.recurring.payment_day) || data.recurring.payment_day < 1 || data.recurring.payment_day > 31 || !Number.isInteger(data.recurring.payment_day)) throw new Error("setInit: invalid or missing first payment_day number");
+			this.init.payment_day = data.recurring.payment_day;
+			this.init.payment_method = data.recurring.method || "equal_installment";
+		} else this.currentRecurringPayment = null;
+		this.roundValues = data.round_values !== void 0 ? data.round_values : true;
+		this.debugLoggingEnabled = data.debug_logging || false;
+		this.initialFee = data.initial_fee || 0;
+	};
+	checkAndAddEvent = (event) => {
+		if (!event.hasOwnProperty("date")) throw new Error("checkAndAddEvent: date missing from event");
+		this.checkDate(event.date, "event");
+		if (event.hasOwnProperty("rate")) {
+			if (isNaN(event.rate) || typeof event.rate !== "number") throw new Error(`checkAndAddEvent: invalid rate in event ${event.date}`);
+		}
+		if (event.hasOwnProperty("recurring_amount")) {
+			if (!numberIsValid(event.recurring_amount)) throw new Error(`checkAndAddEvent: invalid recurring_amount in event ${event.date}`);
+		}
+		if (event.hasOwnProperty("pay_installment")) {
+			if (typeof event.pay_installment !== "number" || event.pay_installment <= 0 || isNaN(event.pay_installment)) throw new Error(`checkAndAddEvent: invalid pay_installment in event ${event.date}`);
+			else {
+				event.was_payed = event.isSimulatedPayment ? false : true;
+				event.pay_recurring = true;
+				if (!event.isEarlyPayment) {
+					if (isEarlyPaymentByTitle(event.title)) event.isEarlyPayment = true;
+					else if (typeof this.currentRecurringPayment === "number" && isSmallInstallment(event.pay_installment, this.currentRecurringPayment)) event.isEarlyPayment = true;
+				}
+			}
+		}
+		if (event.hasOwnProperty("pay_single_fee")) {
+			if (!numberIsValid(event.pay_single_fee)) throw new Error(`checkAndAddEvent: invalid pay_single_fee in event ${event.date}`);
+			if (event.was_payed === void 0) event.was_payed = event.isSimulatedPayment ? false : true;
+		}
+		if (event.hasOwnProperty("new_principal")) {
+			if (!numberIsValid(event.new_principal)) throw new Error(`checkAndAddEvent: invalid new_principal in event ${event.date}`);
+		}
+		this.eventArray.push({ ...event });
+	};
+	addEvent = (event) => {
+		if (!event.hasOwnProperty("date")) throw new Error("addEvent: date missing from event");
+		this.eventArray.push({ ...event });
+	};
+	mergeEvents = () => {
+		this.eventArray.sort(eventArraySorter);
+		for (const event of this.eventArray) if (event.hasOwnProperty("rate")) this.rateHashMap[dateToInteger(event.date)] = event.rate;
+		const merged = [];
+		const allEvents = this.eventArray;
+		for (const event of this.eventArray) {
+			if (shouldSkipAutoRecurring(event, allEvents)) continue;
+			const last = merged[merged.length - 1];
+			if (last && dateToInteger(last.date) === dateToInteger(event.date) && canMergeEvents(last, event)) Object.assign(last, event);
+			else merged.push({ ...event });
+		}
+		this.eventArray = merged;
+	};
+	checkFirstPaymentDate = () => {
+		this.checkDate(this.init.first_payment_date, "1st recurring payment");
+		if (dateToInteger(this.init.first_payment_date) <= dateToInteger(this.init.start_date)) throw new Error("checkFirstPaymentDate: first payment date must be after start date");
+	};
+	generatePaymentEventsTill = (date, lastPaymentDate) => {
+		const dateObj = new Days(this.init.first_payment_date);
+		const addEventIfValid = (eventDate) => {
+			const eventDateInt = dateToInteger(eventDate);
+			const lastPaymentDateInt = lastPaymentDate ? dateToInteger(lastPaymentDate) : null;
+			if (!lastPaymentDate || eventDateInt > lastPaymentDateInt) this.addEvent({
+				date: eventDate,
+				pay_recurring: true
+			});
+		};
+		addEventIfValid(dateObj.getCurrent());
+		while (dateToInteger(dateObj.getNthMonthNthDay(this.recurringPaymentPeriod, this.init.payment_day)) <= dateToInteger(date)) addEventIfValid(dateObj.getCurrent());
+	};
+	checkEvents = () => {
+		for (const event of this.eventArray) if (dateToInteger(event.date) <= dateToInteger(this.init.start_date)) throw new Error(`checkEvents: event date (${event.date}) before start date not allowed`);
+	};
+	debugLogPeriodStart = (startDate, totalNumberOfDays, principal, _rate) => {
+		this.debugWrite(`New period starts ${startDate}`);
+		this.debugWrite(`Days in period: ${totalNumberOfDays}`);
+		this.debugWrite(`Remaining principal: ${this.round(principal)}`);
+	};
+	debugLogSubperiod = (numberOfDays, subperiodInterest, rateEventDate, newRate) => {
+		this.debugWrite(`Subperiod days: ${numberOfDays}`);
+		this.debugWrite(`Subperiod daily interest: ${this.round(subperiodInterest / numberOfDays)}`);
+		this.debugWrite(`Subperiod total interest: ${this.round(subperiodInterest)}`);
+		if (rateEventDate) this.debugWrite(`Rate changes ${rateEventDate}, new rate is ${newRate}`);
+	};
+	debugLog = (string, number) => {
+		if (!isNumeric(number)) this.debugWrite(string);
+		else this.debugWrite(string, this.round(number));
+	};
+	debugWrite = (string, number = "") => {
+		if (this.debugPrintToConsole) {
+			if (globalThis.process?.env?.NODE_ENV === "development") console.log(string, number);
+		} else this.debugLogArray.push(string + number);
+	};
+	calculateToDate = (arrayOfEvents, arrayOfDebugPrints, lastPaymentDate) => {
+		let installment;
+		let finalInterest = 0;
+		if (typeof this.init.principal !== "number" || isNaN(this.init.principal)) throw new Error("calculateToDate: principal must be number");
+		if (this.init.principal === 0) throw new Error("calculateToDate: principal is missing");
+		if (typeof this.init.rate !== "number" || isNaN(this.init.rate)) throw new Error("calculateToDate: rate must be number");
+		this.paymentLoggingEnabled = Array.isArray(arrayOfEvents);
+		this.debugPrintToConsole = !Array.isArray(arrayOfDebugPrints);
+		this.sumOfInterests = 0;
+		this.sumOfReductions = 0;
+		this.gpiSumOfInterests = 0;
+		this.annualSummaries = {};
+		this.loggedRateChangeEvents.clear();
+		const dateObj = new Days();
+		this.checkDate(this.init.start_date, "start");
+		this.checkDate(this.init.end_date, "end");
+		if (this.currentRecurringPayment !== null) {
+			this.checkFirstPaymentDate();
+			this.generatePaymentEventsTill(this.init.end_date, lastPaymentDate);
+		}
+		this.addEvent({
+			date: this.init.end_date,
+			ending: true
+		});
+		this.mergeEvents();
+		this.checkEvents();
+		if (this.init.day_count_method === "act/360") this.dayCountDivisor = 360;
+		else if (this.init.day_count_method === "act/365") this.dayCountDivisor = 365;
+		else throw new Error(`invalid day count method: ${this.init.day_count_method}`);
+		this.latestCalculatedInterestDate = dateObj.setCurrent(this.init.start_date).getPrev();
+		this.latestPeriodEndDate = this.latestCalculatedInterestDate;
+		this.totalNumberOfDays = 0;
+		this.gpiTotalDays = 0;
+		this.logPayment({
+			date: this.init.start_date,
+			rate: this.init.rate,
+			installment: "-",
+			reduction: "-",
+			interest: "-",
+			principal: this.init.principal,
+			fee: this.initialFee
+		});
+		const startYear = this.init.start_date.split(".")[2];
+		if (!this.annualSummaries[startYear]) this.annualSummaries[startYear] = {
+			total_principal: 0,
+			total_interest: 0,
+			total_fees: 0
+		};
+		this.annualSummaries[startYear].total_fees += this.initialFee;
+		this.currentPrincipal = this.init.principal;
+		this.effectivePrincipal = this.init.principal;
+		this.remainingPrincipalAfterPaid = this.init.principal;
+		this.currentRate = this.init.rate;
+		this.sumOfFees = this.initialFee;
+		for (let index = 0; index < this.eventArray.length; index++) {
+			const event = this.eventArray[index];
+			if (this.currentPrincipal <= 0 && !event.hasOwnProperty("ending")) break;
+			if (event.hasOwnProperty("rate")) {
+				const newRate = event.rate;
+				const currentRateNum = this.currentRate;
+				const newRateNum = typeof newRate === "number" ? newRate : parseFloat(String(newRate));
+				const rateChanged = !isNaN(currentRateNum) && !isNaN(newRateNum) && Math.abs(newRateNum - currentRateNum) > .001;
+				if (!event.hasOwnProperty("pay_recurring")) {
+					const eventDateInt = dateToInteger(event.date);
+					if (!this.loggedRateChangeEvents.has(eventDateInt)) {
+						this.logPayment({
+							date: event.date,
+							rate: newRate,
+							installment: "-",
+							reduction: "-",
+							interest: "-",
+							principal: this.currentPrincipal,
+							fee: "-"
+						});
+						this.loggedRateChangeEvents.add(eventDateInt);
+					}
+				}
+				if (this.currentRecurringPayment !== null && !event.hasOwnProperty("recurring_amount") && rateChanged && !event.hasOwnProperty("pay_recurring")) try {
+					const currentPrincipalNum = this.currentPrincipal;
+					if (isNaN(currentPrincipalNum) || currentPrincipalNum <= 0) throw new Error(`Invalid current principal: ${this.currentPrincipal}`);
+					const oldPayment = this.currentRecurringPayment;
+					const recalculationResult = recalculateAfterRateChange({
+						currentPrincipal: currentPrincipalNum,
+						currentPayment: oldPayment,
+						oldRate: currentRateNum,
+						newRate: newRateNum,
+						rateChangeDate: event.date,
+						loanEndDate: this.init.end_date,
+						applyPaymentFirst: false,
+						method: this.init.payment_method
+					});
+					this.currentRecurringPayment = recalculationResult.newPayment;
+					if (this.debugLoggingEnabled) this.debugWrite(`[RATE CHANGE] ${event.date}: Rate ${currentRateNum}% -> ${newRateNum}%. Recalculated payment: ${oldPayment} -> ${recalculationResult.newPayment}. Remaining principal: ${currentPrincipalNum}, Remaining months: ${recalculationResult.remainingMonths}`);
+				} catch (error) {
+					if (this.debugLoggingEnabled) this.debugWrite(`[RATE CHANGE ERROR] ${event.date}: Failed to recalculate payment. Error: ${error}. Keeping: ${this.currentRecurringPayment}`);
+				}
+			}
+			if (event.hasOwnProperty("recurring_amount")) {
+				if (this.currentRecurringPayment === null) throw new Error("Can't do recurring_amount: initial recurring data missing or invalid!");
+				this.currentRecurringPayment = event.recurring_amount;
+			}
+			if (event.hasOwnProperty("pay_single_fee")) {
+				this.sumOfFees += event.pay_single_fee;
+				this.currentSingleFee = event.pay_single_fee;
+				const feeYear = event.date.split(".")[2];
+				if (!this.annualSummaries[feeYear]) this.annualSummaries[feeYear] = {
+					total_principal: 0,
+					total_interest: 0,
+					total_fees: 0
+				};
+				this.annualSummaries[feeYear].total_fees += event.pay_single_fee;
+			} else this.currentSingleFee = 0;
+			if (event.hasOwnProperty("payment_method")) {
+				if (event.payment_method === "equal_installment" || event.payment_method === "equal_principal") {
+					this.init.payment_method = event.payment_method;
+					if (this.currentRecurringPayment !== null && !event.hasOwnProperty("recurring_amount")) {
+						const rateFromEvent = event.hasOwnProperty("rate") && event.rate != null ? event.rate : NaN;
+						const rateForCalc = !isNaN(rateFromEvent) ? rateFromEvent : this.currentRate;
+						const principalForCalc = Number(this.currentPrincipal);
+						this.currentRecurringPayment = this.calculateRecurringAmount({
+							principal: principalForCalc,
+							rate: rateForCalc,
+							startDate: event.date,
+							endDate: this.init.end_date,
+							method: this.init.payment_method
+						});
+					}
+				} else throw new Error(`invalid payment method in event: ${event.payment_method}`);
+			}
+			if (event.hasOwnProperty("new_principal")) {
+				if (typeof event.new_principal !== "number" || isNaN(event.new_principal) || event.new_principal < 0) throw new Error(`invalid new_principal in event: ${event.date}`);
+				this.accrueInterestUntil(dateObj, event.date);
+				this.currentPrincipal = event.new_principal;
+				this.effectivePrincipal = event.new_principal;
+				this.remainingPrincipalAfterPaid = event.new_principal;
+				const rateForLog = event.hasOwnProperty("rate") && event.rate != null ? event.rate : NaN;
+				this.logPayment({
+					date: event.date,
+					rate: !isNaN(rateForLog) ? rateForLog : this.currentRate,
+					installment: "-",
+					reduction: "-",
+					interest: "-",
+					principal: this.currentPrincipal,
+					fee: "-",
+					was_payed: event.was_payed
+				});
+				if (this.currentPrincipal <= 0) break;
+				if (this.currentRecurringPayment !== null && !event.hasOwnProperty("recurring_amount")) {
+					const rateFromEvent = event.hasOwnProperty("rate") && event.rate != null ? event.rate : NaN;
+					const rateForNewPrincipal = !isNaN(rateFromEvent) ? rateFromEvent : this.currentRate;
+					this.currentRecurringPayment = this.calculateRecurringAmount({
+						principal: Number(this.currentPrincipal),
+						rate: rateForNewPrincipal,
+						startDate: event.date,
+						endDate: this.init.end_date,
+						method: this.init.payment_method
+					});
+				}
+			}
+			if (event.hasOwnProperty("pay_recurring")) {
+				if (this.currentRecurringPayment === null) throw new Error("Can't do pay_recurring: initial recurring data missing or invalid!");
+				this.sumOfFees += this.currentRecurringFee;
+				if (this.init.payment_method === "equal_installment" || this.init.payment_method === "equal_principal") {
+					const hasExplicitInstallment = event.hasOwnProperty("pay_installment") && typeof event.pay_installment === "number" && !isNaN(event.pay_installment) && event.pay_installment > 0;
+					installment = hasExplicitInstallment ? event.pay_installment : this.currentRecurringPayment;
+					const principalBeforePayment = typeof this.currentPrincipal === "number" ? this.currentPrincipal : parseFloat(String(this.currentPrincipal));
+					if (!this.funcPayInstallment(index, dateObj, installment, this.currentRecurringFee, this.init.payment_method === "equal_principal" && !hasExplicitInstallment)) break;
+					if (event.hasOwnProperty("rate")) {
+						const newRate = event.rate;
+						const newRateNum = typeof newRate === "number" ? newRate : parseFloat(String(newRate));
+						const principalAfterPayment = typeof this.currentPrincipal === "number" ? this.currentPrincipal : parseFloat(String(this.currentPrincipal));
+						if (!event.hasOwnProperty("recurring_amount") && principalAfterPayment < principalBeforePayment && !isNaN(principalAfterPayment) && principalAfterPayment > 0) try {
+							const currentRateNum = typeof this.currentRate === "string" ? parseFloat(String(this.currentRate)) : Number(this.currentRate);
+							const oldPayment = this.currentRecurringPayment;
+							const recalculationResult = recalculateAfterRateChange({
+								currentPrincipal: principalAfterPayment,
+								currentPayment: oldPayment,
+								oldRate: currentRateNum,
+								newRate: newRateNum,
+								rateChangeDate: event.date,
+								loanEndDate: this.init.end_date,
+								applyPaymentFirst: false,
+								method: this.init.payment_method
+							});
+							this.currentRecurringPayment = recalculationResult.newPayment;
+							if (this.debugLoggingEnabled) this.debugWrite(`[RATE CHANGE WITH PAYMENT] ${event.date}: Applied payment ${installment} with OLD rate ${currentRateNum}%. Principal: ${principalBeforePayment} -> ${principalAfterPayment}. Recalculated payment with NEW rate ${newRateNum}%: ${oldPayment} -> ${recalculationResult.newPayment}. Remaining months: ${recalculationResult.remainingMonths}`);
+						} catch (error) {
+							if (this.debugLoggingEnabled) this.debugWrite(`[RATE CHANGE WITH PAYMENT ERROR] ${event.date}: Failed to recalculate payment after applying payment. Error: ${error}. Keeping: ${this.currentRecurringPayment}`);
+						}
+					}
+				} else throw new Error(`invalid payment method: ${this.init.payment_method}`);
+			}
+			if (this.currentSingleFee) {
+				if (!event.hasOwnProperty("ending")) {
+					let rateForFeeEvent = this.currentRate;
+					const lastRateEvent = this.getLastRateEventOnOrBeforeDate(event.date);
+					if (lastRateEvent && lastRateEvent.rate !== void 0) rateForFeeEvent = lastRateEvent.rate;
+					this.logPayment({
+						date: event.date,
+						rate: rateForFeeEvent,
+						installment: "-",
+						reduction: "-",
+						interest: "-",
+						principal: this.currentPrincipal,
+						fee: this.currentSingleFee,
+						was_payed: event.was_payed
+					});
+					this.currentSingleFee = 0;
+				}
+			}
+			if (event.hasOwnProperty("ending")) {
+				if (!event.hasOwnProperty("pay_recurring") && !event.hasOwnProperty("pay_installment")) {
+					const interestStartDate = dateObj.setCurrent(this.latestCalculatedInterestDate).getNext();
+					const shouldAccrueFinalInterest = dateToInteger(interestStartDate) <= dateToInteger(event.date);
+					finalInterest = shouldAccrueFinalInterest ? this.getPeriodInterests(this.currentPrincipal, this.currentRate, interestStartDate, event.date) : 0;
+					this.sumOfInterests += finalInterest;
+					const numDays = shouldAccrueFinalInterest ? calculateDayCount(interestStartDate, event.date) : 0;
+					const endingYear = event.date.split(".")[2];
+					if (!this.annualSummaries[endingYear]) this.annualSummaries[endingYear] = {
+						total_principal: 0,
+						total_interest: 0,
+						total_fees: 0
+					};
+					this.annualSummaries[endingYear].total_interest += finalInterest;
+					this.annualSummaries[endingYear].total_principal += this.currentPrincipal;
+					this.logPayment({
+						date: event.date,
+						rate: this.currentRate,
+						installment: "-",
+						reduction: "-",
+						interest: finalInterest,
+						principal: this.currentPrincipal,
+						fee: this.currentSingleFee,
+						num_days: numDays
+					});
+					this.latestCalculatedInterestDate = this.init.end_date;
+				} else this.latestCalculatedInterestDate = this.latestPaymentDate;
+				break;
+			}
+		}
+		if (Math.abs(this.gpiSumOfInterests - this.sumOfInterests) > 1e-10) throw new Error(`Sum of interests mismatch: ${this.gpiSumOfInterests} vs. ${this.sumOfInterests}`);
+		if (this.gpiTotalDays !== this.totalNumberOfDays) throw new Error(`Day count mismatch, gpiTotalDays: ${this.gpiTotalDays} totalNumberOfDays: ${this.totalNumberOfDays}`);
+		if (this.paymentLoggingEnabled && arrayOfEvents) arrayOfEvents.push(...this.paymentLogArray);
+		if (this.debugLoggingEnabled && !this.debugPrintToConsole && arrayOfDebugPrints) arrayOfDebugPrints.push(...this.debugLogArray);
+		let interestPaid = 0;
+		if (this.paymentLogArray && this.paymentLogArray.length > 0) this.paymentLogArray.forEach((payment) => {
+			if (payment.was_payed === true && payment.interest !== void 0 && payment.interest !== null && payment.interest !== "-") {
+				const interestValue = typeof payment.interest === "string" ? parseFloat(payment.interest) || 0 : payment.interest || 0;
+				interestPaid += interestValue;
+			}
+		});
+		return [
+			this.sumOfInterests,
+			this.sumOfReductions,
+			this.currentPrincipal,
+			this.latestCalculatedInterestDate,
+			this.latestPaymentDate,
+			finalInterest,
+			this.sumOfFees,
+			this.annualSummaries,
+			interestPaid
+		];
+	};
+};
+function Paydown() {
+	return { calculate: function(initObj, eventsArray, paymentsArray, debugArray) {
+		const paydown = new PaydownCalculator();
+		paydown.setInit(initObj);
+		let localArray = [];
+		let lastPaymentDate;
+		if (eventsArray) {
+			const lastEventByDate = eventsArray.filter((event) => event.pay_installment !== void 0 && !event.isSimulatedPayment).sort((a, b) => paydown.parseDate(b.date).getTime() - paydown.parseDate(a.date).getTime())[0];
+			lastPaymentDate = lastEventByDate ? lastEventByDate.date : void 0;
+			localArray = eventsArray.slice();
+		}
+		while (localArray[0]) paydown.checkAndAddEvent(localArray.shift());
+		let interests, reductions, remainingPrincipal, actualEndDate, latestPaymentDate, finalInterest, fees, annualSummaries, interestPaid;
+		try {
+			[interests, reductions, remainingPrincipal, actualEndDate, latestPaymentDate, finalInterest, fees, annualSummaries, interestPaid] = paydown.calculateToDate(paymentsArray, debugArray, lastPaymentDate);
+		} catch (err) {
+			throw err;
+		}
+		let sumOfReductionsAfterPaid = 0;
+		let remainingPrincipalAfterPaid = remainingPrincipal;
+		let hasAnyPrincipalState = false;
+		if (paymentsArray && paymentsArray.length > 0) {
+			paymentsArray.forEach((p) => {
+				if (p.was_payed === true && p.reduction !== void 0 && p.reduction !== null && p.reduction !== "-") {
+					hasAnyPrincipalState = true;
+					const r = typeof p.reduction === "string" ? parseFloat(p.reduction) || 0 : p.reduction || 0;
+					sumOfReductionsAfterPaid += r;
+				}
+			});
+			for (let i = paymentsArray.length - 1; i >= 0; i--) {
+				const p = paymentsArray[i];
+				if (!(p.principal !== void 0 && p.principal !== null && p.principal !== "-")) continue;
+				const principalValue = typeof p.principal === "string" ? parseFloat(p.principal) || 0 : p.principal || 0;
+				const isPrincipalResetEvent = p.installment === "-" && p.reduction === "-" && p.interest === "-";
+				if (p.was_payed === true || isPrincipalResetEvent) {
+					p.was_payed;
+					hasAnyPrincipalState = true;
+					remainingPrincipalAfterPaid = principalValue;
+					break;
+				}
+			}
+		}
+		if (!hasAnyPrincipalState) remainingPrincipalAfterPaid = paydown.getEffectivePrincipal() || initObj.principal;
+		let sumOfInstallments;
+		/**
+		* FORMATTING LAYER: Round values to 2 decimals ONLY for UI/output
+		*
+		* BANKING-GRADE PRECISION ARCHITECTURE:
+		*
+		* All core financial calculations above maintain full floating-point precision.
+		* Rounding is intentionally deferred until this final output layer for the following
+		* critical reasons:
+		*
+		* 1. CUMULATIVE ROUNDING ERROR PREVENTION:
+		*    - Each intermediate rounding introduces a small error (typically ±0.005)
+		*    - Over 360 monthly payments, these errors compound significantly
+		*    - Example: 0.005 error × 360 payments = 1.80 discrepancy
+		*    - This violates banking accuracy requirements (must be within ±0.01)
+		*
+		* 2. INTEREST CALCULATION ACCURACY:
+		*    - Interest = Principal × Rate × Time
+		*    - Rounding principal prematurely causes interest calculation errors
+		*    - These errors compound exponentially over the loan term
+		*    - Can result in regulatory violations (usury law compliance)
+		*
+		* 3. BALANCE RECONCILIATION REQUIREMENTS:
+		*    - Loan balances must reconcile to the penny across all systems
+		*    - Rounding intermediate values causes reconciliation failures
+		*    - Requires manual adjustments (not acceptable in automated systems)
+		*    - Audit trails must show exact calculation paths
+		*
+		* 4. REGULATORY COMPLIANCE (Basel III, IFRS):
+		*    - Financial calculations must maintain precision until presentation
+		*    - Rounding intermediate values violates accounting standards
+		*    - Can lead to audit findings and regulatory penalties
+		*    - Must produce identical results across all platforms
+		*
+		* 5. CROSS-SYSTEM CONSISTENCY:
+		*    - Core calculations must be identical across all systems
+		*    - Rounding at calculation time introduces platform variations
+		*    - Rounding only at display ensures consistent core results
+		*    - Critical for multi-system banking architectures
+		*
+		* IMPLEMENTATION:
+		* - All internal calculations use raw floating-point values
+		* - Payment log entries store unrounded values
+		* - Only final return values are rounded for display
+		* - This ensures calculation accuracy while meeting display requirements
+		*/
+		if (initObj.hasOwnProperty("round_values")) {
+			if (initObj.round_values) {
+				sumOfInstallments = funcRound(interests + reductions - finalInterest);
+				interests = funcRound(interests);
+				reductions = funcRound(reductions);
+				remainingPrincipal = funcRound(remainingPrincipal);
+				finalInterest = funcRound(finalInterest);
+				fees = funcRound(fees);
+				interestPaid = funcRound(interestPaid);
+				for (const year in annualSummaries) {
+					annualSummaries[year].total_principal = funcRound(annualSummaries[year].total_principal);
+					annualSummaries[year].total_interest = funcRound(annualSummaries[year].total_interest);
+					annualSummaries[year].total_fees = funcRound(annualSummaries[year].total_fees);
+				}
+			} else sumOfInstallments = interests + reductions - finalInterest;
+		} else {
+			sumOfInstallments = funcRound(interests + reductions - finalInterest);
+			interests = funcRound(interests);
+			reductions = funcRound(reductions);
+			remainingPrincipal = funcRound(remainingPrincipal);
+			finalInterest = funcRound(finalInterest);
+			fees = funcRound(fees);
+			interestPaid = funcRound(interestPaid);
+			for (const year in annualSummaries) {
+				annualSummaries[year].total_principal = funcRound(annualSummaries[year].total_principal);
+				annualSummaries[year].total_interest = funcRound(annualSummaries[year].total_interest);
+				annualSummaries[year].total_fees = funcRound(annualSummaries[year].total_fees);
+			}
+		}
+		const balanceTolerance = .01;
+		if (Math.abs(remainingPrincipal) > balanceTolerance) {
+			const warning = `[BALANCE VALIDATION WARNING] Final remaining balance (${remainingPrincipal}) is outside tolerance (±${balanceTolerance}). Expected: 0 ± ${balanceTolerance}`;
+			if (initObj.debug_logging && debugArray) debugArray.push(warning);
+		}
+		if (interestPaid < 0) {
+			const warning = `[INTEREST VALIDATION WARNING] Total interest paid (${interestPaid}) is negative. This is unexpected.`;
+			if (initObj.debug_logging && debugArray) debugArray.push(warning);
+		}
+		return {
+			sum_of_interests: interests,
+			sum_of_reductions: reductions,
+			sum_of_installments: sumOfInstallments,
+			remaining_principal: remainingPrincipal,
+			effective_principal: paydown.getEffectivePrincipal() || initObj.principal,
+			remaining_principal_after_paid: remainingPrincipalAfterPaid,
+			sum_of_reductions_after_paid: sumOfReductionsAfterPaid,
+			days_calculated: paydown.getTotalNumberOfDays(),
+			actual_end_date: zeroFillDate(actualEndDate),
+			latest_payment_date: zeroFillDate(latestPaymentDate),
+			unpaid_interest: finalInterest,
+			current_interest_due: finalInterest,
+			interest_paid: interestPaid,
+			sum_of_fees: fees,
+			annual_summaries: annualSummaries
+		};
+	} };
+}
+// src/features/loans/utils/amortization.ts
+/**
+* Pure amortization logic: build inputs and run Paydown once.
+* Deterministic and memoizable by callers (useAmortization hook).
+*/
+init_utils();
+/** Build PaydownInit from API loan. Pure. */
+function buildLoanDataFromApiLoan(loan) {
+	if (!loan?.sdt || !loan?.edt) return null;
+	const base = {
+		start_date: transformDateFormat(loan.sdt),
+		end_date: transformDateFormat(loan.edt),
+		principal: transformToNumber(loan.fp ?? 0),
+		rate: transformToNumber(loan.fr ?? 0),
+		day_count_method: "act/365"
+	};
+	if (loan.fif != null && loan.fif !== "") base.initial_fee = transformToNumber(loan.fif);
+	if (loan.pdt && loan.frpd != null) base.recurring = {
+		first_payment_date: transformDateFormat(loan.pdt),
+		payment_day: transformToNumber(loan.frpd),
+		method: loan.fpm === "equal_principal" ? "equal_principal" : "equal_installment"
+	};
+	return base;
+}
+/** Whether an API payment item is early (flag or title). Pure. */
+function isEarlyPaymentFromApiItem(item) {
+	return Number(item.fiep ?? 0) === 1 || isEarlyPaymentByTitle(item.title);
+}
+/** Build PaydownEvent[] from API payment items. Pure. */
+function buildEventsFromApiPayments(payments) {
+	if (!payments?.length) return [];
+	return [...payments].sort((a, b) => {
+		const dateA = new Date(a.fdt || 0).getTime();
+		const dateB = new Date(b.fdt || 0).getTime();
+		if (dateA !== dateB) return dateA - dateB;
+		const earlyA = isEarlyPaymentFromApiItem(a) ? 1 : 0;
+		const earlyB = isEarlyPaymentFromApiItem(b) ? 1 : 0;
+		if (earlyA !== earlyB) return earlyA - earlyB;
+		return (a.cr ?? dateA) - (b.cr ?? dateB);
+	}).map((item, index) => {
+		const isSimulatedPayment = Number(item.fisp ?? 0) !== 0;
+		const isEarly = isEarlyPaymentFromApiItem(item);
+		const event = {
+			date: transformDateFormat(item.fdt ?? ""),
+			isSimulatedPayment,
+			isEarlyPayment: isEarly || void 0,
+			event_order: index
+		};
+		if (item.fr != null && item.fr !== "") event.rate = transformToNumber(item.fr);
+		if (item.fpi != null && item.fpi !== "") event.pay_installment = transformToNumber(item.fpi);
+		if (item.fpsf != null && item.fpsf !== "") event.pay_single_fee = transformToNumber(item.fpsf);
+		if (item.fnra != null && item.fnra !== "") event.recurring_amount = transformToNumber(item.fnra);
+		if (item.fnp != null && item.fnp !== "") event.new_principal = transformToNumber(item.fnp);
+		if (item.fpm === "equal_installment" || item.fpm === "equal_principal") event.payment_method = item.fpm;
+		if (item.title != null) event.title = item.title;
+		if (isSimulatedPayment && event.pay_installment == null) event.pay_recurring = true;
+		return event;
+	});
+}
+function parseSchedulePrincipal(value) {
+	if (value == null || value === "-" || value === "") return NaN;
+	const num = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(num) ? num : NaN;
+}
+/** Remove forecast rows after the loan is fully paid off (principal reaches 0). */
+function truncateScheduleAfterPayoff(schedule) {
+	let cutoff = -1;
+	for (let i = 0; i < schedule.length; i++) {
+		const row = schedule[i];
+		if ("type" in row && row.type === "annual_summary") continue;
+		if (row.was_payed !== true) continue;
+		const principal = parseSchedulePrincipal(row.principal);
+		if (Number.isFinite(principal) && principal <= .01) {
+			cutoff = i;
+			break;
+		}
+	}
+	if (cutoff === -1) return schedule;
+	return schedule.slice(0, cutoff + 1);
+}
+/**
+* Run Paydown once. Pure and deterministic for given (loanData, events).
+* Returns schedule in the same order as Paydown (mutates then returns the array).
+*/
+function calculateAmortization(loanData, events) {
+	const schedule = [];
+	return {
+		paydown: Paydown().calculate(loanData, events, schedule),
+		schedule: truncateScheduleAfterPayoff(schedule)
+	};
+}
+/**
+* Run Paydown once, but without building the schedule (much faster for list views).
+*/
+function calculatePaydownOnly(loanData, events) {
+	return Paydown().calculate(loanData, events);
+}
+/**
+* Interest saved by extra/early payments vs. the same loan with only regular payments.
+* Returns 0 when there is no meaningful savings.
+*/
+function calculateInterestSavings(loan, payments) {
+	if (!loan?.sdt || !loan?.edt) return 0;
+	if (!(payments.some(isEarlyPaymentFromApiItem) || payments.some((item) => Number(item.fisp ?? 0) !== 0))) return 0;
+	const loanData = buildLoanDataFromApiLoan(loan);
+	if (!loanData) return 0;
+	try {
+		const scheduledPayments = payments.filter((item) => !isEarlyPaymentFromApiItem(item) && Number(item.fisp ?? 0) === 0);
+		const withExtra = calculatePaydownOnly(loanData, buildEventsFromApiPayments(payments));
+		const withoutExtra = calculatePaydownOnly(loanData, buildEventsFromApiPayments(scheduledPayments));
+		const interestWithExtra = withExtra.sum_of_interests ?? 0;
+		const interestWithoutExtra = withoutExtra.sum_of_interests ?? 0;
+		const savings = interestWithoutExtra - interestWithExtra;
+		if (!Number.isFinite(savings) || savings <= 0) return 0;
+		return Math.min(savings, interestWithoutExtra);
+	} catch {
+		return 0;
+	}
+}
+var REGULAR_PAYMENT_TITLE = "Regular";
+/** Convert paydown schedule date (DD.MM.YYYY) to HTML date input format (YYYY-MM-DD). */
+function scheduleDateToFormDate(ddmmyyyy) {
+	const parts = ddmmyyyy.split(".");
+	if (parts.length !== 3) return ddmmyyyy;
+	const [day, month, year] = parts;
+	return `${year}-${month.padStart(2, "0")}-${day.padStart(2, "0")}`;
+}
+function roundToCents(value) {
+	return Math.round(value * 100) / 100;
+}
+function parseScheduleInstallment(value) {
+	if (value == null || value === "-" || value === "") return null;
+	const num = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(num) && num > 0 ? roundToCents(num) : null;
+}
+/** First unpaid schedule row with a valid installment — the next regular payment. */
+function getNextRegularPayment(schedule) {
+	for (const row of schedule) {
+		if ("type" in row && row.type === "annual_summary") continue;
+		if (row.was_payed === true) continue;
+		const installment = parseScheduleInstallment(row.installment);
+		if (installment == null) continue;
+		if (!row.date || typeof row.date !== "string") continue;
+		return {
+			title: REGULAR_PAYMENT_TITLE,
+			date: row.date,
+			installment
+		};
+	}
+	return null;
+}
+// src/features/loans/utils/loanSnapshot.ts
+function parseScheduleDateToUtcMs(date) {
+	const parts = (date ?? "").split(".");
+	if (parts.length !== 3) return null;
+	const [dd, mm, yyyy] = parts.map((p) => Number(p));
+	if (!dd || !mm || !yyyy) return null;
+	return Date.UTC(yyyy, mm - 1, dd);
+}
+function isScheduleRow$1(row) {
+	return !("type" in row && row.type === "annual_summary");
+}
+function parseRateFromRow(row) {
+	const rateRaw = row.rate;
+	if (rateRaw === "-" || rateRaw == null || rateRaw === "") return null;
+	const r = typeof rateRaw === "number" ? rateRaw : Number(rateRaw);
+	return Number.isFinite(r) && r >= 0 ? r : null;
+}
+/** Latest effective rate in the schedule on or before asOfDate (defaults to today). */
+function getEffectiveRateFromSchedule(schedule, asOfDate) {
+	if (!schedule.length) return null;
+	const todayUtc = asOfDate ? Date.UTC(asOfDate.getFullYear(), asOfDate.getMonth(), asOfDate.getDate()) : Date.UTC((/* @__PURE__ */ new Date()).getFullYear(), (/* @__PURE__ */ new Date()).getMonth(), (/* @__PURE__ */ new Date()).getDate());
+	for (let i = schedule.length - 1; i >= 0; i--) {
+		const row = schedule[i];
+		if (!isScheduleRow$1(row) || !row.date) continue;
+		const rowUtc = parseScheduleDateToUtcMs(row.date);
+		if (rowUtc == null || rowUtc > todayUtc) continue;
+		const r = parseRateFromRow(row);
+		if (r != null) return r;
+	}
+	for (let i = schedule.length - 1; i >= 0; i--) {
+		const row = schedule[i];
+		if (!isScheduleRow$1(row)) continue;
+		const r = parseRateFromRow(row);
+		if (r != null) return r;
+	}
+	return null;
+}
+// src/ai/loanScenarios.ts
+init_utils();
+init_data();
+var HYPOTHETICAL_ORDER = 1e6;
+var toIso = (ddmmyyyy) => scheduleDateToFormDate(ddmmyyyy);
+var toEngineDate = (iso) => transformDateFormat(iso);
+var addDays = (iso, days) => {
+	const [y, m, d] = iso.split("-").map(Number);
+	return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+};
+/** Whole calendar months from a to b (negative when b is earlier). */
+var monthsBetween = (a, b) => {
+	const [ya, ma, da] = a.split("-").map(Number);
+	const [yb, mb, db] = b.split("-").map(Number);
+	let months = (yb - ya) * 12 + (mb - ma);
+	if (months > 0 && db < da) months--;
+	if (months < 0 && db > da) months++;
+	return months;
+};
+var daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 864e5);
+var isPlannedItem = (item) => Number(item.fisp ?? 0) !== 0;
+var num = (value) => {
+	if (value == null || value === "-" || value === "") return NaN;
+	const n = typeof value === "number" ? value : Number(value);
+	return Number.isFinite(n) ? n : NaN;
+};
+var isSummaryRow = (row) => "type" in row && row.type === "annual_summary";
+/** Last payment date of a schedule, or the contract end when principal is left. */
+var payoffDateOf = (schedule, endIso) => {
+	let last = "";
+	let remaining = 0;
+	for (const row of schedule) {
+		if (isSummaryRow(row) || !row.date) continue;
+		const principal = num(row.principal);
+		if (Number.isFinite(principal)) remaining = principal;
+		if (num(row.installment) > 0) last = toIso(String(row.date));
+	}
+	return remaining > 1 || !last ? endIso : last;
+};
+/** Interest on rows not paid yet, including interest accrued until the contract end. */
+var futureInterestOf = (schedule) => schedule.reduce((sum, row) => {
+	if (isSummaryRow(row) || row.was_payed === true) return sum;
+	const interest = num(row.interest);
+	return Number.isFinite(interest) ? sum + interest : sum;
+}, 0);
+function toResult(paydown, schedule, endIso, applied) {
+	const appliedSet = new Set(applied);
+	const rows = [];
+	let futureInterest = 0;
+	let balloon = 0;
+	for (const row of schedule) {
+		if (isSummaryRow(row) || !row.date) continue;
+		const paid = row.was_payed === true;
+		const interest = num(row.interest);
+		if (!paid && Number.isFinite(interest)) futureInterest += interest;
+		const remaining = num(row.principal);
+		if (Number.isFinite(remaining)) balloon = remaining;
+		const installment = num(row.installment);
+		if (!(installment > 0)) continue;
+		const date = toIso(String(row.date));
+		const hypothetical = !paid && appliedSet.has(date);
+		rows.push({
+			date,
+			installment,
+			principal: num(row.reduction) || 0,
+			interest: Number.isFinite(interest) ? interest : 0,
+			remaining: Number.isFinite(remaining) ? remaining : 0,
+			fee: num(row.fee) || 0,
+			rate: num(row.rate) || 0,
+			paid,
+			extra: Boolean(row.isEarlyPayment) || hypothetical,
+			hypothetical
+		});
+	}
+	const left = balloon > 1 ? balloon : 0;
+	return {
+		rows,
+		totalInterest: paydown.sum_of_interests ?? 0,
+		futureInterest,
+		payoffDate: left || !rows.length ? endIso : rows[rows.length - 1].date,
+		balloon: left,
+		regularLeft: rows.filter((row) => !row.paid && !row.extra).length,
+		applied,
+		paydown
+	};
+}
+/** First unpaid regular installment due after a date. */
+var regularAfter = (result, date) => result.rows.find((row) => !row.paid && !row.extra && row.date > date) || null;
+var nextRegular = (result) => result.rows.find((row) => !row.paid && !row.extra) || null;
+var clampPercent = (value) => Math.max(0, Math.min(100, value));
+var roundPercent = (value) => Math.round(value * 100) / 100;
+var money = (value) => Math.round(Math.max(0, value) * 100) / 100;
+/** Progress of one schedule (current plan or a what-if) at a date. */
+function progressOfResult(result, asOf, fallbackPrincipal = 0) {
+	const rows = [...result.rows].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+	if (!rows.length) return null;
+	const total = rows.reduce((sum, row) => sum + row.installment, 0) + result.balloon;
+	const principal = result.paydown?.effective_principal || fallbackPrincipal || rows[0].remaining + rows[0].principal;
+	const regularRows = rows.filter((row) => !row.extra);
+	let paid = 0;
+	let remaining = principal;
+	let due = 0;
+	let rate = rows[0].rate || 0;
+	let remainingInterest = 0;
+	for (const row of rows) {
+		if (row.date <= asOf) {
+			paid += row.installment;
+			remaining = row.remaining;
+			if (row.rate > 0) rate = row.rate;
+			if (!row.extra) due++;
+			continue;
+		}
+		remainingInterest += row.interest;
+	}
+	return {
+		progressPercent: total > 0 ? roundPercent(clampPercent(paid / total * 100)) : 0,
+		principalRepaidPercent: principal > 0 ? roundPercent(clampPercent((1 - remaining / principal) * 100)) : 0,
+		remainingPrincipal: Math.round(Math.max(0, remaining)),
+		remainingInterest: money(remainingInterest),
+		dailyInterest: money(Math.max(0, remaining) * (rate / 100) / 365),
+		rate,
+		installmentsDue: due,
+		installmentsAlreadyPaid: regularRows.filter((row) => row.paid).length,
+		installmentsTotal: regularRows.length
+	};
+}
+/** Progress of the current schedule at a date. Same numbers as the assistant's get_loan_progress. */
+function progressAtDate(sim, asOf, fallbackPrincipal = 0) {
+	return progressOfResult(sim.baseline(), asOf, fallbackPrincipal);
+}
+var LoanSimulator = class {
+	source;
+	loanData;
+	startIso;
+	endIso;
+	baselines = /* @__PURE__ */ new Map();
+	constructor(source, loanData) {
+		this.source = source;
+		this.loanData = loanData;
+		this.startIso = toIso(loanData.start_date);
+		this.endIso = toIso(loanData.end_date);
+	}
+	baseline(includePlanned = true) {
+		let result = this.baselines.get(includePlanned);
+		if (!result) {
+			result = this.run({ includePlanned });
+			this.baselines.set(includePlanned, result);
+		}
+		return result;
+	}
+	/** Earliest sensible date for a hypothetical event: today, but inside the loan. */
+	defaultDate() {
+		const today = localToday();
+		return today > this.startIso ? today : addDays(this.startIso, 1);
+	}
+	/** Payment method in effect on a date (method-change events included). */
+	methodAt(date) {
+		let method = this.source.loan.fpm === "equal_principal" ? "equal_principal" : "equal_installment";
+		const changes = this.source.items.filter((item) => item.fpm === "equal_principal" || item.fpm === "equal_installment").map((item) => ({
+			date: String(item.fdt || "").slice(0, 10),
+			method: item.fpm
+		})).filter((change) => change.date && change.date <= date).sort((a, b) => a.date < b.date ? -1 : 1);
+		if (changes.length) method = changes[changes.length - 1].method;
+		return method;
+	}
+	run(input = {}) {
+		const includePlanned = input.includePlanned !== false;
+		const events = buildEventsFromApiPayments(this.source.items.filter((item) => (includePlanned || !isPlannedItem(item)) && !input.excludeItem?.(item)));
+		let order = HYPOTHETICAL_ORDER;
+		const rateChanges = [...input.rateChanges || [], ...input.rateChange ? [input.rateChange] : []];
+		const regularDates = new Set(input.payments?.length ? this.baseline(includePlanned).rows.filter((row) => !row.paid && !row.extra).map((row) => row.date) : []);
+		const taken = /* @__PURE__ */ new Set();
+		const applied = [];
+		const rateDates = [];
+		const placed = [];
+		for (const payment of input.payments || []) {
+			if (!(payment.amount > 0)) continue;
+			let date = payment.date > this.startIso ? payment.date : addDays(this.startIso, 1);
+			while (regularDates.has(date) || taken.has(date)) date = addDays(date, 1);
+			taken.add(date);
+			applied.push(date);
+			placed.push({
+				at: date,
+				payment
+			});
+		}
+		const overlays = [];
+		for (const payment of placed) overlays.push({
+			at: payment.at,
+			kind: 0,
+			payment: payment.payment
+		});
+		for (const recurring of input.recurringAmounts || []) overlays.push({
+			at: recurring.date,
+			kind: 1,
+			recurring
+		});
+		for (const rate of rateChanges) overlays.push({
+			at: rate.date,
+			kind: 2,
+			rate
+		});
+		overlays.sort((a, b) => a.at < b.at ? -1 : a.at > b.at ? 1 : a.kind - b.kind);
+		for (const overlay of overlays) {
+			if (overlay.kind === 0) {
+				events.push({
+					date: toEngineDate(overlay.at),
+					pay_installment: overlay.payment.amount,
+					isEarlyPayment: true,
+					isSimulatedPayment: true,
+					event_order: order++
+				});
+				continue;
+			}
+			if (overlay.kind === 1) {
+				events.push({
+					date: toEngineDate(overlay.recurring.date),
+					recurring_amount: overlay.recurring.amount,
+					event_order: order++
+				});
+				continue;
+			}
+			const { paydown, schedule } = calculateAmortization(this.loanData, events);
+			const current = toResult(paydown, schedule, this.endIso, applied);
+			const scheduledDates = new Set(current.rows.filter((row) => !row.extra).map((row) => row.date));
+			let date = overlay.rate.date > this.startIso ? overlay.rate.date : addDays(this.startIso, 1);
+			while (scheduledDates.has(date) || taken.has(date)) date = addDays(date, 1);
+			taken.add(date);
+			rateDates.push(date);
+			const event = {
+				date: toEngineDate(date),
+				rate: overlay.rate.rate,
+				event_order: order++
+			};
+			const prior = [...current.rows].reverse().find((row) => row.date < date);
+			const principal = prior ? prior.remaining : this.loanData.principal;
+			if (overlay.rate.keepInstallment) {
+				const installment = regularAfter(current, date);
+				if (installment) event.recurring_amount = installment.installment;
+			} else if (principal > 1) event.recurring_amount = this.recurringFor(principal, overlay.rate.rate, date, current.payoffDate);
+			events.push(event);
+		}
+		const { paydown, schedule } = calculateAmortization(this.loanData, events);
+		return {
+			...toResult(paydown, schedule, this.endIso, applied),
+			rateDate: rateDates[rateDates.length - 1],
+			...rateDates.length && { rateDates }
+		};
+	}
+	/** Recurring amount that repays `principal` from `date` until `untilIso`. */
+	recurringFor(principal, rate, date, untilIso) {
+		const from = toEngineDate(date);
+		const until = toEngineDate(untilIso > date ? untilIso : this.endIso);
+		return this.methodAt(date) === "equal_principal" ? calculateLinearPrincipal(principal, from, until) : calculateAnnuity(principal, rate, from, until);
+	}
+	/**
+	* One extra payment. reduce_term keeps the installment (the engine's default);
+	* reduce_installment recalculates it so the loan still ends on its current payoff date.
+	*/
+	runExtra(payment, strategy, input = {}) {
+		return this.applyExtra(payment, strategy, input).result;
+	}
+	/** runExtra plus the input that reproduces it, so later events can build on it. */
+	applyExtra(payment, strategy, input) {
+		const withPayment = {
+			...input,
+			payments: [...input.payments || [], payment]
+		};
+		const first = this.run(withPayment);
+		if (strategy === "reduce_term") return {
+			result: first,
+			input: withPayment
+		};
+		const date = first.applied[first.applied.length - 1];
+		const row = first.rows.find((r) => r.hypothetical && r.date === date);
+		if (!row || row.remaining <= 1) return {
+			result: first,
+			input: withPayment
+		};
+		const prior = this.inputUntil(input, date);
+		const current = Boolean(prior.payments?.length || prior.rateChange || prior.rateChanges?.length || prior.recurringAmounts?.length || prior.excludeItem) ? this.run(prior) : this.baseline(input.includePlanned !== false);
+		const amount = this.recurringFor(row.remaining, row.rate, date, current.payoffDate);
+		const next = {
+			...withPayment,
+			recurringAmounts: [...input.recurringAmounts || [], {
+				date,
+				amount
+			}]
+		};
+		return {
+			result: this.run(next),
+			input: next
+		};
+	}
+	inputUntil(input, date) {
+		return {
+			...input,
+			payments: input.payments?.filter((p) => p.date <= date),
+			recurringAmounts: input.recurringAmounts?.filter((r) => r.date <= date),
+			rateChanges: input.rateChanges?.filter((r) => r.date <= date),
+			rateChange: input.rateChange && input.rateChange.date <= date ? input.rateChange : void 0
+		};
+	}
+	/**
+	* Several future extras and/or rate changes, applied in date order on one schedule.
+	* Each extra's strategy is resolved before later events see the new remaining/installment.
+	*/
+	runSequence(events) {
+		let input = {};
+		const steps = [];
+		const sorted = [...events].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+		const snapshot = (result, event, extra = {}) => {
+			const at = extra.appliedOn || result.rateDate || event.date;
+			const row = [...result.rows].reverse().find((r) => r.date <= at);
+			const next = regularAfter(result, at);
+			return {
+				type: event.type,
+				date: event.date,
+				remaining: row ? row.remaining : this.loanData.principal,
+				nextInstallment: next ? next.installment : null,
+				payoffDate: result.payoffDate,
+				futureInterest: result.futureInterest,
+				...extra
+			};
+		};
+		for (const event of sorted) {
+			if (event.type === "extra_payment") {
+				const amount = event.amount || 0;
+				if (!(amount > 0)) continue;
+				const strategy = event.strategy || "reduce_term";
+				const payment = {
+					date: event.date,
+					amount
+				};
+				const applied = this.applyExtra(payment, strategy, input);
+				const result = applied.result;
+				input = applied.input;
+				const appliedOn = result.applied[result.applied.length - 1];
+				steps.push(snapshot(result, event, {
+					amount,
+					strategy,
+					appliedOn
+				}));
+				continue;
+			}
+			if (event.type === "rate_change" && event.rate != null) {
+				const change = {
+					date: event.date,
+					rate: event.rate,
+					keepInstallment: event.keepInstallment
+				};
+				input = {
+					...input,
+					rateChanges: [...input.rateChanges || [], change]
+				};
+				const result = this.run(input);
+				steps.push(snapshot(result, event, {
+					rate: event.rate,
+					keepInstallment: Boolean(event.keepInstallment),
+					appliedOn: result.rateDate || event.date
+				}));
+				continue;
+			}
+			if (event.type === "recurring_extra") {
+				const amount = event.amount || 0;
+				if (!(amount > 0)) continue;
+				const everyMonths = Math.min(24, Math.max(1, Math.floor(event.everyMonths || 1)));
+				const extras = this.run(input).rows.filter((row) => !row.paid && !row.extra && row.date >= event.date && (!event.until || row.date <= event.until)).filter((_, index) => index % everyMonths === 0).map((row) => ({
+					date: row.date,
+					amount
+				}));
+				if (!extras.length) continue;
+				input = {
+					...input,
+					payments: [...input.payments || [], ...extras]
+				};
+				const result = this.run(input);
+				const ownDates = new Set(result.applied.slice(-extras.length));
+				steps.push(snapshot(result, event, {
+					amount,
+					extraPaymentsMade: result.rows.filter((row) => row.hypothetical && ownDates.has(row.date)).length,
+					appliedOn: result.applied[result.applied.length - extras.length] || extras[0].date
+				}));
+			}
+		}
+		return {
+			result: this.run(input),
+			steps
+		};
+	}
+};
+var simulators = /* @__PURE__ */ new WeakMap();
+function getLoanSimulator(source) {
+	if (simulators.has(source)) return simulators.get(source);
+	const loanData = buildLoanDataFromApiLoan(source.loan);
+	const simulator = loanData ? new LoanSimulator(source, loanData) : null;
+	simulators.set(source, simulator);
+	return simulator;
+}
+// src/ai/loans.ts
+init_utils();
+init_data();
+var cleanName = (value) => value.replace(/\|/g, "/").replace(/\s+/g, " ").trim();
+var isoDate = (value) => (value || "").slice(0, 10);
+var methodLabel = (value) => value === "equal_principal" ? "equal_principal" : "annuity";
+var amount = (value) => {
+	const n = parseFloat(String(value ?? "0"));
+	return Number.isFinite(n) ? n : 0;
+};
+var isScheduleRow = (row) => !("type" in row && row.type === "annual_summary");
+var cell = (value) => value == null || value === "" ? "-" : value;
+function buildLoanContext(loans, paymentEntries, shareDescriptions) {
+	const list = loans || [];
+	const entries = paymentEntries || [];
+	const payments = [];
+	const snapshots = [];
+	const sources = /* @__PURE__ */ new Map();
+	for (const loan of list) {
+		const name = cleanName(loan.title || "Loan");
+		const status = getLoanStatus(loan.fls);
+		const items = entries.find((entry) => entry.loanId === loan.id)?.data || [];
+		sources.set(loan.id, {
+			loan,
+			items
+		});
+		let paidInstallments = 0;
+		let paidFees = 0;
+		for (const item of items) {
+			const simulated = Number(item.fisp ?? 0) !== 0;
+			const installment = amount(item.fpi);
+			const fee = amount(item.fpsf);
+			const rate = item.fr != null && item.fr !== "" ? round(amount(item.fr), 4) : null;
+			const newPrincipal = item.fnp != null && item.fnp !== "" ? round(amount(item.fnp)) : null;
+			const recurring = item.fnra != null && item.fnra !== "" ? round(amount(item.fnra)) : null;
+			const method = item.fpm === "equal_principal" || item.fpm === "equal_installment" ? item.fpm : "";
+			const isChange = rate != null || newPrincipal != null || recurring != null || method !== "";
+			const isMoney = installment > 0 || fee > 0;
+			if (simulated && !isChange) continue;
+			if (!isMoney && !isChange) continue;
+			if (!simulated) {
+				paidInstallments += installment;
+				paidFees += fee;
+			}
+			const date = isoDate(item.fdt);
+			if (date.length !== 10) continue;
+			payments.push({
+				loanId: loan.id,
+				loan: name,
+				date,
+				installment: round(installment),
+				fee: round(fee),
+				rate,
+				newPrincipal,
+				recurring,
+				method,
+				extra: isEarlyPaymentFromApiItem(item),
+				simulated,
+				note: shareDescriptions ? cleanName(item.title || "") : ""
+			});
+		}
+		const snapshot = {
+			id: loan.id,
+			name,
+			search: normalizeText(name),
+			status,
+			start: isoDate(loan.sdt),
+			end: isoDate(loan.edt),
+			principal: round(amount(loan.fp)),
+			rate: round(amount(loan.fr), 4),
+			currentRate: round(amount(loan.fr), 4),
+			method: methodLabel(loan.fpm),
+			paymentDay: loan.frpd == null || loan.frpd === "" ? "" : String(loan.frpd),
+			initialFee: round(amount(loan.fif)),
+			firstPayment: isoDate(loan.pdt),
+			paid: round(paidInstallments + paidFees),
+			remainingPrincipal: 0,
+			interestPaid: 0,
+			unpaidInterest: 0,
+			fees: round(paidFees),
+			progress: status === "completed" ? 100 : 0,
+			nextDate: "",
+			nextInstallment: 0,
+			interestSaved: 0,
+			projectedEnd: "",
+			monthsAheadOfContract: 0,
+			upcoming: []
+		};
+		if (status === "active") try {
+			const loanData = buildLoanDataFromApiLoan(loan);
+			if (loanData) {
+				const { paydown, schedule } = calculateAmortization(loanData, buildEventsFromApiPayments(items));
+				const total = (paydown.sum_of_installments ?? 0) + (paydown.remaining_principal ?? 0) + (paydown.unpaid_interest ?? 0);
+				snapshot.remainingPrincipal = round(paydown.remaining_principal_after_paid ?? paydown.remaining_principal ?? 0);
+				snapshot.interestPaid = round(paydown.interest_paid ?? 0);
+				snapshot.unpaidInterest = round(futureInterestOf(schedule));
+				snapshot.progress = total > 0 ? round(Math.min(100, paidInstallments / total * 100), 1) : 0;
+				const effective = getEffectiveRateFromSchedule(schedule);
+				if (effective != null) snapshot.currentRate = round(effective, 4);
+				const next = getNextRegularPayment(schedule);
+				if (next) {
+					snapshot.nextDate = scheduleDateToFormDate(next.date);
+					snapshot.nextInstallment = round(next.installment);
+				}
+				snapshot.upcoming = schedule.filter((row) => isScheduleRow(row) && row.was_payed !== true).slice(0, 6).map((row) => ({
+					date: row.date ? scheduleDateToFormDate(String(row.date)) : "",
+					installment: cell(row.installment),
+					principal: cell(row.reduction),
+					interest: cell(row.interest),
+					remaining: cell(row.principal)
+				}));
+				const saved = calculateInterestSavings(loan, items);
+				snapshot.interestSaved = Number.isFinite(saved) ? round(saved) : 0;
+				if (snapshot.end) {
+					snapshot.projectedEnd = payoffDateOf(schedule, snapshot.end);
+					snapshot.monthsAheadOfContract = Math.max(0, monthsBetween(snapshot.projectedEnd, snapshot.end));
+				}
+			}
+		} catch {
+			snapshot.progress = 0;
+		}
+		snapshots.push(snapshot);
+	}
+	payments.sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+	return {
+		snapshots,
+		payments,
+		sources,
+		summary: formatLoansSummary(snapshots, payments)
+	};
+}
+var whole$1 = (value) => Math.round(value);
+var eventCell = (value) => value > 0 ? String(whole$1(value)) : "-";
+var LOAN_EVENT_COLUMNS = "date|loan|installment|fee|rate%|new principal|new recurring|method|extra|planned|note";
+var formatLoanEvent = (event) => [
+	event.date,
+	event.loan,
+	eventCell(event.installment),
+	eventCell(event.fee),
+	event.rate == null ? "-" : String(event.rate),
+	event.newPrincipal == null ? "-" : String(whole$1(event.newPrincipal)),
+	event.recurring == null ? "-" : String(whole$1(event.recurring)),
+	event.method || "-",
+	event.extra ? "extra" : "-",
+	event.simulated ? "planned" : "-",
+	event.note || "-"
+].join("|");
+/** Keep every rate, principal, installment and method change. Drop only the oldest plain payments if the log is huge. */
+var eventsForSummary = (payments) => {
+	const chronological = [...payments].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+	const limit = 400;
+	if (chronological.length <= limit) return chronological;
+	const isChange = (event) => event.rate != null || event.newPrincipal != null || event.recurring != null || event.method !== "" || event.extra;
+	const changes = chronological.filter(isChange);
+	const room = Math.max(0, limit - changes.length);
+	const recentPayments = chronological.filter((event) => !isChange(event)).slice(-room);
+	const kept = /* @__PURE__ */ new Set([...changes, ...recentPayments]);
+	return chronological.filter((event) => kept.has(event));
+};
+function formatLoansSummary(snapshots, payments = []) {
+	if (!snapshots.length) return "";
+	const remaining = snapshots.reduce((sum, loan) => sum + loan.remainingPrincipal, 0);
+	const next = snapshots.reduce((sum, loan) => sum + loan.nextInstallment, 0);
+	const events = eventsForSummary(payments);
+	const lines = [
+		`LOANS ${snapshots.length} | remaining principal ${whole$1(remaining)} | next installments ${whole$1(next)}`,
+		"loan|status|start|end|projected payoff|principal|initial rate%|current rate%|method|payment day|initial fee|first payment|paid|remaining principal|interest paid|unpaid interest|next date|next installment|progress%",
+		...snapshots.map((loan) => `${loan.name}|${loan.status}|${loan.start}|${loan.end}|${loan.projectedEnd || "-"}|${whole$1(loan.principal)}|${loan.rate}|${loan.currentRate}|${loan.method}|${loan.paymentDay || "-"}|${whole$1(loan.initialFee)}|${loan.firstPayment || "-"}|${whole$1(loan.paid)}|${whole$1(loan.remainingPrincipal)}|${whole$1(loan.interestPaid)}|${whole$1(loan.unpaidInterest)}|${loan.nextDate || "-"}|${whole$1(loan.nextInstallment)}|${loan.progress}`)
+	];
+	if (events.length) lines.push("", `LOAN EVENTS ${events.length}${events.length < payments.length ? ` of ${payments.length}` : ""} | ${LOAN_EVENT_COLUMNS}`, "A value other than - is a change on that date. planned = not yet an actual payment. extra = payment before the schedule.", ...events.map(formatLoanEvent));
+	return lines.join("\n");
+}
+function findLoans(snapshots, query) {
+	const needle = normalizeText(query || "");
+	if (!needle) {
+		if (snapshots.length === 1) return { loans: snapshots };
+		return {
+			loans: [],
+			error: `Name the loan. Available: ${snapshots.map((loan) => loan.name).join(", ") || "none"}`
+		};
+	}
+	const exact = snapshots.filter((loan) => loan.id === query || loan.search === needle);
+	const matches = exact.length ? exact : snapshots.filter((loan) => {
+		if (!loan.search || !needle) return false;
+		if (loan.search.includes(needle)) return true;
+		return loan.search.length >= 4 && needle.includes(loan.search);
+	});
+	if (!matches.length) return {
+		loans: [],
+		error: `No loan matches "${query}". Available: ${snapshots.map((loan) => loan.name).join(", ") || "none"}`
+	};
+	if (matches.length > 1 && !exact.length) return {
+		loans: matches,
+		error: `Several loans match. Pick one: ${matches.map((loan) => loan.name).join(", ")}`
+	};
+	return { loans: matches };
+}
+// src/ai/tools/budgetTools.ts
+init_constants();
+init_model();
+init_data();
+var WINDOW_VALUES = /* @__PURE__ */ new Set([
+	"1",
+	"3",
+	"6",
+	"12",
+	"all"
+]);
+var parseWindow = (value, fallback) => {
+	if (value === "all" || value === 1 || value === 3 || value === 6 || value === 12) return value;
+	if (typeof value === "string" && WINDOW_VALUES.has(value)) return value === "all" ? "all" : Number(value);
+	return fallback;
+};
+var parseMonth = (value) => {
+	const month = String(value || localToday().slice(0, 7)).slice(0, 7);
+	if (!/^\d{4}-\d{2}$/.test(month)) return { error: "month must be YYYY-MM" };
+	return month;
+};
+var clampLimit$4 = (value, fallback, max) => {
+	const n = Math.floor(Number(value));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+var shiftMonth$1 = (month, delta) => {
+	const [y, m] = month.split("-").map(Number);
+	const d = new Date(y, m - 1 + delta, 1);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+var median = (values) => {
+	if (!values.length) return 0;
+	const sorted = [...values].sort((a, b) => a - b);
+	const mid = Math.floor(sorted.length / 2);
+	return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+};
+var resolveBaseline = (ctx, args) => {
+	const monthOrError = parseMonth(args.month);
+	if (typeof monthOrError !== "string") return monthOrError;
+	const complete = countCompleteExpenseMonths(ctx.items, monthOrError);
+	const { options, defaultWindow } = budgetChoices(complete);
+	if (!options.length) return {
+		error: "Not enough completed months to build budgets. Budgets unlock after at least one full month of expenses.",
+		month: monthOrError,
+		completeMonths: complete
+	};
+	const requested = parseWindow(args.window, defaultWindow);
+	const window = options.includes(requested) ? requested : defaultWindow;
+	const baseline = buildBudgetBaseline(ctx.items, monthOrError, window);
+	if (!baseline) return {
+		error: "No budget baseline for this month and window.",
+		month: monthOrError,
+		window,
+		completeMonths: complete
+	};
+	const today = localToday();
+	const pace = monthPaceForView(monthOrError, today);
+	const rings = buildBudgets(baseline);
+	const summary = summarizeBudgets(rings);
+	return {
+		month: monthOrError,
+		monthLabel: monthKeyLabel(monthOrError),
+		window,
+		baselineMonths: baseline.months,
+		pace: round(pace, 3),
+		isCurrentMonth: today.slice(0, 7) === monthOrError,
+		rings,
+		summary,
+		unbudgeted: baseline.unbudgeted,
+		availableWindows: options
+	};
+};
+/** Same figures as the Budgets rings on Home: spent vs average budget per category. */
+var getBudgetStatus = (ctx, args) => {
+	const resolved = resolveBaseline(ctx, args);
+	if ("error" in resolved) return resolved;
+	const { month, monthLabel, window, baselineMonths, pace, isCurrentMonth, rings, summary, unbudgeted, availableWindows } = resolved;
+	const cats = Array.isArray(args.categories) ? new Set(args.categories.map(String)) : null;
+	const filtered = cats ? rings.filter((ring) => cats.has(ring.id)) : rings;
+	return {
+		month: monthLabel,
+		monthKey: month,
+		window,
+		baselineMonths: baselineMonths.join(", "),
+		availableWindows: availableWindows.join(", "),
+		pace,
+		isCurrentMonth,
+		overall: {
+			spent: summary.spent,
+			budget: summary.budget,
+			left: round(summary.budget - summary.spent),
+			ratio: round(summary.ratio, 3),
+			status: budgetStatus(summary.ratio, pace),
+			overCategories: summary.over
+		},
+		categoriesColumns: "category|spent|budget|left|ratio|status",
+		categories: filtered.map((ring) => {
+			const status = budgetStatus(ring.ratio, pace);
+			return `${ring.label}|${ring.spent}|${ring.budget}|${ring.left}|${round(ring.ratio, 3)}|${status}`;
+		}).join("\n"),
+		unbudgetedColumns: "category|spent",
+		unbudgeted: unbudgeted.filter((row) => !cats || cats.has(row.id)).map((row) => `${row.label}|${row.spent}`).join("\n"),
+		note: "budget = average spend in the baseline months (same as Home budgets). status: ok / ahead (faster than pace) / over."
+	};
+};
+/** Ranked overspend / headroom vs budget, with optional end-of-month projection. */
+var compareBudgetVsSpend = (ctx, args) => {
+	const resolved = resolveBaseline(ctx, args);
+	if ("error" in resolved) return resolved;
+	const { month, monthLabel, window, baselineMonths, pace, isCurrentMonth, rings, summary } = resolved;
+	const cats = Array.isArray(args.categories) ? new Set(args.categories.map(String)) : null;
+	const filtered = cats ? rings.filter((ring) => cats.has(ring.id)) : rings;
+	const over = filtered.filter((ring) => ring.ratio > 1.001).sort((a, b) => b.spent - b.budget - (a.spent - a.budget));
+	const under = filtered.filter((ring) => ring.left > 0).sort((a, b) => b.left - a.left);
+	const result = {
+		month: monthLabel,
+		monthKey: month,
+		window,
+		baselineMonths: baselineMonths.join(", "),
+		pace,
+		isCurrentMonth,
+		totalSpent: summary.spent,
+		totalBudget: summary.budget,
+		totalLeft: round(summary.budget - summary.spent),
+		totalOverspend: round(over.reduce((sum, ring) => sum + Math.max(0, ring.spent - ring.budget), 0)),
+		overColumns: "category|spent|budget|over|ratio",
+		over: over.map((ring) => `${ring.label}|${ring.spent}|${ring.budget}|${round(ring.spent - ring.budget)}|${round(ring.ratio, 3)}`).join("\n"),
+		headroomColumns: "category|spent|budget|left|ratio",
+		headroom: under.slice(0, clampLimit$4(args.limit, 20, 60)).map((ring) => `${ring.label}|${ring.spent}|${ring.budget}|${ring.left}|${round(ring.ratio, 3)}`).join("\n")
+	};
+	if (isCurrentMonth && pace > 0) {
+		const bust = filtered.map((ring) => {
+			const endSpend = round(ring.spent / pace);
+			return {
+				label: ring.label,
+				spent: ring.spent,
+				budget: ring.budget,
+				projected: endSpend,
+				projectedOver: round(Math.max(0, endSpend - ring.budget))
+			};
+		}).filter((row) => row.projected > row.budget * 1.001).sort((a, b) => b.projectedOver - a.projectedOver);
+		result.projectionNote = "Linear projection to month end from days elapsed so far (same pace idea as Home).";
+		result.projectedOverallSpent = round(summary.spent / pace);
+		result.projectedOverallLeft = round(summary.budget - summary.spent / pace);
+		result.projectedOverColumns = "category|spentSoFar|budget|projectedMonth|projectedOver";
+		result.projectedOver = bust.map((row) => `${row.label}|${row.spent}|${row.budget}|${row.projected}|${row.projectedOver}`).join("\n");
+	}
+	return result;
+};
+/** Deterministic category and transaction spend spikes vs recent history. */
+var detectSpendSpikes = (ctx, args) => {
+	const monthOrError = parseMonth(args.month);
+	if (typeof monthOrError !== "string") return monthOrError;
+	const lookback = clampLimit$4(args.lookbackMonths, 12, 36);
+	const minRatio = typeof args.minRatio === "number" && args.minRatio > 1 ? args.minRatio : 1.5;
+	const limit = clampLimit$4(args.limit, 10, 40);
+	const lastMonth = shiftMonth$1(monthOrError, -1);
+	const fromMonth = shiftMonth$1(monthOrError, -lookback);
+	const expenses = ctx.items.filter((i) => i.kind === "expense");
+	const current = expenses.filter((i) => i.month === monthOrError);
+	const history = expenses.filter((i) => i.month >= fromMonth && i.month <= lastMonth);
+	if (!current.length) return {
+		month: monthKeyLabel(monthOrError),
+		monthKey: monthOrError,
+		spikes: 0,
+		note: "No expenses in this month."
+	};
+	const historyMonths = [...new Set(history.map((i) => i.month))].sort();
+	const monthCount = historyMonths.length || 1;
+	const histByCat = /* @__PURE__ */ new Map();
+	const histAmountsByCat = /* @__PURE__ */ new Map();
+	for (const item of history) {
+		histByCat.set(item.cat, (histByCat.get(item.cat) || 0) + item.amount);
+		const list = histAmountsByCat.get(item.cat) || [];
+		list.push(item.amount);
+		histAmountsByCat.set(item.cat, list);
+	}
+	const currentByCat = /* @__PURE__ */ new Map();
+	for (const item of current) currentByCat.set(item.cat, (currentByCat.get(item.cat) || 0) + item.amount);
+	const categorySpikes = [...currentByCat.entries()].map(([cat, spent]) => {
+		const avg = (histByCat.get(cat) || 0) / monthCount;
+		const ratio = avg > 0 ? spent / avg : 0;
+		return {
+			cat,
+			label: categoryLabel(cat) || "Uncategorized",
+			spent: round(spent),
+			avg: round(avg),
+			ratio: round(ratio, 2),
+			over: round(Math.max(0, spent - avg))
+		};
+	}).filter((row) => row.avg > 0 && row.ratio >= minRatio && row.spent >= 50 && (categoryLabel(row.cat) || row.cat === "0" || row.cat === "")).sort((a, b) => b.ratio - a.ratio || b.over - a.over).slice(0, limit);
+	const transactionSpikes = current.map((item) => {
+		const historyAmounts = histAmountsByCat.get(item.cat) || [];
+		const typical = median(historyAmounts);
+		return {
+			item,
+			typical,
+			max: historyAmounts.length ? Math.max(...historyAmounts) : 0,
+			ratio: typical > 0 ? item.amount / typical : 0,
+			historyCount: historyAmounts.length
+		};
+	}).filter((row) => row.historyCount >= 5 && row.typical > 0 && row.ratio >= Math.max(minRatio, 2.5) && row.item.amount >= row.max * .75).sort((a, b) => b.ratio - a.ratio).slice(0, limit);
+	const histMonthTotals = historyMonths.map((m) => sumAmounts(history.filter((i) => i.month === m)));
+	const avgMonth = histMonthTotals.length ? histMonthTotals.reduce((a, b) => a + b, 0) / histMonthTotals.length : 0;
+	const monthSpent = sumAmounts(current);
+	const monthRatio = avgMonth > 0 ? monthSpent / avgMonth : 0;
+	return {
+		month: monthKeyLabel(monthOrError),
+		monthKey: monthOrError,
+		lookbackMonths: lookback,
+		baselineMonths: historyMonths.length,
+		minRatio,
+		monthTotal: monthSpent,
+		avgMonthTotal: round(avgMonth),
+		monthVsAvgRatio: avgMonth > 0 ? round(monthRatio, 2) : null,
+		monthSpike: avgMonth > 0 && monthRatio >= minRatio,
+		categorySpikesColumns: "category|spent|avgPrevMonths|ratio|overAvg",
+		categorySpikes: categorySpikes.map((row) => `${row.label}|${row.spent}|${row.avg}|${row.ratio}|${row.over}`).join("\n"),
+		transactionSpikesColumns: "date|amount|category|median|ratio|description",
+		transactionSpikes: transactionSpikes.map(({ item, typical, ratio }) => {
+			const label = categoryLabel(item.cat) || "Uncategorized";
+			const desc = visibleDescription(item.desc, ctx.shareDescriptions);
+			return `${item.date}|${round(item.amount)}|${label}|${round(typical)}|${round(ratio, 2)}|${desc}`;
+		}).join("\n"),
+		note: "Spikes are deterministic: category total vs average of prior months, and single expenses vs category median."
+	};
+};
+/** Monthly savings rate (income - expenses) / income over a range. */
+var getSavingsRateTrend = (ctx, args) => {
+	const defaultTo = localToday().slice(0, 7);
+	const monthsBack = clampLimit$4(args.months, 12, 36);
+	const to = String(args.to || defaultTo).slice(0, 7);
+	const from = String(args.from || shiftMonth$1(to, -(monthsBack - 1))).slice(0, 7);
+	if (!/^\d{4}-\d{2}$/.test(from) || !/^\d{4}-\d{2}$/.test(to)) return { error: "from and to must be YYYY-MM" };
+	if (from > to) return { error: "from must be <= to" };
+	const keys = [];
+	for (let m = from; m <= to; m = shiftMonth$1(m, 1)) {
+		keys.push(m);
+		if (keys.length > 48) break;
+	}
+	const rows = keys.map((month) => {
+		const inMonth = ctx.items.filter((i) => i.month === month);
+		const income = sumAmounts(inMonth.filter((i) => i.kind === "income"));
+		const spent = sumAmounts(inMonth.filter((i) => i.kind === "expense"));
+		const saved = round(income - spent);
+		const rate = income > 0 ? round(saved / income * 100, 1) : null;
+		const [y, mo] = month.split("-").map(Number);
+		return {
+			month,
+			label: `${monthNames[mo - 1]} ${y}`,
+			income,
+			spent,
+			saved,
+			rate
+		};
+	});
+	const withIncome = rows.filter((row) => row.rate !== null);
+	const rates = withIncome.map((row) => row.rate);
+	const avgRate = rates.length ? round(rates.reduce((a, b) => a + b, 0) / rates.length, 1) : null;
+	const half = Math.floor(withIncome.length / 2);
+	const earlier = withIncome.slice(0, half);
+	const later = withIncome.slice(half);
+	const avg = (list) => list.length ? round(list.reduce((sum, row) => sum + row.rate, 0) / list.length, 1) : null;
+	const earlierAvg = avg(earlier);
+	const laterAvg = avg(later);
+	let direction = "n/a";
+	if (earlierAvg !== null && laterAvg !== null) {
+		const delta = laterAvg - earlierAvg;
+		direction = Math.abs(delta) < 1 ? "flat" : delta > 0 ? "improving" : "worsening";
+	}
+	const best = withIncome.slice().sort((a, b) => b.rate - a.rate)[0];
+	const worst = withIncome.slice().sort((a, b) => a.rate - b.rate)[0];
+	return {
+		from,
+		to,
+		months: rows.length,
+		monthsWithIncome: withIncome.length,
+		averageSavingsRatePercent: avgRate,
+		earlierHalfAvgPercent: earlierAvg,
+		laterHalfAvgPercent: laterAvg,
+		direction,
+		bestMonth: best ? `${best.label}|${best.rate}%|saved ${best.saved}` : null,
+		worstMonth: worst ? `${worst.label}|${worst.rate}%|saved ${worst.saved}` : null,
+		columns: "month|income|spent|saved|savingsRate%",
+		rows: rows.map((row) => `${row.label}|${row.income}|${row.spent}|${row.saved}|${row.rate === null ? "n/a" : row.rate}`).join("\n"),
+		note: "savingsRate% = (income - expenses) / income * 100. Months with no income show n/a."
+	};
+};
+var budgetToolDeclarations = [
+	{
+		name: "get_budget_status",
+		description: "Home-style monthly budgets: spent vs average budget per category, remaining, and ok/ahead/over status vs month pace. Prefer this for \"am I on budget\" questions.",
+		parameters: {
+			type: "object",
+			properties: {
+				month: {
+					type: "string",
+					description: "YYYY-MM. Default current month."
+				},
+				window: {
+					type: "string",
+					enum: [
+						"1",
+						"3",
+						"6",
+						"12",
+						"all"
+					],
+					description: "Baseline window in completed months (same as Home). Default picks a sensible window."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids to include."
+				}
+			}
+		}
+	},
+	{
+		name: "compare_budget_vs_spend",
+		description: "Ranked overspend and remaining headroom vs budget for a month. For the current month also projects end-of-month overspend at current pace.",
+		parameters: {
+			type: "object",
+			properties: {
+				month: {
+					type: "string",
+					description: "YYYY-MM. Default current month."
+				},
+				window: {
+					type: "string",
+					enum: [
+						"1",
+						"3",
+						"6",
+						"12",
+						"all"
+					],
+					description: "Baseline window. Default picks a sensible window."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids to include."
+				},
+				limit: {
+					type: "integer",
+					description: "Max headroom rows, default 20."
+				}
+			}
+		}
+	},
+	{
+		name: "detect_spend_spikes",
+		description: "Deterministic spend anomalies: categories well above their recent monthly average, and single expenses far above the category median. Prefer this over guessing from DATA SUMMARY.",
+		parameters: {
+			type: "object",
+			properties: {
+				month: {
+					type: "string",
+					description: "YYYY-MM to inspect. Default current month."
+				},
+				lookbackMonths: {
+					type: "integer",
+					description: "Prior months used as baseline, default 12."
+				},
+				minRatio: {
+					type: "number",
+					description: "Minimum multiple of average to count as a spike, default 1.5."
+				},
+				limit: {
+					type: "integer",
+					description: "Max spikes per list, default 10."
+				}
+			}
+		}
+	},
+	{
+		name: "get_savings_rate_trend",
+		description: "Month-by-month savings rate ((income - expenses) / income), averages, and whether the rate is improving or worsening. Prefer this for savings / \"where does the money go\" trend questions.",
+		parameters: {
+			type: "object",
+			properties: {
+				from: {
+					type: "string",
+					description: "Start month YYYY-MM."
+				},
+				to: {
+					type: "string",
+					description: "End month YYYY-MM. Default current."
+				},
+				months: {
+					type: "integer",
+					description: "If from is omitted, how many months back from to (default 12)."
+				}
+			}
+		}
+	}
+];
+var budgetToolExecutors = {
+	get_budget_status: getBudgetStatus,
+	compare_budget_vs_spend: compareBudgetVsSpend,
+	detect_spend_spikes: detectSpendSpikes,
+	get_savings_rate_trend: getSavingsRateTrend
+};
+var BUDGET_TOOL_LABELS = {
+	get_budget_status: "Checking budgets",
+	compare_budget_vs_spend: "Comparing budget and spend",
+	detect_spend_spikes: "Detecting spend spikes",
+	get_savings_rate_trend: "Tracking savings rate"
+};
+// src/shared/hooks/useTags.ts
+/**
+* Normalize tag name (convert to lowercase, replace spaces/special chars with hyphens)
+*/
+var normalizeTag = (suggestion) => {
+	return suggestion.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
+};
+// src/ai/tools/expenseTools.ts
+init_constants();
+init_utils();
+init_catalog();
+init_tagStore();
+init_config();
+init_data();
+var CATEGORY_IDS = categories.map((c) => c.value).filter(Boolean);
+/** Lightweight keyword hints when history has no strong match. */
+var CATEGORY_KEYWORDS = {
+	"1": [
+		"haine",
+		"pantaloni",
+		"tricou",
+		"incaltaminte",
+		"pantofi",
+		"rochie",
+		"geaca",
+		"clothing",
+		"shoes"
+	],
+	"2": [
+		"restaurant",
+		"cafea",
+		"cinema",
+		"concert",
+		"alcool",
+		"bere",
+		"vin",
+		"entertainment",
+		"happy hour"
+	],
+	"3": [
+		"paine",
+		"lapte",
+		"market",
+		"mancare",
+		"alimente",
+		"glovo",
+		"lunch",
+		"apa",
+		"food",
+		"grocery"
+	],
+	"4": [
+		"cadou",
+		"flori",
+		"gift",
+		"birthday",
+		"zi de nastere"
+	],
+	"5": [
+		"covor",
+		"carpet",
+		"detergent",
+		"curatenie",
+		"lampa",
+		"lamp",
+		"mobilier",
+		"perdele",
+		"lenjerie",
+		"farfurii",
+		"household",
+		"scutece"
+	],
+	"6": [
+		"chirie",
+		"rent",
+		"ipoteca",
+		"mortgage",
+		"rata",
+		"housing",
+		"apartament"
+	],
+	"7": [
+		"farmacie",
+		"doctor",
+		"stomatolog",
+		"medic",
+		"asigurare",
+		"sport",
+		"pharmacy",
+		"dental"
+	],
+	"8": [
+		"tunsoare",
+		"haircut",
+		"unghii",
+		"nails",
+		"abonament",
+		"netflix",
+		"spotify",
+		"beauty",
+		"subscription"
+	],
+	"9": [
+		"benzina",
+		"motorina",
+		"taxi",
+		"parcare",
+		"troleibus",
+		"autobuz",
+		"fuel",
+		"car wash",
+		"service auto"
+	],
+	"10": [
+		"gaz",
+		"lumina",
+		"curent",
+		"apa",
+		"orange",
+		"moldcell",
+		"internet",
+		"utilities",
+		"bloc"
+	],
+	"11": [
+		"vacanta",
+		"concediu",
+		"travel",
+		"avion",
+		"hotel",
+		"romania"
+	],
+	"12": [
+		"gradinita",
+		"jucarii",
+		"scoala",
+		"family",
+		"leo",
+		"copil"
+	],
+	"13": [
+		"investitie",
+		"actiuni",
+		"fond",
+		"investment",
+		"broker"
+	]
+};
+var clampLimit$3 = (value, fallback, max) => {
+	const n = Math.floor(Number(value));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+var tokens = (text) => text.split(/[^a-z0-9]+/).map((t) => t.trim()).filter((t) => t.length >= 2);
+var bareDescription = (search) => search.replace(/\s*#\S+/g, "").trim() || search;
+/** 0–1 similarity: substring and token overlap. */
+var textSimilarity = (query, haystack) => {
+	const q = normalizeText(query);
+	const h = normalizeText(haystack);
+	if (!q || !h) return 0;
+	if (q === h) return 1;
+	if (h.includes(q) || q.includes(h)) return .92;
+	const qt = tokens(q);
+	const ht = tokens(h);
+	if (!qt.length || !ht.length) return 0;
+	const hSet = new Set(ht);
+	let hit = 0;
+	for (const t of qt) {
+		if (hSet.has(t)) {
+			hit += 1;
+			continue;
+		}
+		if ([...hSet].some((x) => x.includes(t) || t.includes(x))) hit += .7;
+	}
+	return Math.min(1, hit / qt.length);
+};
+var keywordVotes = (query) => {
+	const q = normalizeText(query);
+	const votes = /* @__PURE__ */ new Map();
+	for (const [cat, words] of Object.entries(CATEGORY_KEYWORDS)) {
+		let score = 0;
+		for (const word of words) {
+			const w = normalizeText(word);
+			if (q.includes(w) || tokens(q).some((t) => t === w || t.includes(w) || w.includes(t))) score += w.length >= 5 ? 1.2 : 1;
+		}
+		if (score) votes.set(cat, score);
+	}
+	return votes;
+};
+var tagsForCategory = (categoryId) => {
+	const catalog = getTagCatalog();
+	return activeTags(catalog, categoryId).map((tag) => normalizeTag(tag));
+};
+var pickTagsForQuery = (query, categoryId, limit = 2) => {
+	const q = normalizeText(query);
+	return tagsForCategory(categoryId).map((tag) => ({
+		tag,
+		score: textSimilarity(q, tag)
+	})).filter((row) => row.score >= .5).sort((a, b) => b.score - a.score).slice(0, limit).map((row) => row.tag);
+};
+var confidenceOf = (score) => {
+	if (score >= 3) return "high";
+	if (score >= 1.2) return "medium";
+	return "low";
+};
+var suggestCategory = (ctx, args) => {
+	const query = String(args.query || args.description || args.item || "").trim();
+	if (query.length < 2) return { error: "query must be at least 2 characters" };
+	const q = normalizeText(query);
+	const expenses = ctx.items.filter((i) => i.kind === "expense");
+	const historyVotes = /* @__PURE__ */ new Map();
+	const similar = [];
+	for (const item of expenses) {
+		const score = textSimilarity(q, bareDescription(item.search));
+		if (score < .35) continue;
+		const weight = score * (1 + Math.min(2, Math.abs(item.amount) / 1e3));
+		historyVotes.set(item.cat, (historyVotes.get(item.cat) || 0) + weight);
+		similar.push({
+			date: item.date,
+			amount: round(item.amount),
+			categoryId: item.cat,
+			category: categoryLabel(item.cat) || item.cat,
+			description: visibleDescription(item.desc, ctx.shareDescriptions),
+			score: round(score, 2)
+		});
+	}
+	similar.sort((a, b) => b.score - a.score || (a.date < b.date ? 1 : -1));
+	const topSimilar = similar.slice(0, clampLimit$3(args.limit, 5, 15));
+	const keyword = keywordVotes(query);
+	const combined = /* @__PURE__ */ new Map();
+	for (const id of CATEGORY_IDS) {
+		const h = historyVotes.get(id) || 0;
+		const k = keyword.get(id) || 0;
+		const total = h * 1.6 + k;
+		if (total > 0) combined.set(id, total);
+	}
+	const ranked = [...combined.entries()].sort((a, b) => b[1] - a[1]);
+	if (!ranked.length) return {
+		query,
+		categoryId: "8",
+		category: categoryLabel("8") || "Personal",
+		confidence: "low",
+		reason: "No strong history or keyword match; Personal is the fallback category.",
+		suggestedTags: [],
+		similar: topSimilar,
+		prefill: {
+			categoryId: "8",
+			description: query,
+			tags: []
+		}
+	};
+	const [bestId, bestScore] = ranked[0];
+	const alt = ranked[1];
+	const fromHistory = (historyVotes.get(bestId) || 0) >= (keyword.get(bestId) || 0);
+	const suggestedTags = pickTagsForQuery(query, bestId);
+	const description = topSimilar[0] && topSimilar[0].score >= .85 && ctx.shareDescriptions ? topSimilar[0].description.replace(/\s*#\S+/g, "").trim() || query : query;
+	return {
+		query,
+		categoryId: bestId,
+		category: categoryLabel(bestId) || bestId,
+		confidence: confidenceOf(bestScore),
+		reason: fromHistory ? `Based on similar past expenses (${topSimilar.length} match${topSimilar.length === 1 ? "" : "es"}).` : "Based on product keywords; little matching history found.",
+		...alt ? { alternative: {
+			categoryId: alt[0],
+			category: categoryLabel(alt[0]) || alt[0],
+			reason: "Next-closest match"
+		} } : {},
+		suggestedTags,
+		similar: topSimilar,
+		prefill: {
+			categoryId: bestId,
+			description,
+			tags: suggestedTags
+		}
+	};
+};
+var resolveCategoryArg = (raw) => {
+	const needle = String(raw ?? "").trim();
+	if (!needle) return "";
+	if (CATEGORY_IDS.includes(needle)) return needle;
+	const norm = normalizeText(needle);
+	return categories.find((c) => c.value && normalizeText(c.label) === norm)?.value || "";
+};
+/**
+* Builds a prefill for the Add Transaction form. Nothing is saved: the user
+* taps "Add with category" and confirms the form.
+*/
+var prepareTransaction = (ctx, args) => {
+	const description = String(args.description || "").trim().slice(0, 120);
+	const amountRaw = Number(args.amount);
+	const amount = Number.isFinite(amountRaw) && amountRaw > 0 ? round(amountRaw) : null;
+	const dateRaw = String(args.date || "").trim();
+	const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) && !Number.isNaN(Date.parse(dateRaw)) ? dateRaw : null;
+	if (!description && amount == null) return { error: "Give at least a description or an amount." };
+	let categoryId = resolveCategoryArg(args.category);
+	let tags = [];
+	let finalDescription = description;
+	let confidence = categoryId ? "given" : null;
+	if (!categoryId && description.length >= 2) {
+		const suggestion = suggestCategory(ctx, { query: description });
+		categoryId = String(suggestion.categoryId || "");
+		confidence = suggestion.confidence;
+		const prefill = suggestion.prefill;
+		tags = prefill?.tags ?? [];
+		finalDescription = prefill?.description || description;
+	}
+	return {
+		categoryId: categoryId || null,
+		category: categoryId ? categoryLabel(categoryId) || categoryId : null,
+		categoryConfidence: confidence,
+		description: finalDescription,
+		amount,
+		date,
+		missing: [...amount == null ? ["amount"] : [], ...date ? [] : ["date (the form defaults to today)"]],
+		prefill: {
+			categoryId,
+			description: finalDescription,
+			tags,
+			amount,
+			date
+		},
+		note: "Nothing was saved. The user must tap the add button under your answer and confirm the form."
+	};
+};
+var listCategoryTags = (_ctx, args) => {
+	const catalog = getTagCatalog();
+	const only = args.category ? String(args.category) : "";
+	const groups = tagGroups().filter((group) => group.key !== INCOME_TAG_KEY).filter((group) => !only || group.key === only).map((group) => {
+		const tags = activeTags(catalog, group.key).map((tag) => normalizeTag(tag));
+		return {
+			categoryId: group.key,
+			category: categoryLabel(group.key) || group.label,
+			tags
+		};
+	}).filter((group) => group.tags.length > 0);
+	if (only && !groups.length) return {
+		categoryId: only,
+		category: categoryLabel(only) || only,
+		tags: [],
+		note: "No tags configured for this category."
+	};
+	return {
+		mode: catalog.mode,
+		groupCount: groups.length,
+		groups
+	};
+};
+var findSimilarExpenses = (ctx, args) => {
+	const query = String(args.query || args.description || "").trim();
+	if (query.length < 2) return { error: "query must be at least 2 characters" };
+	if (!ctx.shareDescriptions) return { error: "The user disabled sharing descriptions. Use hashtag filters via aggregate instead." };
+	const minScore = typeof args.minScore === "number" ? args.minScore : .35;
+	const limit = clampLimit$3(args.limit, 10, AI_LIMITS.toolRowsMax);
+	const cats = Array.isArray(args.categories) ? new Set(args.categories.map(String)) : null;
+	const rows = ctx.items.filter((i) => i.kind === "expense").filter((i) => !cats || cats.has(i.cat)).map((item) => ({
+		item,
+		score: textSimilarity(query, bareDescription(item.search))
+	})).filter((row) => row.score >= minScore).sort((a, b) => b.score - a.score || (a.item.date < b.item.date ? 1 : -1)).slice(0, limit);
+	return {
+		query,
+		matched: rows.length,
+		columns: "date|amount|category|description|score",
+		rows: rows.map(({ item, score }) => `${item.date}|${round(item.amount)}|${categoryLabel(item.cat) || item.cat}|${visibleDescription(item.desc, true)}|${round(score, 2)}`).join("\n")
+	};
+};
+var monthGap = (a, b) => {
+	const [ay, am] = a.split("-").map(Number);
+	const [by, bm] = b.split("-").map(Number);
+	return Math.abs(ay * 12 + am - (by * 12 + bm));
+};
+var detectRecurring = (ctx, args) => {
+	const minMonths = clampLimit$3(args.minMonths, 3, 12);
+	const lookback = clampLimit$3(args.months, 18, 60);
+	const limit = clampLimit$3(args.limit, 15, 40);
+	const [ty, tm] = localToday().slice(0, 7).split("-").map(Number);
+	const earliestDate = new Date(ty, tm - 1 - lookback, 1);
+	const earliest = `${earliestDate.getFullYear()}-${String(earliestDate.getMonth() + 1).padStart(2, "0")}`;
+	const buckets = /* @__PURE__ */ new Map();
+	for (const item of ctx.items) {
+		if (item.kind !== "expense" || item.month < earliest) continue;
+		if (!ctx.shareDescriptions && !extractHashtags(item.desc).length) continue;
+		const bare = bareDescription(item.search);
+		const tags = extractHashtags(item.desc).map((t) => normalizeText(t)).sort();
+		const key = bare.length >= 3 ? `d:${bare}` : tags.length ? `t:${item.cat}:${tags.join(",")}` : "";
+		if (!key) continue;
+		const bucket = buckets.get(key) || {
+			key,
+			label: ctx.shareDescriptions ? item.desc.replace(/\s*#\S+/g, "").trim() || bare : tags.map((t) => `#${t}`).join(" ") || bare,
+			cat: item.cat,
+			amounts: [],
+			months: /* @__PURE__ */ new Set(),
+			lastDate: item.date
+		};
+		bucket.amounts.push(item.amount);
+		bucket.months.add(item.month);
+		if (item.date > bucket.lastDate) bucket.lastDate = item.date;
+		if (!bucket.cat && item.cat) bucket.cat = item.cat;
+		buckets.set(key, bucket);
+	}
+	const candidates = [...buckets.values()].filter((b) => b.months.size >= minMonths).map((b) => {
+		const amounts = [...b.amounts].sort((a, c) => a - c);
+		const median = amounts[Math.floor(amounts.length / 2)] || 0;
+		const stableAmount = amounts.filter((a) => median === 0 || Math.abs(a - median) / Math.max(Math.abs(median), 1) <= .2).length / amounts.length >= .7;
+		const months = [...b.months].sort();
+		const gaps = [];
+		for (let i = 1; i < months.length; i++) gaps.push(monthGap(months[i - 1], months[i]));
+		const avgGap = gaps.length ? gaps.reduce((s, g) => s + g, 0) / gaps.length : 0;
+		const cadence = avgGap > 0 && avgGap <= 1.4 ? "monthly" : avgGap <= 3.5 ? "quarterly" : "irregular";
+		return {
+			description: b.label.replace(/\|/g, "/").replace(/\s+/g, " ").slice(0, 80),
+			categoryId: b.cat,
+			category: categoryLabel(b.cat) || b.cat,
+			count: b.amounts.length,
+			months: b.months.size,
+			avgAmount: round(b.amounts.reduce((s, a) => s + a, 0) / b.amounts.length),
+			medianAmount: round(median),
+			stableAmount,
+			cadence,
+			lastDate: b.lastDate,
+			score: b.months.size * (stableAmount ? 1.4 : 1) * (cadence === "monthly" ? 1.3 : 1)
+		};
+	}).filter((c) => c.stableAmount || c.cadence === "monthly").sort((a, b) => b.score - a.score || b.avgAmount - a.avgAmount).slice(0, limit).map(({ score: _score, ...rest }) => rest);
+	return {
+		lookbackMonths: lookback,
+		minMonths,
+		matched: candidates.length,
+		columns: "description|category|count|months|avgAmount|medianAmount|stableAmount|cadence|lastDate",
+		rows: candidates.map((c) => `${c.description}|${c.category}|${c.count}|${c.months}|${c.avgAmount}|${c.medianAmount}|${c.stableAmount}|${c.cadence}|${c.lastDate}`).join("\n"),
+		note: "Candidates with similar amounts across multiple months — likely subscriptions or repeating bills."
+	};
+};
+var DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+var MONTH_ONLY = /^\d{4}-\d{2}$/;
+var DAY_MS = 864e5;
+/** Whole days since 1970-01-01 for a YYYY-MM-DD string (UTC, so no timezone drift). */
+var dayNumber = (date) => {
+	const [y, m, d] = date.split("-").map(Number);
+	return Math.round(Date.UTC(y, m - 1, d) / DAY_MS);
+};
+var dateOfDayNumber = (n) => (/* @__PURE__ */ new Date(n * DAY_MS)).toISOString().slice(0, 10);
+/** `YYYY-MM` becomes the first or last day of that month; `YYYY-MM-DD` is kept. */
+var boundOf = (value, end) => {
+	if (typeof value !== "string") return null;
+	const v = value.trim();
+	if (DATE_ONLY.test(v)) return v;
+	if (MONTH_ONLY.test(v)) {
+		if (!end) return `${v}-01`;
+		const [y, m] = v.split("-").map(Number);
+		return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+	}
+	return null;
+};
+/**
+* Longest stretches with no transaction. Runs on every item (full history by
+* default), so the answer is exact rather than estimated from monthly totals.
+*/
+var findSpendingGaps = (ctx, args) => {
+	const kind = args.kind === "expense" || args.kind === "income" ? args.kind : "any";
+	const fromBound = boundOf(args.from, false);
+	const toBound = boundOf(args.to, true);
+	const today = localToday();
+	const endDate = !toBound || toBound > today ? today : toBound;
+	const n = Math.floor(Number(args.limit));
+	const limit = Number.isFinite(n) && n > 0 ? Math.min(n, 20) : 5;
+	const cats = Array.isArray(args.categories) && args.categories.length ? new Set(args.categories.map(String)) : null;
+	const days = /* @__PURE__ */ new Set();
+	for (const item of ctx.items) {
+		if (!DATE_ONLY.test(item.date)) continue;
+		if (kind !== "any" && item.kind !== kind) continue;
+		if (cats && !cats.has(item.cat)) continue;
+		if (fromBound && item.date < fromBound) continue;
+		if (toBound && item.date > toBound) continue;
+		days.add(dayNumber(item.date));
+	}
+	const sorted = [...days].sort((a, b) => a - b);
+	if (!sorted.length) return {
+		transactionDays: 0,
+		note: "No transactions in this period."
+	};
+	const gaps = [];
+	for (let i = 1; i < sorted.length; i++) {
+		const empty = sorted[i] - sorted[i - 1] - 1;
+		if (empty > 0) gaps.push({
+			start: dateOfDayNumber(sorted[i - 1]),
+			end: dateOfDayNumber(sorted[i]),
+			days: empty,
+			ongoing: false
+		});
+	}
+	const last = sorted[sorted.length - 1];
+	const currentEmptyDays = Math.max(0, dayNumber(endDate) - last - 1);
+	if (currentEmptyDays > 0) gaps.push({
+		start: dateOfDayNumber(last),
+		end: null,
+		days: currentEmptyDays,
+		ongoing: true
+	});
+	const ranked = gaps.sort((a, b) => b.days - a.days).slice(0, limit);
+	const longest = ranked[0];
+	return {
+		kind,
+		categories: cats ? [...cats] : null,
+		windowStart: dateOfDayNumber(sorted[0]),
+		windowEnd: endDate,
+		transactionDays: sorted.length,
+		longestEmptyDays: longest?.days ?? 0,
+		longestFrom: longest?.start ?? null,
+		longestTo: longest?.end ?? null,
+		currentEmptyDays,
+		lastTransactionDate: dateOfDayNumber(last),
+		columns: "lastTransactionBefore|firstTransactionAfter|emptyDays|ongoing",
+		rows: ranked.map((g) => `${g.start}|${g.end ?? ""}|${g.days}|${g.ongoing ? "yes" : "no"}`).join("\n"),
+		note: "emptyDays counts the full days with no matching transaction between two transaction days. Days before the first transaction in the window are not counted. With categories set, only the user's own rows in those categories count (for household shared gaps use find_family_spending_gaps)."
+	};
+};
+var daysInMonthUtc = (yearMonth) => {
+	const [y, m] = yearMonth.split("-").map(Number);
+	return new Date(Date.UTC(y, m, 0)).getUTCDate();
+};
+var shiftMonthYm = (month, delta) => {
+	const [y, m] = month.split("-").map(Number);
+	const d = new Date(Date.UTC(y, m - 1 + delta, 1));
+	return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+};
+/**
+* Rank calendar months by how many days had no matching transaction.
+* Window starts at the first month with data (or `from`), so empty history
+* before the first transaction does not inflate early months.
+*/
+var rankEmptyDaysByMonth = (ctx, args) => {
+	const kind = args.kind === "income" || args.kind === "any" ? args.kind : "expense";
+	const fromBound = boundOf(args.from, false);
+	const toBound = boundOf(args.to, true);
+	const today = localToday();
+	const endDate = !toBound || toBound > today ? today : toBound;
+	const cats = Array.isArray(args.categories) && args.categories.length ? new Set(args.categories.map(String)) : null;
+	const n = Math.floor(Number(args.limit));
+	const limit = Number.isFinite(n) && n > 0 ? Math.min(n, 36) : 12;
+	const daysByMonth = /* @__PURE__ */ new Map();
+	let firstDate = "";
+	for (const item of ctx.items) {
+		if (!DATE_ONLY.test(item.date)) continue;
+		if (kind !== "any" && item.kind !== kind) continue;
+		if (cats && !cats.has(item.cat)) continue;
+		if (fromBound && item.date < fromBound) continue;
+		if (item.date > endDate) continue;
+		const month = item.date.slice(0, 7);
+		let set = daysByMonth.get(month);
+		if (!set) {
+			set = /* @__PURE__ */ new Set();
+			daysByMonth.set(month, set);
+		}
+		set.add(item.date);
+		if (!firstDate || item.date < firstDate) firstDate = item.date;
+	}
+	if (!firstDate) return {
+		kind,
+		categories: cats ? [...cats] : null,
+		monthCount: 0,
+		note: "No matching transactions in this period."
+	};
+	const startMonth = fromBound ? fromBound.slice(0, 7) : firstDate.slice(0, 7);
+	const endMonth = endDate.slice(0, 7);
+	const todayDay = Number(today.slice(8, 10));
+	const rows = [];
+	for (let month = startMonth; month <= endMonth && rows.length < 120; month = shiftMonthYm(month, 1)) {
+		const dim = daysInMonthUtc(month);
+		const daysCounted = month === today.slice(0, 7) ? Math.min(dim, todayDay) : dim;
+		const daysWithTx = daysByMonth.get(month)?.size || 0;
+		const emptyDays = Math.max(0, daysCounted - daysWithTx);
+		rows.push({
+			month,
+			daysInMonth: dim,
+			daysCounted,
+			daysWithTx,
+			emptyDays
+		});
+	}
+	const top = [...rows].sort((a, b) => {
+		if (b.emptyDays !== a.emptyDays) return b.emptyDays - a.emptyDays;
+		return a.month < b.month ? 1 : a.month > b.month ? -1 : 0;
+	}).slice(0, limit);
+	const winner = top[0];
+	return {
+		kind,
+		categories: cats ? [...cats] : null,
+		windowStart: startMonth,
+		windowEnd: endMonth,
+		monthCount: rows.length,
+		mostEmptyMonth: winner?.month ?? null,
+		mostEmptyDays: winner?.emptyDays ?? 0,
+		mostEmptyDaysWithTx: winner?.daysWithTx ?? 0,
+		columns: "month|emptyDays|daysWithTx|daysCounted|daysInMonth",
+		rows: top.map((r) => `${r.month}|${r.emptyDays}|${r.daysWithTx}|${r.daysCounted}|${r.daysInMonth}`).join("\n"),
+		note: "emptyDays = daysCounted − distinct days with a matching transaction. For the current month, daysCounted stops at today so future days are not counted as empty. Window starts at the first month with data unless from is set."
+	};
+};
+var expenseToolDeclarations = [
+	{
+		name: "suggest_category",
+		description: "Suggest the best expense category for a product or purchase description, using the user's history when possible. Prefer this for \"where should I put X\" / categorization questions. Returns category, confidence, alternative, suggested tags and a prefill payload.",
+		parameters: {
+			type: "object",
+			properties: {
+				query: {
+					type: "string",
+					description: "Product or purchase description, e.g. \"covor\" or \"detergent de rufe\"."
+				},
+				limit: {
+					type: "integer",
+					description: "Max similar past expenses to include, default 5."
+				}
+			},
+			required: ["query"]
+		}
+	},
+	{
+		name: "prepare_transaction",
+		description: "Prepare an expense for the Add Transaction form from what the user said (\"add 150 for lunch yesterday\"). Pass amount, date (YYYY-MM-DD, resolve \"today\"/\"yesterday\" from TODAY in DATA SUMMARY), description and optionally a category id or name; the category is suggested from history when omitted. This never saves anything: it shows an add button the user must tap and confirm. Use it only when the user asks to add or record an expense.",
+		parameters: {
+			type: "object",
+			properties: {
+				amount: {
+					type: "number",
+					description: "Amount in the user currency, positive."
+				},
+				date: {
+					type: "string",
+					description: "YYYY-MM-DD. Omit to use today."
+				},
+				description: {
+					type: "string",
+					description: "Short description, e.g. \"lunch\"."
+				},
+				category: {
+					type: "string",
+					description: "Optional category id from CATEGORIES or its name."
+				}
+			}
+		}
+	},
+	{
+		name: "list_category_tags",
+		description: "Active hashtag/tag suggestions per expense category (or one category). Use when suggesting tags to attach, or when the user asks which tags exist for a category.",
+		parameters: {
+			type: "object",
+			properties: { category: {
+				type: "string",
+				description: "Optional category id from CATEGORIES. Omit for every category that has tags."
+			} }
+		}
+	},
+	{
+		name: "find_similar_expenses",
+		description: "Find past expenses similar to a description (fuzzy match). Use for \"have I bought something like this\" or to ground a category suggestion in concrete rows.",
+		parameters: {
+			type: "object",
+			properties: {
+				query: {
+					type: "string",
+					description: "Description to match, e.g. \"covor\" or \"kaufland\"."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids to restrict the search."
+				},
+				minScore: {
+					type: "number",
+					description: "Minimum similarity 0–1, default 0.35."
+				},
+				limit: {
+					type: "integer",
+					description: "Max rows, default 10."
+				}
+			},
+			required: ["query"]
+		}
+	},
+	{
+		name: "detect_recurring",
+		description: "Detect likely recurring expenses / subscriptions: same description or tags repeating across months with a stable amount. Prefer this over guessing from aggregate.",
+		parameters: {
+			type: "object",
+			properties: {
+				months: {
+					type: "integer",
+					description: "Lookback window in months, default 18."
+				},
+				minMonths: {
+					type: "integer",
+					description: "Minimum distinct months required, default 3."
+				},
+				limit: {
+					type: "integer",
+					description: "Max candidates, default 15."
+				}
+			}
+		}
+	},
+	{
+		name: "find_spending_gaps",
+		description: "Longest stretches with no transactions over the whole history (or a period): the longest gap in days with the transaction days on each side, the current gap since the last transaction, and the top gaps. Use for \"longest period without any transaction\", \"how many days in a row without spending\", \"when did I have nothing recorded\". Optional categories (ids) restrict to those categories on the user's own rows — for household shared-category gaps prefer find_family_spending_gaps when available. Exact, computed from every row; do not estimate from monthly totals. Aggregates only.",
+		parameters: {
+			type: "object",
+			properties: {
+				kind: {
+					type: "string",
+					enum: [
+						"any",
+						"expense",
+						"income"
+					],
+					description: "Which rows count as a transaction. Default any."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids. Use shared category ids from FAMILY BUDGET for gaps on common categories in the user's own transactions."
+				},
+				from: {
+					type: "string",
+					description: "Start YYYY-MM or YYYY-MM-DD. Default: whole history."
+				},
+				to: {
+					type: "string",
+					description: "End YYYY-MM or YYYY-MM-DD. Default: today."
+				},
+				limit: {
+					type: "integer",
+					description: "Top gaps to list, default 5, max 20."
+				}
+			}
+		}
+	},
+	{
+		name: "rank_empty_days_by_month",
+		description: "Rank months by how many calendar days had no matching transaction (default: expenses). Returns the month with the most empty days, plus a ranking. Use for \"which month had the most days without expenses\", \"luna cu cele mai multe zile fără cheltuieli\". Exact from every row; do not guess from monthly totals. Optional categories filter. Window starts at the first month with data unless from is set; the current month only counts days up to today.",
+		parameters: {
+			type: "object",
+			properties: {
+				kind: {
+					type: "string",
+					enum: [
+						"expense",
+						"income",
+						"any"
+					],
+					description: "Which rows count. Default expense."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids to restrict which transactions count."
+				},
+				from: {
+					type: "string",
+					description: "Start YYYY-MM or YYYY-MM-DD. Default: first month with data."
+				},
+				to: {
+					type: "string",
+					description: "End YYYY-MM or YYYY-MM-DD. Default: today."
+				},
+				limit: {
+					type: "integer",
+					description: "Top months to list, default 12, max 36."
+				}
+			}
+		}
+	}
+];
+var expenseToolExecutors = {
+	suggest_category: suggestCategory,
+	prepare_transaction: prepareTransaction,
+	list_category_tags: listCategoryTags,
+	find_similar_expenses: findSimilarExpenses,
+	detect_recurring: detectRecurring,
+	find_spending_gaps: findSpendingGaps,
+	rank_empty_days_by_month: rankEmptyDaysByMonth
+};
+var EXPENSE_TOOL_LABELS = {
+	suggest_category: "Suggesting a category",
+	prepare_transaction: "Preparing the expense",
+	list_category_tags: "Listing category tags",
+	find_similar_expenses: "Finding similar expenses",
+	detect_recurring: "Detecting recurring expenses",
+	find_spending_gaps: "Finding the longest gap without transactions",
+	rank_empty_days_by_month: "Ranking months by empty days"
+};
+// src/ai/tools/goalTools.ts
+init_familyTools();
+init_model$2();
+init_config();
+init_data();
+var MOVEMENT_COLUMNS = "month|amount|createdAt|sign";
+/** Stable English labels for excluded cats (ids 2,4,11,13). */
+var EXCLUDED_ID_ORDER = [
+	"2",
+	"4",
+	"11",
+	"13"
+];
+var clampLimit$2 = (value, fallback, max) => {
+	const n = Math.floor(Number(value));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+/** Essential monthly average from AI items — same rules as Goals page. */
+var averageEssentialSpendFromItems = (items, today = /* @__PURE__ */ new Date()) => {
+	const current = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}`;
+	const byMonth = /* @__PURE__ */ new Map();
+	for (const item of items) {
+		if (item.kind !== "expense") continue;
+		if (NON_ESSENTIAL_CATEGORY_IDS.has(String(item.cat ?? ""))) continue;
+		if (!item.month || item.month >= current) continue;
+		if (!Number.isFinite(item.amount) || item.amount <= 0) continue;
+		byMonth.set(item.month, (byMonth.get(item.month) || 0) + item.amount);
+	}
+	if (!byMonth.size) return 0;
+	let total = 0;
+	for (const value of byMonth.values()) total += value;
+	return total / byMonth.size;
+};
+var excludedLabels = () => EXCLUDED_ID_ORDER.map((id) => categoryLabel(id)).filter(Boolean);
+var ledgerTotals = (contributions) => {
+	let deposits = 0;
+	let withdrawals = 0;
+	for (const entry of contributions) if (entry.amount > 0) deposits += entry.amount;
+	else withdrawals += Math.abs(entry.amount);
+	return {
+		deposits,
+		withdrawals
+	};
+};
+var requireFund = (ctx) => {
+	if (!ctx.goalsEnabled || !ctx.emergencyFund) return { error: "Emergency fund is disabled" };
+	return ctx.emergencyFund;
+};
+var getEmergencyFund = (ctx, _args) => {
+	const fund = requireFund(ctx);
+	if ("error" in fund) return fund;
+	const avgSpend = averageEssentialSpendFromItems(ctx.items);
+	const target = resolveTarget(fund, avgSpend);
+	const covered = monthsCovered(fund.balance, avgSpend);
+	const ratio = progressRatio(fund.balance, target);
+	const eta = monthsToGoal(fund.balance, target, fund.monthlyContribution);
+	const left = Math.max(0, target - fund.balance);
+	const { deposits, withdrawals } = ledgerTotals(fund.contributions ?? []);
+	return {
+		balance: round(fund.balance),
+		targetMonths: fund.targetMonths,
+		target: round(target),
+		averageEssentialMonthlySpend: round(avgSpend),
+		monthsCovered: round(covered, 1),
+		progress: round(ratio, 4),
+		left: round(left),
+		etaMonths: eta == null ? null : round(eta, 1),
+		plannedMonthlyContribution: fund.monthlyContribution == null ? null : round(fund.monthlyContribution),
+		movementCount: fund.contributions?.length ?? 0,
+		depositsTotal: round(deposits),
+		withdrawalsTotal: round(withdrawals),
+		excludedCategories: excludedLabels(),
+		updatedAt: fund.updatedAt,
+		asOf: localToday()
+	};
+};
+var queryFundMovements = (ctx, args) => {
+	const fund = requireFund(ctx);
+	if ("error" in fund) return fund;
+	const month = typeof args.month === "string" && /^\d{4}-\d{2}$/.test(args.month) ? args.month : null;
+	const kind = args.kind === "deposit" || args.kind === "withdrawal" ? args.kind : "all";
+	const limit = clampLimit$2(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+	let rows = [...fund.contributions ?? []].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+	if (month) rows = rows.filter((entry) => entry.month === month);
+	if (kind === "deposit") rows = rows.filter((entry) => entry.amount > 0);
+	if (kind === "withdrawal") rows = rows.filter((entry) => entry.amount < 0);
+	const shown = rows.slice(0, limit);
+	const total = rows.reduce((sum, entry) => sum + entry.amount, 0);
+	return {
+		matched: rows.length,
+		total: round(total),
+		shown: shown.length,
+		truncated: rows.length > shown.length,
+		columns: MOVEMENT_COLUMNS,
+		rows: shown.map((entry) => {
+			const sign = entry.amount < 0 ? "withdrawal" : "deposit";
+			return `${entry.month}|${round(entry.amount)}|${entry.createdAt}|${sign}`;
+		}).join("\n")
+	};
+};
+/** Short DATA SUMMARY block when Goals is enabled. */
+var formatGoalsSummary = (fund, items) => {
+	const avgSpend = averageEssentialSpendFromItems(items);
+	const target = resolveTarget(fund, avgSpend);
+	const covered = monthsCovered(fund.balance, avgSpend);
+	const eta = monthsToGoal(fund.balance, target, fund.monthlyContribution);
+	const movements = fund.contributions?.length ?? 0;
+	const etaText = eta == null ? "unknown (set a planned monthly contribution)" : `${round(eta, 1)} mo`;
+	return [
+		"EMERGENCY FUND",
+		`Balance ${round(fund.balance)}; target ${round(target)} (${fund.targetMonths} mo essential spend); months covered ${round(covered, 1)}; time to goal ${etaText}; planned contribution ${fund.monthlyContribution == null ? "none" : round(fund.monthlyContribution)}; ledger movements ${movements}.`,
+		`Essential spend excludes: ${excludedLabels().join(", ") || "none"}.`,
+		"For exact ledger rows or fund status details, call get_emergency_fund or query_fund_movements."
+	].join("\n");
+};
+var goalToolDeclarations = [{
+	name: "get_emergency_fund",
+	description: "Emergency fund / Goals status: current balance, target, months covered, progress, time-to-goal, planned contribution, and deposit/withdrawal totals. Prefer this for \"how much have I saved\" or fund overview questions.",
+	parameters: {
+		type: "object",
+		properties: {}
+	}
+}, {
+	name: "query_fund_movements",
+	description: "Emergency fund ledger entries (deposits and withdrawals), newest first. Optional month and kind filters.",
+	parameters: {
+		type: "object",
+		properties: {
+			month: {
+				type: "string",
+				description: "YYYY-MM. Omit for all months."
+			},
+			kind: {
+				type: "string",
+				enum: [
+					"all",
+					"deposit",
+					"withdrawal"
+				],
+				description: "Default all."
+			},
+			limit: {
+				type: "integer",
+				description: "Max rows, default 50."
+			}
+		}
+	}
+}];
+var goalToolExecutors = {
+	get_emergency_fund: getEmergencyFund,
+	query_fund_movements: queryFundMovements
+};
+var GOAL_TOOL_LABELS = {
+	get_emergency_fund: "Checking the emergency fund",
+	query_fund_movements: "Looking up fund movements"
+};
+// src/ai/tools/loanTools.ts
+init_config();
+init_data();
+var loanParam = {
+	type: "string",
+	description: "Loan name from LOANS. Optional when the user has a single active loan."
+};
+var dateParam = (what) => ({
+	type: "string",
+	description: `${what} YYYY-MM-DD or YYYY-MM. Default today.`
+});
+var feeParams = {
+	feePercent: {
+		type: "number",
+		description: "Early repayment commission as % of the amount, if the bank charges one."
+	},
+	feeAmount: {
+		type: "number",
+		description: "Fixed early repayment commission."
+	}
+};
+var loanToolDeclarations = [
+	{
+		name: "simulate_extra_payment",
+		description: "What-if for one early/extra payment: interest saved, new payoff date and months saved (reduce_term), or the new lower installment (reduce_installment). Use for \"how much would I save if I prepay X\". For a prepayment plus another future change (rate, second extra), use simulate_loan_scenario instead.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				amount: {
+					type: "number",
+					description: "Extra payment amount."
+				},
+				date: dateParam("Payment date"),
+				strategy: {
+					type: "string",
+					enum: [
+						"compare",
+						"reduce_term",
+						"reduce_installment"
+					],
+					description: "Default compare (both)."
+				},
+				...feeParams
+			},
+			required: ["amount"]
+		}
+	},
+	{
+		name: "get_extra_payments_impact",
+		description: "Effect of the early payments the user already made: interest saved, payoff date with vs without them, months/time saved, installment now vs without them, and the contribution of each extra payment.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: {
+					type: "string",
+					description: "Loan name. Omit for every loan with extra payments."
+				},
+				includePlanned: {
+					type: "boolean",
+					description: "Also count planned (not yet made) extra payments. Default false."
+				},
+				perPayment: {
+					type: "boolean",
+					description: "List each extra payment. Default true."
+				}
+			}
+		}
+	},
+	{
+		name: "simulate_recurring_extra",
+		description: "What-if for paying an extra amount with every installment (or every N months), optionally plus a one-time payment: new payoff date, months saved, interest saved, total extra paid. If the user also wants a future rate change, use simulate_loan_scenario.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				extraAmount: {
+					type: "number",
+					description: "Extra paid each time."
+				},
+				everyMonths: {
+					type: "integer",
+					description: "1 = with every installment (default), 3 = quarterly, 12 = yearly."
+				},
+				from: dateParam("First extra payment on or after"),
+				until: {
+					type: "string",
+					description: "Stop extra payments after YYYY-MM-DD or YYYY-MM."
+				},
+				oneTimeAmount: { type: "number" },
+				oneTimeDate: dateParam("One-time payment date"),
+				...feeParams
+			},
+			required: ["extraAmount"]
+		}
+	},
+	{
+		name: "solve_loan_goal",
+		description: "Finds the amount needed for a goal: finish by a date (payoff_by), bring the installment down to a value (target_installment, one-time payment), or keep future interest under a value (max_future_interest). Answers \"how much extra per month to finish by 2030\".",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				goal: {
+					type: "string",
+					enum: [
+						"payoff_by",
+						"target_installment",
+						"max_future_interest"
+					]
+				},
+				targetDate: {
+					type: "string",
+					description: "For payoff_by: YYYY-MM-DD or YYYY-MM."
+				},
+				targetAmount: {
+					type: "number",
+					description: "For target_installment or max_future_interest."
+				},
+				method: {
+					type: "string",
+					enum: ["monthly_extra", "one_time"],
+					description: "Default monthly_extra; target_installment always uses one_time."
+				},
+				date: dateParam("One-time payment date / first monthly extra")
+			},
+			required: ["goal"]
+		}
+	},
+	{
+		name: "simulate_rate_change",
+		description: "What-if for a single new interest rate (variable rate change or refinancing): new installment, interest difference, payoff date; with refinanceFee also net saving and break-even months. keepInstallment keeps the current installment so the term changes instead. If the user also wants a future extra payment or a second rate change, use simulate_loan_scenario.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				rate: {
+					type: "number",
+					description: "New annual rate in %, e.g. 7.5."
+				},
+				date: dateParam("Effective date"),
+				keepInstallment: { type: "boolean" },
+				refinanceFee: {
+					type: "number",
+					description: "One-time cost of refinancing."
+				}
+			},
+			required: ["rate"]
+		}
+	},
+	{
+		name: "simulate_loan_scenario",
+		description: "What-if that applies two or more future events in date order on one loan schedule: extra payments, recurring extras, and rate changes. Use whenever the user combines changes (e.g. prepay 200k in Feb 2027 then rate 10% from June 2028). Do not call simulate_extra_payment and simulate_rate_change separately for a combined question — each of those starts from the current loan, so the results cannot be added together.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				events: {
+					type: "array",
+					description: "Future changes. Order does not matter; they are applied by date. Example: extra_payment 200000 on 2027-02, then rate_change 10 on 2028-06.",
+					items: {
+						type: "object",
+						properties: {
+							type: {
+								type: "string",
+								enum: [
+									"extra_payment",
+									"rate_change",
+									"recurring_extra"
+								]
+							},
+							date: dateParam("Event date"),
+							amount: {
+								type: "number",
+								description: "For extra_payment, the extra amount. For recurring_extra, extra each time."
+							},
+							strategy: {
+								type: "string",
+								enum: ["reduce_term", "reduce_installment"],
+								description: "For extra_payment. Omit to follow the top-level strategy."
+							},
+							rate: {
+								type: "number",
+								description: "For rate_change, new annual rate in %."
+							},
+							keepInstallment: {
+								type: "boolean",
+								description: "For rate_change: keep the installment in effect at that date so the term changes."
+							},
+							everyMonths: {
+								type: "integer",
+								description: "For recurring_extra. 1 = with every installment (default), 3 = quarterly, 12 = yearly."
+							},
+							until: {
+								type: "string",
+								description: "For recurring_extra: stop after YYYY-MM-DD or YYYY-MM."
+							},
+							...feeParams,
+							refinanceFee: {
+								type: "number",
+								description: "One-time cost of this rate change / refinancing."
+							}
+						},
+						required: ["type", "date"]
+					}
+				},
+				strategy: {
+					type: "string",
+					enum: [
+						"compare",
+						"reduce_term",
+						"reduce_installment"
+					],
+					description: "For extra payments that omit their own strategy. Default compare (both)."
+				}
+			},
+			required: ["events"]
+		}
+	},
+	{
+		name: "get_amortization_schedule",
+		description: "Schedule rows (installment, principal, interest, remaining) per payment or per year, plus milestones (25/50/75/100% principal repaid), the month principal starts to exceed interest, and the next installment split. Use for \"how much interest do I pay in 2027\" or \"how many installments are left\".",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				groupBy: {
+					type: "string",
+					enum: ["payment", "year"],
+					description: "Default payment."
+				},
+				from: {
+					type: "string",
+					description: "YYYY-MM-DD or YYYY-MM. Without from/to only unpaid rows."
+				},
+				to: {
+					type: "string",
+					description: "YYYY-MM-DD or YYYY-MM."
+				},
+				limit: {
+					type: "integer",
+					description: "Max rows, default 50."
+				}
+			}
+		}
+	},
+	{
+		name: "get_loan_progress",
+		description: "Loan progress at a date. progressPercent is the payment-progress bar on the loan page: money paid in installments divided by all installment money (fees excluded). It is not the count of installments. principalRepaidPercent is the share of principal repaid. The 25/50/75/100% dates under the bar on the loan page are principal milestones and match principalRepaidPercent, not progressPercent. targetPercent finds dates on progressPercent (the bar), not principal milestones. installmentsDueByDate / installmentsTotal is only a count and must not be presented as the bar. Use for \"what % will the bar show in May 2028\" or \"when does the bar reach 50%\".",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				date: {
+					type: "string",
+					description: "Date to evaluate: YYYY-MM-DD, YYYY-MM (end of that month) or YYYY (end of that year). Default today."
+				},
+				targetPercent: {
+					type: "number",
+					description: "Optional 1-100. Returns the date this progress % is reached."
+				}
+			}
+		}
+	},
+	{
+		name: "allocate_extra_payment",
+		description: "Ranks the active loans by the benefit of putting the same extra amount into each: interest saved, months saved, installment drop. Use for \"which loan should I prepay\".",
+		parameters: {
+			type: "object",
+			properties: {
+				amount: { type: "number" },
+				date: dateParam("Payment date")
+			},
+			required: ["amount"]
+		}
+	},
+	{
+		name: "compare_prepay_vs_invest",
+		description: "Prepaying a loan vs investing the same money at a given annual return until the original payoff date, the break-even return, and the user's average monthly surplus (income - expenses) for affordability.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: loanParam,
+				amount: { type: "number" },
+				annualReturn: {
+					type: "number",
+					description: "Expected yearly return in %, e.g. deposit 5."
+				},
+				taxPercent: {
+					type: "number",
+					description: "Tax on investment gains in %. Default 0."
+				},
+				date: dateParam("Payment/investment date")
+			},
+			required: ["amount", "annualReturn"]
+		}
+	}
+];
+var whole = (value) => Math.round(value);
+var clampLimit$1 = (value, fallback, max) => {
+	const n = Math.floor(Number(value));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+var fail = (error, extra = {}) => ({
+	error,
+	...extra
+});
+function resolveLoan(ctx, name, { activeOnly = true } = {}) {
+	if (!ctx.loans.length) return { error: { loans: 0 } };
+	const query = String(name || "").trim();
+	let snapshot;
+	if (!query) {
+		const active = ctx.loans.filter((loan) => loan.status === "active");
+		if (active.length === 1) snapshot = active[0];
+		else if (ctx.loans.length === 1) snapshot = ctx.loans[0];
+		else return { error: fail(`Name the loan. Available: ${ctx.loans.map((loan) => loan.name).join(", ")}`) };
+	} else {
+		const found = findLoans(ctx.loans, query);
+		if (found.error || found.loans.length !== 1) return { error: fail(found.error || "Loan not found", { ...found.loans.length > 1 && { matches: found.loans.map((loan) => loan.name) } }) };
+		snapshot = found.loans[0];
+	}
+	if (activeOnly && snapshot.status === "completed") return { error: fail(`${snapshot.name} is already paid off.`) };
+	const source = ctx.loanSources.get(snapshot.id);
+	const sim = source ? getLoanSimulator(source) : null;
+	if (!sim) return { error: fail(`${snapshot.name} has no start/end date, cannot build its schedule.`) };
+	return {
+		snapshot,
+		sim
+	};
+}
+var isError = (value) => "error" in value;
+/** YYYY-MM-DD as is; YYYY-MM becomes that month's installment date, or the 1st. */
+function parseDate(sim, value, fallback) {
+	if (value == null || value === "") return fallback;
+	const text = String(value).trim();
+	if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+	if (/^\d{4}-\d{2}$/.test(text)) {
+		const row = sim.baseline().rows.find((r) => !r.extra && r.date.startsWith(text));
+		return row ? row.date : `${text}-01`;
+	}
+	return null;
+}
+var endOfPeriod = (value) => {
+	if (value == null || value === "") return null;
+	const text = String(value).trim();
+	if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+	if (/^\d{4}-\d{2}$/.test(text)) {
+		const [y, m] = text.split("-").map(Number);
+		return `${text}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+	}
+	if (/^\d{4}$/.test(text)) return `${text}-12-31`;
+	return null;
+};
+var startOfPeriod = (value) => {
+	if (value == null || value === "") return null;
+	const text = String(value).trim();
+	if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
+	if (/^\d{4}-\d{2}$/.test(text)) return `${text}-01`;
+	if (/^\d{4}$/.test(text)) return `${text}-01-01`;
+	return null;
+};
+var feeOf = (args, amount) => {
+	if (typeof args.feeAmount === "number" && args.feeAmount > 0) return args.feeAmount;
+	if (typeof args.feePercent === "number" && args.feePercent > 0) return amount * args.feePercent / 100;
+	return 0;
+};
+var summarize = (result, after) => {
+	const next = after ? regularAfter(result, after) : nextRegular(result);
+	return {
+		payoffDate: result.payoffDate,
+		installmentsLeft: result.regularLeft,
+		nextInstallment: next ? whole(next.installment) : null,
+		futureInterest: whole(result.futureInterest),
+		lifetimeInterest: whole(result.totalInterest),
+		...result.balloon > 0 && { principalLeftAtContractEnd: whole(result.balloon) }
+	};
+};
+var timeSaved = (base, scenario) => ({
+	monthsSaved: monthsBetween(scenario.payoffDate, base.payoffDate),
+	daysSaved: daysBetween(scenario.payoffDate, base.payoffDate),
+	installmentsSaved: base.regularLeft - scenario.regularLeft
+});
+var hypotheticalPaid = (result) => result.rows.filter((row) => row.hypothetical).reduce((sum, row) => sum + row.installment, 0);
+var remainingNow = (sim) => {
+	const firstUnpaid = sim.baseline().rows.find((row) => !row.paid);
+	return firstUnpaid ? firstUnpaid.remaining + firstUnpaid.principal : 0;
+};
+var simulateExtraPayment = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const amount = Number(args.amount);
+	if (!(amount > 0)) return fail("amount must be positive");
+	const date = parseDate(sim, args.date, sim.defaultDate());
+	if (!date) return fail("date must be YYYY-MM-DD or YYYY-MM");
+	const strategy = String(args.strategy || "compare");
+	const fee = feeOf(args, amount);
+	const base = sim.baseline();
+	const payment = {
+		date,
+		amount
+	};
+	const describe = (s) => {
+		const result = sim.runExtra(payment, s);
+		const applied = result.applied[0];
+		const row = result.rows.find((r) => r.hypothetical && r.date === applied);
+		const saved = base.totalInterest - result.totalInterest;
+		const after = regularAfter(result, applied);
+		const before = regularAfter(base, applied);
+		return {
+			applied,
+			paysOffLoan: Boolean(row && row.remaining <= 1),
+			amountApplied: row ? whole(row.installment) : 0,
+			out: {
+				...summarize(result, applied),
+				interestSaved: whole(saved),
+				...fee > 0 && { netSaving: whole(saved - fee) },
+				...timeSaved(base, result),
+				...s === "reduce_installment" && { installmentDrop: before && after ? whole(before.installment - after.installment) : null }
+			}
+		};
+	};
+	const results = (strategy === "reduce_term" || strategy === "reduce_installment" ? [strategy] : ["reduce_term", "reduce_installment"]).map((s) => [s, describe(s)]);
+	const first = results[0][1];
+	return {
+		loan: snapshot.name,
+		currentRate: snapshot.currentRate,
+		amount: whole(amount),
+		appliedOn: first.applied,
+		...first.applied !== date && { note: "Moved one day after the scheduled installment, as banks apply it." },
+		paysOffLoan: first.paysOffLoan,
+		...first.paysOffLoan && { amountNeededToCloseLoan: first.amountApplied },
+		...fee > 0 && { fee: whole(fee) },
+		withoutExtraPayment: summarize(base, first.applied),
+		...Object.fromEntries(results.map(([s, r]) => [s, r.out]))
+	};
+};
+var extraPaymentsImpact = (ctx, args) => {
+	if (!ctx.loans.length) return { loans: 0 };
+	const includePlanned = args.includePlanned === true;
+	let targets;
+	if (args.loan) {
+		const resolved = resolveLoan(ctx, args.loan, { activeOnly: false });
+		if (isError(resolved)) return resolved.error;
+		targets = [resolved];
+	} else targets = ctx.loans.map((loan) => resolveLoan(ctx, loan.name, { activeOnly: false })).filter((r) => !isError(r));
+	const loans = targets.map(({ snapshot, sim }) => {
+		const actual = sim.run({ includePlanned });
+		const engineExtras = new Set(actual.rows.filter((row) => row.extra).map((row) => `${row.date}|${whole(row.installment)}`));
+		const isExtra = (item) => {
+			const amount = Number(item.fpi);
+			if (!(amount > 0) || !includePlanned && isPlannedItem(item)) return false;
+			const key = `${String(item.fdt || "").slice(0, 10)}|${whole(amount)}`;
+			return isEarlyPaymentFromApiItem(item) || engineExtras.has(key);
+		};
+		const extras = sim.source.items.filter(isExtra);
+		if (!extras.length) return {
+			loan: snapshot.name,
+			extraPayments: 0
+		};
+		const without = sim.run({
+			includePlanned,
+			excludeItem: isExtra
+		});
+		const firstExtra = extras.map((item) => String(item.fdt || "").slice(0, 10)).sort()[0];
+		const changesAfter = sim.source.items.some((item) => String(item.fdt || "").slice(0, 10) >= firstExtra && (item.fnra != null && item.fnra !== "" || item.fnp != null && item.fnp !== ""));
+		const nowNext = nextRegular(actual);
+		const withoutNext = nextRegular(without);
+		let perPayment;
+		if (args.perPayment !== false && extras.length <= 40) perPayment = extras.map((item) => {
+			const run = sim.run({
+				includePlanned,
+				excludeItem: (i) => i === item
+			});
+			return [
+				String(item.fdt || "").slice(0, 10),
+				whole(Number(item.fpi)),
+				whole(run.totalInterest - actual.totalInterest),
+				monthsBetween(actual.payoffDate, run.payoffDate),
+				isPlannedItem(item) ? "planned" : "paid"
+			].join("|");
+		}).sort().join("\n");
+		const regularTotal = (r) => r.rows.filter((row) => !row.extra).length;
+		return {
+			loan: snapshot.name,
+			status: snapshot.status,
+			extraPayments: extras.length,
+			totalExtraPaid: whole(extras.reduce((sum, item) => sum + Number(item.fpi), 0)),
+			interestSaved: whole(without.totalInterest - actual.totalInterest),
+			contractEnd: sim.endIso,
+			payoffWithExtras: actual.payoffDate,
+			payoffWithoutExtras: without.payoffDate,
+			monthsSaved: monthsBetween(actual.payoffDate, without.payoffDate),
+			daysSaved: daysBetween(actual.payoffDate, without.payoffDate),
+			installmentsSaved: regularTotal(without) - regularTotal(actual),
+			...snapshot.status !== "completed" && {
+				nextInstallmentNow: nowNext ? whole(nowNext.installment) : null,
+				nextInstallmentWithoutExtras: withoutNext ? whole(withoutNext.installment) : null
+			},
+			...perPayment && {
+				perPaymentColumns: "date|amount|interest saved by this payment alone|months saved by it alone|status",
+				perPayment
+			},
+			...changesAfter && { note: "There are installment/principal changes after the first extra payment; they are kept in both scenarios, so part of the benefit may show as a lower installment instead of a shorter term." }
+		};
+	});
+	return {
+		countsPlanned: includePlanned,
+		loans: loans.filter((loan) => args.loan || loan.extraPayments),
+		...!args.loan && loans.every((loan) => !loan.extraPayments) && { note: "No extra payments found." }
+	};
+};
+function recurringPayments(sim, amount, everyMonths, from, until) {
+	return sim.baseline().rows.filter((row) => !row.paid && !row.extra && row.date >= from && (!until || row.date <= until)).filter((_, index) => index % everyMonths === 0).map((row) => ({
+		date: row.date,
+		amount
+	}));
+}
+/** Average income, expenses and surplus over the last complete months. */
+function cashFlow(items) {
+	if (!items.length) return null;
+	const current = localToday().slice(0, 7);
+	const first = items[items.length - 1].month;
+	const byMonth = /* @__PURE__ */ new Map();
+	for (const item of items) {
+		const entry = byMonth.get(item.month) || {
+			income: 0,
+			expenses: 0
+		};
+		if (item.kind === "income") entry.income += item.amount;
+		else entry.expenses += item.amount;
+		byMonth.set(item.month, entry);
+	}
+	const average = (count) => {
+		let income = 0;
+		let expenses = 0;
+		let months = 0;
+		const [y, m] = current.split("-").map(Number);
+		for (let i = 1; i <= count; i++) {
+			const d = new Date(y, m - 1 - i, 1);
+			const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+			if (key < first) break;
+			const entry = byMonth.get(key);
+			income += entry?.income || 0;
+			expenses += entry?.expenses || 0;
+			months++;
+		}
+		if (!months) return null;
+		return {
+			months,
+			avgIncome: whole(income / months),
+			avgExpenses: whole(expenses / months),
+			avgSurplus: whole((income - expenses) / months)
+		};
+	};
+	return {
+		last3Months: average(3),
+		last12Months: average(12)
+	};
+}
+var simulateRecurringExtra = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const amount = Number(args.extraAmount);
+	if (!(amount > 0)) return fail("extraAmount must be positive");
+	const from = parseDate(sim, args.from, sim.defaultDate());
+	const until = endOfPeriod(args.until);
+	if (!from || args.until && !until) return fail("dates must be YYYY-MM-DD or YYYY-MM");
+	const everyMonths = clampLimit$1(args.everyMonths, 1, 24);
+	const payments = recurringPayments(sim, amount, everyMonths, from, until);
+	const oneTime = Number(args.oneTimeAmount);
+	if (oneTime > 0) {
+		const date = parseDate(sim, args.oneTimeDate, from);
+		if (!date) return fail("oneTimeDate must be YYYY-MM-DD or YYYY-MM");
+		payments.unshift({
+			date,
+			amount: oneTime
+		});
+	}
+	if (!payments.length) return fail("No installments left in that period.");
+	const base = sim.baseline();
+	const result = sim.run({ payments });
+	const extraPaid = hypotheticalPaid(result);
+	const saved = base.totalInterest - result.totalInterest;
+	const fee = feeOf(args, extraPaid);
+	const flow = cashFlow(ctx.items);
+	return {
+		loan: snapshot.name,
+		extraAmount: whole(amount),
+		everyMonths,
+		firstExtraOn: result.applied[oneTime > 0 ? 1 : 0] || result.applied[0],
+		...oneTime > 0 && {
+			oneTimeAmount: whole(oneTime),
+			oneTimeOn: result.applied[0]
+		},
+		extraPaymentsMade: result.rows.filter((row) => row.hypothetical).length,
+		totalExtraPaid: whole(extraPaid),
+		withoutExtra: summarize(base),
+		withExtra: summarize(result),
+		interestSaved: whole(saved),
+		...fee > 0 && {
+			fee: whole(fee),
+			netSaving: whole(saved - fee)
+		},
+		...timeSaved(base, result),
+		...flow?.last12Months && {
+			monthlyExtraVsAvgSurplus12m: flow.last12Months.avgSurplus ? `${round(amount / everyMonths / flow.last12Months.avgSurplus * 100, 1)}%` : "n/a",
+			cashFlow: flow
+		}
+	};
+};
+var solveLoanGoal = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const goal = String(args.goal || "");
+	const method = goal === "target_installment" ? "one_time" : String(args.method || "monthly_extra");
+	const date = parseDate(sim, args.date, sim.defaultDate());
+	if (!date) return fail("date must be YYYY-MM-DD or YYYY-MM");
+	const targetDate = endOfPeriod(args.targetDate);
+	const targetAmount = Number(args.targetAmount);
+	if (goal === "payoff_by" && !targetDate) return fail("payoff_by needs targetDate");
+	if (goal !== "payoff_by" && !(targetAmount >= 0 && args.targetAmount != null)) return fail(`${goal} needs targetAmount`);
+	if (![
+		"payoff_by",
+		"target_installment",
+		"max_future_interest"
+	].includes(goal)) return fail("goal must be payoff_by, target_installment or max_future_interest");
+	const base = sim.baseline();
+	const evaluate = (x) => {
+		if (x <= 0) return base;
+		if (method === "one_time") return sim.runExtra({
+			date,
+			amount: x
+		}, goal === "target_installment" ? "reduce_installment" : "reduce_term");
+		return sim.run({ payments: recurringPayments(sim, x, 1, date, null) });
+	};
+	const installmentOf = (result) => {
+		const after = regularAfter(result, result.applied[0] || addDays(date, -1));
+		return after ? after.installment : 0;
+	};
+	const met = (result) => {
+		if (goal === "payoff_by") return result.payoffDate <= targetDate;
+		if (goal === "target_installment") return installmentOf(result) <= targetAmount;
+		return result.futureInterest <= targetAmount;
+	};
+	const current = {
+		payoffDate: base.payoffDate,
+		nextInstallment: installmentOf(base) ? whole(installmentOf(base)) : null,
+		futureInterest: whole(base.futureInterest)
+	};
+	if (met(base)) return {
+		loan: snapshot.name,
+		goal,
+		alreadyMet: true,
+		current
+	};
+	let lo = 0;
+	let hi = Math.max(1, remainingNow(sim));
+	if (!met(evaluate(hi))) return {
+		loan: snapshot.name,
+		goal,
+		feasible: false,
+		current,
+		note: method === "monthly_extra" ? "Not reachable even by paying the whole balance with the first extra payment (target date too early)." : "Not reachable with a single payment on that date."
+	};
+	for (let i = 0; i < 32 && hi - lo > 1; i++) {
+		const mid = (lo + hi) / 2;
+		if (met(evaluate(mid))) hi = mid;
+		else lo = mid;
+	}
+	const step = hi > 1e3 ? 10 : 1;
+	const required = Math.ceil(hi / step) * step;
+	const result = evaluate(required);
+	return {
+		loan: snapshot.name,
+		goal,
+		method,
+		feasible: true,
+		requiredAmount: required,
+		...method === "monthly_extra" && {
+			meaning: "extra paid with every installment",
+			totalExtraPaid: whole(hypotheticalPaid(result))
+		},
+		from: result.applied[0],
+		current,
+		withPlan: {
+			payoffDate: result.payoffDate,
+			nextInstallment: installmentOf(result) ? whole(installmentOf(result)) : null,
+			futureInterest: whole(result.futureInterest)
+		},
+		interestSaved: whole(base.totalInterest - result.totalInterest),
+		...timeSaved(base, result)
+	};
+};
+var simulateRateChange = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const rate = Number(args.rate);
+	if (!(rate >= 0) || args.rate == null) return fail("rate must be a number >= 0");
+	const date = parseDate(sim, args.date, sim.defaultDate());
+	if (!date) return fail("date must be YYYY-MM-DD or YYYY-MM");
+	const keepInstallment = args.keepInstallment === true;
+	const fee = Number(args.refinanceFee) > 0 ? Number(args.refinanceFee) : 0;
+	const base = sim.baseline();
+	const result = sim.run({ rateChange: {
+		date,
+		rate,
+		keepInstallment
+	} });
+	const effective = result.rateDate || date;
+	const before = regularAfter(base, effective);
+	const after = regularAfter(result, effective);
+	const interestChange = result.totalInterest - base.totalInterest;
+	const monthlyChange = before && after ? after.installment - before.installment : 0;
+	return {
+		loan: snapshot.name,
+		currentRate: snapshot.currentRate,
+		newRate: rate,
+		effectiveFrom: effective,
+		keepInstallment,
+		...!keepInstallment && { note: "Installment recalculated so the loan still ends on its current payoff date." },
+		current: summarize(base, effective),
+		withNewRate: summarize(result, effective),
+		installmentChange: whole(monthlyChange),
+		interestChange: whole(interestChange),
+		...keepInstallment && { monthsChange: monthsBetween(base.payoffDate, result.payoffDate) },
+		...fee > 0 && {
+			refinanceFee: whole(fee),
+			netSaving: whole(-interestChange - fee),
+			breakEvenMonths: monthlyChange < 0 ? Math.ceil(fee / -monthlyChange) : null
+		}
+	};
+};
+var MAX_SCENARIO_EVENTS = 12;
+var asEventList = (value) => {
+	if (Array.isArray(value)) return value.filter((item) => item && typeof item === "object");
+	if (value && typeof value === "object") return [value];
+	return [];
+};
+var simulateLoanScenario = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const raw = asEventList(args.events);
+	if (raw.length < 2) return fail("Need at least two events (e.g. an extra payment and a later rate change).");
+	if (raw.length > MAX_SCENARIO_EVENTS) return fail(`At most ${MAX_SCENARIO_EVENTS} events in one scenario.`);
+	const topStrategy = String(args.strategy || "compare");
+	const parsed = [];
+	for (const item of raw) {
+		const type = String(item.type || "");
+		if (type !== "extra_payment" && type !== "rate_change" && type !== "recurring_extra") return fail("Each event type must be extra_payment, rate_change or recurring_extra.");
+		const date = parseDate(sim, item.date, sim.defaultDate());
+		if (!date) return fail("dates must be YYYY-MM-DD or YYYY-MM");
+		if (type === "extra_payment") {
+			const amount = Number(item.amount);
+			if (!(amount > 0)) return fail("extra_payment needs a positive amount");
+			const strategy = item.strategy === "reduce_term" || item.strategy === "reduce_installment" ? item.strategy : topStrategy === "reduce_term" || topStrategy === "reduce_installment" ? topStrategy : void 0;
+			parsed.push({
+				event: {
+					type,
+					date,
+					amount,
+					strategy
+				},
+				fee: feeOf(item, amount)
+			});
+		} else if (type === "rate_change") {
+			const rate = Number(item.rate);
+			if (!(rate >= 0) || item.rate == null) return fail("rate_change needs rate >= 0");
+			parsed.push({
+				event: {
+					type,
+					date,
+					rate,
+					keepInstallment: item.keepInstallment === true
+				},
+				fee: Number(item.refinanceFee) > 0 ? Number(item.refinanceFee) : 0
+			});
+		} else {
+			const amount = Number(item.amount ?? item.extraAmount);
+			if (!(amount > 0)) return fail("recurring_extra needs a positive amount");
+			const until = item.until ? endOfPeriod(item.until) : null;
+			if (item.until && !until) return fail("until must be YYYY-MM-DD or YYYY-MM");
+			parsed.push({
+				event: {
+					type,
+					date,
+					amount,
+					everyMonths: clampLimit$1(item.everyMonths, 1, 24),
+					until
+				},
+				fee: 0,
+				recurringFeeArgs: item
+			});
+		}
+	}
+	const compare = parsed.some((item) => item.event.type === "extra_payment" && !item.event.strategy);
+	const base = sim.baseline();
+	const bind = (strategy) => parsed.map(({ event }) => event.type === "extra_payment" && !event.strategy ? {
+		...event,
+		strategy
+	} : event);
+	const describe = (events) => {
+		const { result, steps } = sim.runSequence(events);
+		const saved = base.totalInterest - result.totalInterest;
+		const last = steps[steps.length - 1];
+		const usedSteps = /* @__PURE__ */ new Set();
+		const totalFee = parsed.reduce((sum, { event, fee, recurringFeeArgs }) => {
+			if (!recurringFeeArgs) return sum + fee;
+			const step = steps.find((s) => s.type === "recurring_extra" && !usedSteps.has(s) && s.date === event.date && s.amount === event.amount);
+			if (!step) return sum;
+			usedSteps.add(step);
+			return sum + feeOf(recurringFeeArgs, (step.amount || 0) * (step.extraPaymentsMade || 0));
+		}, 0);
+		return {
+			timeline: steps.map((step) => ({
+				event: step.type,
+				date: step.appliedOn || step.date,
+				...step.amount != null && { amount: whole(step.amount) },
+				...step.strategy && { strategy: step.strategy },
+				...step.extraPaymentsMade != null && { extraPaymentsMade: step.extraPaymentsMade },
+				...step.rate != null && {
+					rate: step.rate,
+					keepInstallment: step.keepInstallment
+				},
+				remaining: whole(step.remaining),
+				nextInstallment: step.nextInstallment != null ? whole(step.nextInstallment) : null,
+				payoffDate: step.payoffDate,
+				futureInterest: whole(step.futureInterest)
+			})),
+			...summarize(result, last?.appliedOn || last?.date),
+			interestSaved: whole(saved),
+			...totalFee > 0 && {
+				fees: whole(totalFee),
+				netSaving: whole(saved - totalFee)
+			},
+			...timeSaved(base, result)
+		};
+	};
+	const eventsSummary = parsed.map(({ event }) => {
+		if (event.type === "extra_payment") return `extra_payment ${whole(event.amount || 0)} on ${event.date}`;
+		if (event.type === "rate_change") return `rate_change ${event.rate}% on ${event.date}`;
+		return `recurring_extra ${whole(event.amount || 0)} every ${event.everyMonths || 1}m from ${event.date}`;
+	});
+	return {
+		loan: snapshot.name,
+		currentRate: snapshot.currentRate,
+		events: eventsSummary,
+		appliedInDateOrder: true,
+		withoutChanges: summarize(base),
+		...compare ? {
+			reduce_term: describe(bind("reduce_term")),
+			reduce_installment: describe(bind("reduce_installment"))
+		} : { withEvents: describe(parsed.map(({ event }) => event)) },
+		note: "Events are applied in date order on one schedule. A later rate change uses the remaining principal after earlier extra payments."
+	};
+};
+var amortizationSchedule = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan, { activeOnly: false });
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const base = sim.baseline();
+	const from = startOfPeriod(args.from);
+	const to = endOfPeriod(args.to);
+	if (args.from && !from || args.to && !to) return fail("from/to must be YYYY, YYYY-MM or YYYY-MM-DD");
+	const inRange = (date) => (!from || date >= from) && (!to || date <= to);
+	const rows = base.rows.filter((row) => from || to ? inRange(row.date) : !row.paid);
+	const limit = clampLimit$1(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+	const regular = base.rows.filter((row) => !row.extra);
+	const principal = snapshot.principal || (base.rows[0] ? base.rows[0].remaining + base.rows[0].principal : 0);
+	const milestones = [
+		25,
+		50,
+		75,
+		100
+	].map((percent) => {
+		const row = base.rows.find((r) => r.remaining <= Math.max(1, principal * (1 - percent / 100)));
+		return `${percent}%|${row ? row.date : "-"}|${row ? row.paid ? "reached" : "forecast" : "-"}`;
+	});
+	const crossover = regular.find((row) => row.principal >= row.interest);
+	const next = nextRegular(base);
+	let table;
+	if (args.groupBy === "year") {
+		const years = /* @__PURE__ */ new Map();
+		for (const row of rows) {
+			const key = row.date.slice(0, 4);
+			const y = years.get(key) || {
+				n: 0,
+				inst: 0,
+				p: 0,
+				i: 0,
+				fee: 0,
+				paid: 0,
+				end: 0
+			};
+			y.n++;
+			y.inst += row.installment;
+			y.p += row.principal;
+			y.i += row.interest;
+			y.fee += row.fee;
+			if (row.paid) y.paid++;
+			y.end = row.remaining;
+			years.set(key, y);
+		}
+		table = {
+			columns: "year|payments|paid total|principal|interest|fees|status|remaining at year end",
+			rows: [...years.entries()].slice(0, limit).map(([year, y]) => [
+				year,
+				y.n,
+				whole(y.inst),
+				whole(y.p),
+				whole(y.i),
+				whole(y.fee),
+				y.paid === y.n ? "paid" : y.paid ? "partly paid" : "forecast",
+				whole(y.end)
+			].join("|")).join("\n")
+		};
+	} else {
+		const shown = rows.slice(0, limit);
+		table = {
+			matched: rows.length,
+			truncated: rows.length > shown.length,
+			columns: "date|installment|principal|interest|remaining|rate%|status",
+			rows: shown.map((row) => [
+				row.date,
+				whole(row.installment),
+				whole(row.principal),
+				whole(row.interest),
+				whole(row.remaining),
+				row.rate,
+				`${row.paid ? "paid" : "forecast"}${row.extra ? " extra" : ""}`
+			].join("|")).join("\n")
+		};
+	}
+	return {
+		loan: snapshot.name,
+		contractEnd: sim.endIso,
+		projectedPayoff: base.payoffDate,
+		installmentsLeft: base.regularLeft,
+		interestPaidSoFar: whole(base.rows.filter((r) => r.paid).reduce((s, r) => s + r.interest, 0)),
+		futureInterest: whole(base.futureInterest),
+		lifetimeInterest: whole(base.totalInterest),
+		...next && { nextInstallmentSplit: `${next.date}: ${whole(next.installment)} = principal ${whole(next.principal)} + interest ${whole(next.interest)} (${round(next.interest / next.installment * 100, 1)}% interest)` },
+		principalExceedsInterestFrom: crossover ? `${crossover.date} (${crossover.paid ? "reached" : "forecast"})` : "never in the current schedule",
+		milestonesColumns: "principal repaid|date|status",
+		milestones: milestones.join("\n"),
+		...table
+	};
+};
+var loanProgress = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan, { activeOnly: false });
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const today = localToday();
+	const asOf = args.date ? endOfPeriod(args.date) : today;
+	if (!asOf) return fail("date must be YYYY, YYYY-MM or YYYY-MM-DD");
+	const targetPercent = args.targetPercent == null ? null : Number(args.targetPercent);
+	if (targetPercent != null && !(targetPercent > 0 && targetPercent <= 100)) return fail("targetPercent must be between 0 and 100");
+	const base = sim.baseline();
+	const rows = [...base.rows].sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+	if (!rows.length) return fail(`${snapshot.name} has no schedule rows.`);
+	const point = progressAtDate(sim, snapshot.status === "completed" ? "9999-12-31" : asOf, snapshot.principal);
+	if (!point) return fail(`${snapshot.name} has no schedule rows.`);
+	const total = rows.reduce((sum, row) => sum + row.installment, 0) + base.balloon;
+	const clamp = (value) => Math.max(0, Math.min(100, value));
+	const round1 = (value) => round(value, 2);
+	let reached = null;
+	if (targetPercent != null) {
+		let paid = 0;
+		for (const row of rows) {
+			paid += row.installment;
+			const progress = total > 0 ? clamp(paid / total * 100) : 0;
+			if (progress + 1e-9 >= targetPercent) {
+				reached = {
+					date: row.date,
+					progress: round1(progress)
+				};
+				break;
+			}
+		}
+		if (!reached && rows.length) reached = {
+			date: base.payoffDate,
+			progress: 100
+		};
+	}
+	return {
+		loan: snapshot.name,
+		status: snapshot.status,
+		asOf,
+		isFuture: asOf > today,
+		progressPercent: point.progressPercent,
+		principalRepaidPercent: point.principalRepaidPercent,
+		remainingPrincipalAtDate: point.remainingPrincipal,
+		remainingInterestAtDate: point.remainingInterest,
+		dailyInterestAtDate: point.dailyInterest,
+		rateAtDate: point.rate,
+		installmentsDueByDate: point.installmentsDue,
+		installmentsAlreadyPaid: point.installmentsAlreadyPaid,
+		installmentsTotal: point.installmentsTotal,
+		...snapshot.status === "active" && { progressOnLoanPageToday: snapshot.progress },
+		contractEnd: sim.endIso,
+		projectedPayoff: base.payoffDate,
+		...reached && {
+			targetPercent,
+			targetReachedOn: reached.date
+		},
+		note: "progressPercent is the bar on the loan page: sum of installment amounts up to the date, divided by the sum of every installment amount (fees excluded). Do not equate it with installmentsDueByDate / installmentsTotal. principalRepaidPercent is principal repaid; the 25/50/75/100% dates on the loan page match it. A future date assumes every scheduled installment is paid on time, with no new rate change or extra payment beyond those already on the loan."
+	};
+};
+var allocateExtraPayment = (ctx, args) => {
+	const amount = Number(args.amount);
+	if (!(amount > 0)) return fail("amount must be positive");
+	const active = ctx.loans.filter((loan) => loan.status === "active");
+	if (!active.length) return fail("No active loans.");
+	const rows = active.map((loan) => resolveLoan(ctx, loan.name)).filter((r) => !isError(r)).map(({ snapshot, sim }) => {
+		const date = parseDate(sim, args.date, sim.defaultDate()) || sim.defaultDate();
+		const base = sim.baseline();
+		const term = sim.runExtra({
+			date,
+			amount
+		}, "reduce_term");
+		const inst = sim.runExtra({
+			date,
+			amount
+		}, "reduce_installment");
+		const applied = term.applied[0];
+		const before = regularAfter(base, applied);
+		const after = regularAfter(inst, applied);
+		const balance = remainingNow(sim);
+		return {
+			name: snapshot.name,
+			rate: snapshot.currentRate,
+			balance,
+			termSaved: base.totalInterest - term.totalInterest,
+			months: monthsBetween(term.payoffDate, base.payoffDate),
+			instSaved: base.totalInterest - inst.totalInterest,
+			drop: before && after ? before.installment - after.installment : 0,
+			paysOff: amount >= balance
+		};
+	}).sort((a, b) => b.termSaved - a.termSaved);
+	return {
+		amount: whole(amount),
+		columns: "loan|current rate%|remaining principal|interest saved (shorter term)|months saved|interest saved (lower installment)|installment drop|pays off loan",
+		rows: rows.map((r) => [
+			r.name,
+			r.rate,
+			whole(r.balance),
+			whole(r.termSaved),
+			r.months,
+			whole(r.instSaved),
+			whole(r.drop),
+			r.paysOff ? "yes" : "no"
+		].join("|")).join("\n"),
+		bestForInterest: rows[0]?.name,
+		bestForMonthlyCashFlow: [...rows].sort((a, b) => b.drop - a.drop)[0]?.name,
+		highestRate: [...rows].sort((a, b) => b.rate - a.rate)[0]?.name,
+		note: "Total interest saved favours long loans; the highest-rate loan gives the best saving per year. Mention both when they differ."
+	};
+};
+var comparePrepayVsInvest = (ctx, args) => {
+	const resolved = resolveLoan(ctx, args.loan);
+	if (isError(resolved)) return resolved.error;
+	const { snapshot, sim } = resolved;
+	const amount = Number(args.amount);
+	const annualReturn = Number(args.annualReturn);
+	if (!(amount > 0)) return fail("amount must be positive");
+	if (!Number.isFinite(annualReturn)) return fail("annualReturn must be a number");
+	const tax = Math.min(100, Math.max(0, Number(args.taxPercent) || 0)) / 100;
+	const date = parseDate(sim, args.date, sim.defaultDate());
+	if (!date) return fail("date must be YYYY-MM-DD or YYYY-MM");
+	const base = sim.baseline();
+	const prepay = sim.runExtra({
+		date,
+		amount
+	}, "reduce_term");
+	const horizon = base.payoffDate;
+	const horizonMonths = Math.max(0, monthsBetween(date, horizon));
+	const freed = base.rows.filter((row) => !row.paid && !row.extra && row.date > prepay.payoffDate);
+	const grow = (value, months, yearly) => {
+		return value + (value * Math.pow(1 + yearly / 100 / 12, months) - value) * (1 - tax);
+	};
+	const prepayWealth = (yearly) => freed.reduce((sum, row) => sum + grow(row.installment, Math.max(0, monthsBetween(row.date, horizon)), yearly), 0);
+	const investWealth = (yearly) => grow(amount, horizonMonths, yearly);
+	let breakEven = null;
+	if (prepayWealth(0) > investWealth(0) && prepayWealth(100) < investWealth(100)) {
+		let lo = 0;
+		let hi = 100;
+		for (let i = 0; i < 40; i++) {
+			const mid = (lo + hi) / 2;
+			if (prepayWealth(mid) > investWealth(mid)) lo = mid;
+			else hi = mid;
+		}
+		breakEven = round((lo + hi) / 2, 2);
+	}
+	const a = prepayWealth(annualReturn);
+	const b = investWealth(annualReturn);
+	return {
+		loan: snapshot.name,
+		loanRate: snapshot.currentRate,
+		amount: whole(amount),
+		annualReturn,
+		taxPercent: tax * 100,
+		horizon: `${date}..${horizon} (${horizonMonths} months, original payoff)`,
+		prepay: {
+			interestSaved: whole(base.totalInterest - prepay.totalInterest),
+			newPayoffDate: prepay.payoffDate,
+			monthsSaved: monthsBetween(prepay.payoffDate, horizon),
+			wealthAtHorizon: whole(a),
+			explanation: "freed installments invested at the same return after the loan closes"
+		},
+		invest: { wealthAtHorizon: whole(b) },
+		better: a >= b ? "prepay" : "invest",
+		difference: whole(Math.abs(a - b)),
+		breakEvenReturnPercent: breakEven,
+		cashFlow: cashFlow(ctx.items),
+		caveat: "Prepaid money is no longer available; keep an emergency fund. Investment returns are not guaranteed."
+	};
+};
+var loanToolExecutors = {
+	simulate_extra_payment: simulateExtraPayment,
+	get_extra_payments_impact: extraPaymentsImpact,
+	simulate_recurring_extra: simulateRecurringExtra,
+	solve_loan_goal: solveLoanGoal,
+	simulate_rate_change: simulateRateChange,
+	simulate_loan_scenario: simulateLoanScenario,
+	get_amortization_schedule: amortizationSchedule,
+	get_loan_progress: loanProgress,
+	allocate_extra_payment: allocateExtraPayment,
+	compare_prepay_vs_invest: comparePrepayVsInvest
+};
+var LOAN_TOOL_LABELS = {
+	simulate_extra_payment: "Simulating an extra payment",
+	get_extra_payments_impact: "Measuring extra payments",
+	simulate_recurring_extra: "Simulating extra payments",
+	solve_loan_goal: "Solving the loan goal",
+	simulate_rate_change: "Simulating a rate change",
+	simulate_loan_scenario: "Simulating combined loan changes",
+	get_amortization_schedule: "Reading the schedule",
+	get_loan_progress: "Calculating loan progress",
+	allocate_extra_payment: "Comparing loans",
+	compare_prepay_vs_invest: "Comparing prepay and invest"
+};
+// src/ai/tools/netWorthTools.ts
+init_data();
+var ASSET_COLUMNS = "name|kind|value";
+var LOAN_COLUMNS = "name|status|remainingPrincipal|remainingInterest|totalLeft";
+var FORMULA = "netWorth = assets - liabilities. assets = custom assets (+ emergency fund when Goals is enabled). liabilities = remaining principal + remaining interest of every unfinished loan.";
+/** Asset names are free text the user typed, so they follow the description-sharing setting. */
+var assetName = (name, kind, share) => share ? name.replace(/\|/g, "/").replace(/\s+/g, " ") : kind;
+var getNetWorth = (ctx, _args) => {
+	if (!ctx.netWorthEnabled || !ctx.netWorth) return { error: "Net worth is disabled" };
+	const snapshot = ctx.netWorth;
+	const openLoans = snapshot.loans.filter((loan) => loan.remaining > 0);
+	return {
+		netWorth: snapshot.netWorth,
+		assets: snapshot.assets,
+		liabilities: snapshot.liabilities,
+		emergencyFundIncluded: ctx.goalsEnabled,
+		emergencyFund: ctx.goalsEnabled ? snapshot.emergencyFund : null,
+		customAssetsTotal: snapshot.customAssetsTotal,
+		customAssetCount: snapshot.customAssets.length,
+		assetColumns: ASSET_COLUMNS,
+		assetRows: snapshot.customAssets.map((asset) => `${assetName(asset.name, asset.kind, ctx.shareDescriptions)}|${asset.kind}|${round(asset.value)}`).join("\n"),
+		openLoanCount: openLoans.length,
+		loanColumns: LOAN_COLUMNS,
+		loanRows: openLoans.map((loan) => `${loan.name.replace(/\|/g, "/")}|${loan.status}|${round(loan.principal)}|${round(loan.interest)}|${round(loan.remaining)}`).join("\n"),
+		liabilitiesComplete: ctx.loansLoaded,
+		formula: FORMULA,
+		asOf: localToday()
+	};
+};
+/** Short DATA SUMMARY block when Net Worth is enabled. */
+var formatNetWorthSummary = (snapshot, options) => {
+	const lines = ["NET WORTH", `${[
+		`net worth ${round(snapshot.netWorth)}`,
+		`assets ${round(snapshot.assets)} (${options.goalsEnabled ? `emergency fund ${round(snapshot.emergencyFund)}, ` : "emergency fund not counted because Goals is off, "}custom assets ${round(snapshot.customAssetsTotal)} in ${snapshot.customAssets.length} item${snapshot.customAssets.length === 1 ? "" : "s"})`,
+		`liabilities ${round(snapshot.liabilities)} (remaining loan principal + interest)`
+	].join("; ")}.`];
+	if (!options.loansLoaded) lines.push("Loans are still loading, so liabilities may be incomplete.");
+	lines.push("For the asset and loan breakdown, call get_net_worth. It matches the Net Worth page.");
+	return lines.join("\n");
+};
+var netWorthToolDeclarations = [{
+	name: "get_net_worth",
+	description: "Net worth overview: net worth, total assets, total liabilities, the emergency fund (only when Goals is enabled), custom assets (property, vehicle, other) and the remaining principal and interest per open loan. Prefer this for \"what is my net worth\", \"what do I own vs owe\" or asset/liability questions.",
+	parameters: {
+		type: "object",
+		properties: {}
+	}
+}];
+var netWorthToolExecutors = { get_net_worth: getNetWorth };
+var NET_WORTH_TOOL_LABELS = { get_net_worth: "Checking your net worth" };
+// src/ai/tools/definitions.ts
+var filterProperties = {
+	kind: {
+		type: "string",
+		enum: [
+			"expense",
+			"income",
+			"all"
+		],
+		description: "Default expense."
+	},
+	from: {
+		type: "string",
+		description: "Start date YYYY-MM-DD or YYYY-MM, inclusive."
+	},
+	to: {
+		type: "string",
+		description: "End date YYYY-MM-DD or YYYY-MM, inclusive."
+	},
+	categories: {
+		type: "array",
+		items: { type: "string" },
+		description: "Category ids from CATEGORIES."
+	},
+	text: {
+		type: "string",
+		description: "Case/diacritics-insensitive substring of the description, e.g. \"kaufland\" or \"#lunch\"."
+	},
+	minAmount: { type: "number" },
+	maxAmount: { type: "number" }
+};
+var coreToolDeclarations = [
+	{
+		name: "aggregate",
+		description: "Exact totals grouped by a dimension, with optional filters. Prefer this over query_transactions.",
+		parameters: {
+			type: "object",
+			properties: {
+				groupBy: {
+					type: "string",
+					enum: [
+						"month",
+						"year",
+						"category",
+						"description",
+						"hashtag",
+						"weekday",
+						"day"
+					]
+				},
+				...filterProperties,
+				sort: {
+					type: "string",
+					enum: [
+						"total_desc",
+						"count_desc",
+						"key_asc",
+						"key_desc"
+					]
+				},
+				limit: {
+					type: "integer",
+					description: "Max groups, default 60."
+				}
+			},
+			required: ["groupBy"]
+		}
+	},
+	{
+		name: "query_transactions",
+		description: "Individual records matching filters. Use only when single items are needed.",
+		parameters: {
+			type: "object",
+			properties: {
+				...filterProperties,
+				sort: {
+					type: "string",
+					enum: [
+						"date_desc",
+						"date_asc",
+						"amount_desc",
+						"amount_asc"
+					]
+				},
+				limit: {
+					type: "integer",
+					description: "Max rows, default 50."
+				}
+			}
+		}
+	},
+	{
+		name: "get_month_summary",
+		description: "Totals, income, savings, per-category spend vs previous 3/12 month averages, biggest expenses and, for the current month, a projection. Prefer this for month overviews that are not about budget caps. For \"am I on budget\" use get_budget_status instead.",
+		parameters: {
+			type: "object",
+			properties: { month: {
+				type: "string",
+				description: "YYYY-MM"
+			} },
+			required: ["month"]
+		}
+	},
+	{
+		name: "compare_periods",
+		description: "Per-category totals for two date ranges with absolute and % change.",
+		parameters: {
+			type: "object",
+			properties: {
+				aFrom: { type: "string" },
+				aTo: { type: "string" },
+				bFrom: { type: "string" },
+				bTo: { type: "string" },
+				kind: {
+					type: "string",
+					enum: ["expense", "income"]
+				}
+			},
+			required: [
+				"aFrom",
+				"aTo",
+				"bFrom",
+				"bTo"
+			]
+		}
+	},
+	...expenseToolDeclarations,
+	...budgetToolDeclarations
+];
+var loanReadDeclarations = [
+	{
+		name: "list_loans",
+		description: "Every loan plus its rate changes, payments, fees, principal changes and method changes. Same figures as the Loans page.",
+		parameters: {
+			type: "object",
+			properties: {}
+		}
+	},
+	{
+		name: "get_loan_detail",
+		description: "One loan: totals, current rate, interest saved by extra payments, the next unpaid schedule rows, and every rate change, payment or other event.",
+		parameters: {
+			type: "object",
+			properties: { loan: {
+				type: "string",
+				description: "Loan name from LOANS. Optional when the user has a single loan."
+			} }
+		}
+	},
+	{
+		name: "query_loan_payments",
+		description: "Loan events: payments, fees, rate changes, new principal, new recurring installment and method changes. Optional loan name and date range. Planned rows are marked. Newest first.",
+		parameters: {
+			type: "object",
+			properties: {
+				loan: {
+					type: "string",
+					description: "Loan name. Omit for all loans."
+				},
+				from: {
+					type: "string",
+					description: "Start date YYYY-MM-DD or YYYY-MM, inclusive."
+				},
+				to: {
+					type: "string",
+					description: "End date YYYY-MM-DD or YYYY-MM, inclusive."
+				},
+				limit: {
+					type: "integer",
+					description: "Max rows, default 50."
+				}
+			}
+		}
+	}
+];
+[
+	...coreToolDeclarations,
+	...loanReadDeclarations,
+	...loanToolDeclarations,
+	...goalToolDeclarations,
+	...netWorthToolDeclarations,
+	...familyToolDeclarations
+];
+/** Skip loan/goals/net-worth/family tools when disabled — fewer tokens, less model confusion. */
+var getToolDeclarations = ({ loansEnabled = false, hasLoans, goalsEnabled, hasFamily = false, netWorthEnabled = false }) => {
+	let list = [...coreToolDeclarations];
+	if (loansEnabled && hasLoans) list = [
+		...list,
+		...loanReadDeclarations,
+		...loanToolDeclarations
+	];
+	if (goalsEnabled) list = [...list, ...goalToolDeclarations];
+	if (netWorthEnabled) list = [...list, ...netWorthToolDeclarations];
+	if (hasFamily) list = [...list, ...familyToolDeclarations];
+	return list;
+};
+// src/ai/tools/executors.ts
+init_constants();
+init_utils();
+init_config();
+init_data();
+init_familyTools();
+var WEEKDAYS = [
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday"
+];
+var clampLimit = (value, fallback, max) => {
+	const n = Math.floor(Number(value));
+	return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
+};
+var startOf = (value) => value && value.length === 7 ? `${value}-01` : value;
+var endOf = (value) => value && value.length === 7 ? `${value}-31` : value;
+var applyFilters = (items, args) => {
+	const kind = args.kind || "expense";
+	const from = startOf(args.from);
+	const to = endOf(args.to);
+	const cats = Array.isArray(args.categories) ? args.categories.map(String) : null;
+	const text = args.text ? normalizeText(String(args.text)) : "";
+	const min = typeof args.minAmount === "number" ? args.minAmount : null;
+	const max = typeof args.maxAmount === "number" ? args.maxAmount : null;
+	return items.filter((i) => (kind === "all" || i.kind === kind) && (!from || i.date >= from) && (!to || i.date <= to) && (!cats || cats.includes(i.cat)) && (!text || i.search.includes(text)) && (min === null || i.amount >= min) && (max === null || i.amount <= max));
+};
+var formatRow = (i, share) => [
+	i.date,
+	round(i.amount),
+	i.kind === "income" ? "income" : i.cat,
+	visibleDescription(i.desc, share)
+].join("|");
+var formatLabeledRow = (i, share) => [
+	i.date,
+	round(i.amount),
+	i.kind === "income" ? "income" : categoryLabel(i.cat),
+	visibleDescription(i.desc, share)
+].join("|");
+var queryTransactions = ({ items, shareDescriptions }, args) => {
+	const matched = applyFilters(items, args);
+	const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+	const sorted = [...matched];
+	switch (args.sort) {
+		case "date_asc":
+			sorted.reverse();
+			break;
+		case "amount_desc":
+			sorted.sort((a, b) => b.amount - a.amount);
+			break;
+		case "amount_asc": sorted.sort((a, b) => a.amount - b.amount);
+	}
+	const rows = sorted.slice(0, limit);
+	return {
+		matched: matched.length,
+		total: sumAmounts(matched),
+		shown: rows.length,
+		truncated: matched.length > rows.length,
+		columns: "date|amount|category id or income|description",
+		rows: rows.map((i) => formatRow(i, shareDescriptions)).join("\n")
+	};
+};
+var groupKeys = (item, groupBy) => {
+	switch (groupBy) {
+		case "year": return [item.date.slice(0, 4)];
+		case "category": return [item.kind === "income" ? "income" : `${item.cat}=${categoryLabel(item.cat)}`];
+		case "description": return [item.search.replace(/\s*#.*$/, "").trim() || item.search || "(empty)"];
+		case "hashtag": {
+			const tags = extractHashtags(item.desc).map((t) => `#${normalizeText(t)}`);
+			return tags.length ? tags : ["(no tag)"];
+		}
+		case "weekday": return [WEEKDAYS[(/* @__PURE__ */ new Date(`${item.date}T12:00:00`)).getDay()]];
+		case "day": return [item.date];
+		default: return [item.month];
+	}
+};
+var aggregate = ({ items, shareDescriptions }, args) => {
+	const groupBy = String(args.groupBy || "month");
+	if (groupBy === "description" && !shareDescriptions) return { error: "The user disabled sharing descriptions. Use hashtag or category instead." };
+	const matched = applyFilters(items, args);
+	const groups = /* @__PURE__ */ new Map();
+	for (const item of matched) for (const key of groupKeys(item, groupBy)) {
+		const group = groups.get(key) || {
+			total: 0,
+			count: 0
+		};
+		group.total += item.amount;
+		group.count++;
+		groups.set(key, group);
+	}
+	const entries = [...groups.entries()];
+	switch (args.sort) {
+		case "count_desc":
+			entries.sort((a, b) => b[1].count - a[1].count);
+			break;
+		case "key_asc":
+			entries.sort((a, b) => a[0].localeCompare(b[0]));
+			break;
+		case "key_desc":
+			entries.sort((a, b) => b[0].localeCompare(a[0]));
+			break;
+		default: entries.sort((a, b) => b[1].total - a[1].total);
+	}
+	const limit = clampLimit(args.limit, AI_LIMITS.toolGroupsDefault, AI_LIMITS.toolGroupsMax);
+	return {
+		matchedRecords: matched.length,
+		total: sumAmounts(matched),
+		groupCount: entries.length,
+		truncated: entries.length > limit,
+		columns: `${groupBy}|total|count|average`,
+		rows: entries.slice(0, limit).map(([key, g]) => `${key}|${round(g.total)}|${g.count}|${round(g.total / g.count)}`).join("\n")
+	};
+};
+var shiftMonth = (month, delta) => {
+	const [y, m] = month.split("-").map(Number);
+	const d = new Date(y, m - 1 + delta, 1);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+};
+var monthSummary = ({ items, shareDescriptions }, args) => {
+	const month = String(args.month || localToday().slice(0, 7)).slice(0, 7);
+	if (!/^\d{4}-\d{2}$/.test(month)) return { error: "month must be YYYY-MM" };
+	const firstMonth = items.length ? items[items.length - 1].month : month;
+	const inMonth = items.filter((i) => i.month === month);
+	const expenses = inMonth.filter((i) => i.kind === "expense");
+	const spent = sumAmounts(expenses);
+	const income = sumAmounts(inMonth.filter((i) => i.kind === "income"));
+	const averageOfPrevious = (count) => {
+		const months = [];
+		for (let i = 1; i <= count; i++) {
+			const m = shiftMonth(month, -i);
+			if (m >= firstMonth) months.push(m);
+		}
+		const perCat = /* @__PURE__ */ new Map();
+		let total = 0;
+		for (const i of items) if (i.kind === "expense" && months.includes(i.month)) {
+			total += i.amount;
+			perCat.set(i.cat, (perCat.get(i.cat) || 0) + i.amount);
+		}
+		const n = months.length || 1;
+		return {
+			total: round(total / n),
+			perCat: (cat) => round((perCat.get(cat) || 0) / n)
+		};
+	};
+	const avg3 = averageOfPrevious(3);
+	const avg12 = averageOfPrevious(12);
+	const byCat = /* @__PURE__ */ new Map();
+	for (const e of expenses) byCat.set(e.cat, (byCat.get(e.cat) || 0) + e.amount);
+	const [y, m] = month.split("-").map(Number);
+	const today = localToday();
+	const daysInMonth = new Date(y, m, 0).getDate();
+	const isCurrent = today.slice(0, 7) === month;
+	const daysElapsed = isCurrent ? parseInt(today.slice(8, 10)) : daysInMonth;
+	return {
+		month: `${monthNames[m - 1]} ${y}`,
+		spent,
+		income,
+		saved: round(income - spent),
+		expenseCount: expenses.length,
+		avgSpentPrev3Months: avg3.total,
+		avgSpentPrev12Months: avg12.total,
+		...isCurrent && {
+			daysElapsed,
+			daysInMonth,
+			linearProjection: round(spent / Math.max(daysElapsed, 1) * daysInMonth)
+		},
+		categoriesColumns: "category|spent|avgPrev3|avgPrev12",
+		categories: [...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([cat, total]) => `${cat}=${categoryLabel(cat)}|${round(total)}|${avg3.perCat(cat)}|${avg12.perCat(cat)}`).join("\n"),
+		biggestExpensesColumns: "date|amount|category|description",
+		biggestExpenses: [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5).map((i) => formatLabeledRow(i, shareDescriptions)).join("\n")
+	};
+};
+var comparePeriods = ({ items }, args) => {
+	const kind = args.kind === "income" ? "income" : "expense";
+	const a = applyFilters(items, {
+		kind,
+		from: args.aFrom,
+		to: args.aTo
+	});
+	const b = applyFilters(items, {
+		kind,
+		from: args.bFrom,
+		to: args.bTo
+	});
+	const keyOf = (i) => kind === "income" ? "income" : `${i.cat}=${categoryLabel(i.cat)}`;
+	const totals = /* @__PURE__ */ new Map();
+	const add = (item, period) => {
+		const entry = totals.get(keyOf(item)) || {
+			a: 0,
+			b: 0
+		};
+		entry[period] += item.amount;
+		totals.set(keyOf(item), entry);
+	};
+	a.forEach((item) => add(item, "a"));
+	b.forEach((item) => add(item, "b"));
+	const pct = (from, to) => from ? `${round((to - from) / from * 100, 1)}%` : "n/a";
+	const totalA = sumAmounts(a);
+	const totalB = sumAmounts(b);
+	return {
+		periodA: `${args.aFrom}..${args.aTo}`,
+		periodB: `${args.bFrom}..${args.bTo}`,
+		totalA,
+		totalB,
+		change: round(totalB - totalA),
+		changePct: pct(totalA, totalB),
+		columns: "category|A|B|B-A|change%",
+		rows: [...totals.entries()].sort((x, y) => Math.abs(y[1].b - y[1].a) - Math.abs(x[1].b - x[1].a)).map(([key, v]) => `${key}|${round(v.a)}|${round(v.b)}|${round(v.b - v.a)}|${pct(v.a, v.b)}`).join("\n")
+	};
+};
+var loanDetail = (ctx, args) => {
+	if (!ctx.loans.length) return { loans: 0 };
+	const found = findLoans(ctx.loans, String(args.loan || ""));
+	if (found.error && !found.loans.length) return { error: found.error };
+	if (found.error && found.loans.length > 1) return {
+		error: found.error,
+		matches: found.loans.map((loan) => loan.name)
+	};
+	const loan = found.loans[0];
+	return {
+		name: loan.name,
+		status: loan.status,
+		start: loan.start,
+		end: loan.end,
+		principal: loan.principal,
+		initialRate: loan.rate,
+		currentRate: loan.currentRate,
+		method: loan.method,
+		paymentDay: loan.paymentDay || null,
+		initialFee: loan.initialFee,
+		firstPayment: loan.firstPayment || null,
+		paid: loan.paid,
+		remainingPrincipal: loan.remainingPrincipal,
+		interestPaid: loan.interestPaid,
+		unpaidInterest: loan.unpaidInterest,
+		feesPaid: loan.fees,
+		progressPercent: loan.progress,
+		nextDate: loan.nextDate || null,
+		nextInstallment: loan.nextInstallment || null,
+		interestSavedByExtraPayments: loan.interestSaved,
+		projectedPayoff: loan.projectedEnd || null,
+		monthsAheadOfContract: loan.monthsAheadOfContract,
+		upcomingColumns: "date|installment|principal|interest|remaining principal",
+		upcoming: loan.upcoming.map((row) => `${row.date}|${row.installment}|${row.principal}|${row.interest}|${row.remaining}`).join("\n"),
+		eventsColumns: LOAN_EVENT_COLUMNS,
+		events: ctx.loanPayments.filter((payment) => payment.loanId === loan.id).slice().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0).map(formatLoanEvent).join("\n")
+	};
+};
+var queryLoanPayments = (ctx, args) => {
+	if (!ctx.loans.length) return { loans: 0 };
+	let rows = ctx.loanPayments;
+	if (args.loan) {
+		const found = findLoans(ctx.loans, String(args.loan));
+		if (found.error && found.loans.length !== 1) return found.loans.length ? {
+			error: found.error,
+			matches: found.loans.map((loan) => loan.name)
+		} : { error: found.error };
+		const ids = new Set(found.loans.map((loan) => loan.id));
+		rows = rows.filter((payment) => ids.has(payment.loanId));
+	}
+	const from = startOf(args.from);
+	const to = endOf(args.to);
+	rows = rows.filter((payment) => (!from || payment.date >= from) && (!to || payment.date <= to)).slice().sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
+	const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+	const shown = rows.slice(0, limit);
+	return {
+		matched: rows.length,
+		total: round(rows.reduce((sum, payment) => sum + payment.installment + payment.fee, 0)),
+		shown: shown.length,
+		truncated: rows.length > shown.length,
+		columns: LOAN_EVENT_COLUMNS,
+		rows: shown.map(formatLoanEvent).join("\n")
+	};
+};
+var executors = {
+	query_transactions: queryTransactions,
+	aggregate,
+	get_month_summary: monthSummary,
+	compare_periods: comparePeriods,
+	list_loans: (ctx) => ctx.loans.length ? { summary: formatLoansSummary(ctx.loans, ctx.loanPayments) } : { loans: 0 },
+	get_loan_detail: loanDetail,
+	query_loan_payments: queryLoanPayments,
+	...expenseToolExecutors,
+	...budgetToolExecutors,
+	...loanToolExecutors,
+	...goalToolExecutors,
+	...netWorthToolExecutors,
+	...familyToolExecutors
+};
+var executeTool = async (name, args, ctx) => {
+	const executor = executors[name];
+	if (!executor) return { error: `Unknown tool ${name}` };
+	try {
+		return await executor(ctx, args || {});
+	} catch (error) {
+		return { error: error.message };
+	}
+};
+({
+	...EXPENSE_TOOL_LABELS,
+	...BUDGET_TOOL_LABELS,
+	...LOAN_TOOL_LABELS,
+	...GOAL_TOOL_LABELS,
+	...NET_WORTH_TOOL_LABELS,
+	...FAMILY_TOOL_LABELS
+});
+// src/features/netWorth/loanLiabilities.ts
+init_mappers();
+init_utils();
+var roundWhole = (value) => Math.round(value);
+var paymentsForLoan = (loanId, payments) => {
+	return (payments || []).find((item) => item.loanId === loanId)?.data || [];
+};
+/** Actual (non-simulated) installment total paid — same rule as Loan detail. */
+var sumInstallmentsPaid = (items) => {
+	let sum = 0;
+	for (const item of items) {
+		if (Number(item.fisp ?? 0) !== 0) continue;
+		sum += parseFloat(String(item.fpi ?? "0")) || 0;
+	}
+	return sum;
+};
+var liability = (input) => {
+	const principal = roundWhole(Math.max(0, input.principal));
+	const interest = roundWhole(Math.max(0, input.interest));
+	return {
+		id: input.id,
+		name: input.name,
+		principal,
+		interest,
+		remaining: roundWhole(principal + interest),
+		status: input.status
+	};
+};
+/**
+* Amount still left to pay: remaining principal + remaining interest.
+* Matches Loan detail (total schedule − paid installments), excluding fees.
+*/
+var computeLoanLiabilities = (loans, payments) => {
+	if (!loans?.length) return [];
+	return loans.map((loan) => {
+		const status = getLoanStatus(loan.fls);
+		const name = String(loan.title || loan.id || "Loan");
+		const principalFallback = Math.max(0, parseFloat(String(loan.fp ?? "0")) || 0);
+		if (status === "completed") return liability({
+			id: loan.id,
+			name,
+			principal: 0,
+			interest: 0,
+			status
+		});
+		try {
+			const loanData = buildLoanDataFromApiLoan(loan);
+			if (!loanData) return liability({
+				id: loan.id,
+				name,
+				principal: principalFallback,
+				interest: 0,
+				status
+			});
+			const paymentItems = status === "pending" ? [] : paymentsForLoan(loan.id, payments);
+			const result = calculatePaydownOnly(loanData, buildEventsFromApiPayments(paymentItems));
+			const scheduleTotal = (result.sum_of_installments ?? 0) + (result.remaining_principal ?? 0) + (result.unpaid_interest ?? 0);
+			const installmentsPaid = sumInstallmentsPaid(paymentItems);
+			const leftToPay = Math.max(0, scheduleTotal - installmentsPaid);
+			const principalLeft = Math.max(0, status === "pending" ? result.effective_principal ?? principalFallback : result.remaining_principal_after_paid ?? result.remaining_principal ?? principalFallback);
+			const principal = Math.min(principalLeft, leftToPay);
+			const interest = Math.max(0, leftToPay - principal);
+			return liability({
+				id: loan.id,
+				name,
+				principal,
+				interest,
+				status
+			});
+		} catch {
+			return liability({
+				id: loan.id,
+				name,
+				principal: principalFallback,
+				interest: 0,
+				status
+			});
+		}
+	});
+};
+// src/integrations/assistantRuntime.ts
+init_data();
+init_familyTools();
+init_model$2();
+init_model$1();
+init_loanSort();
+init_catalog();
+init_data$1();
+init_fetchAllRows();
+init_requestScope();
+/** The app runs in the user's browser timezone; "today" must match it here. */
+var RUNTIME_TIME_ZONE = "Europe/Chisinau";
+process.env["TZ"] = RUNTIME_TIME_ZONE;
+var RuntimeError = class extends Error {
+	code;
+	constructor(code, message) {
+		super(message);
+		this.code = code;
+		this.name = "RuntimeError";
+	}
+};
+var CONTEXT_TOOL = "get_financial_context";
+/** Only useful with the in-app form, which an external assistant cannot open. */
+var EXCLUDED_TOOLS = /* @__PURE__ */ new Set(["prepare_transaction"]);
+var contextDeclaration = {
+	name: CONTEXT_TOOL,
+	description: "Call this first in a conversation. Returns the DATA SUMMARY the other tools refer to: TODAY, CURRENCY, CATEGORIES (ids and names), yearly and monthly totals and, when enabled, LOANS, EMERGENCY FUND, NET WORTH and FAMILY BUDGET. Summary amounts are rounded; use the other tools for exact figures.",
+	parameters: {
+		type: "object",
+		properties: {}
+	}
+};
+var unavailable = (what) => new RuntimeError("data_unavailable", `Could not load ${what}. Try again.`);
+var encrypted = () => new RuntimeError("encrypted_account", "This account uses end-to-end encryption, so its data cannot be read by external assistants. Use the assistant inside the Expenses app.");
+var loadProfile = async (supabase) => {
+	const { data, error } = await supabase.rpc("integration_profile");
+	const row = Array.isArray(data) ? data[0] : data;
+	if (error || !row) throw unavailable("the profile");
+	if (row.encryption_status && row.encryption_status !== "off") throw encrypted();
+	return row;
+};
+/** Every row of one table. Fails instead of returning partial data. */
+var loadRows = async ({ supabase, uid }, table, orderBy) => {
+	const { data, error } = await fetchAllRows((from, to) => {
+		let query = supabase.from(table).select("*").eq("user_id", uid);
+		for (const column of orderBy) query = query.order(column, { ascending: false });
+		return query.order("id").range(from, to);
+	});
+	if (error) throw unavailable(table);
+	if (data.some((row) => row.encrypted_payload)) throw encrypted();
+	return data;
+};
+var loadLoans = async (scope) => {
+	const [loanRows, paymentRows] = await Promise.all([loadRows(scope, "loans", ["created_at"]), loadRows(scope, "payments", ["fdt"])]);
+	const loans = loanRows.length ? processLoans(loanRows.map(loanFromRow)) : null;
+	return {
+		loans,
+		payments: (loans || []).map((loan) => ({
+			loanId: loan.id,
+			data: paymentRows.filter((row) => String(row.loan_id) === loan.id).map(paymentFromRow)
+		}))
+	};
+};
+/** Family context, or null without a household. Must run inside the scope. */
+var loadFamily = async (scope, items) => {
+	try {
+		scope.family = await loadFamilyData(scope.supabase, scope.uid);
+	} catch {
+		throw unavailable("the family budget");
+	}
+	return scope.family ? loadFamilyAiContext(items) : null;
+};
+/**
+* `supabase` must carry the user's own access token: RLS is what limits the
+* rows. `uid` must come from the verified token, never from the caller's input.
+*/
+var createAssistantRuntime = async (input) => {
+	const profile = await loadProfile(input.supabase);
+	const scope = {
+		uid: input.uid,
+		supabase: input.supabase,
+		tagCatalog: {
+			mode: profile.tag_mode === "custom" ? "custom" : "default",
+			custom: sanitizeMap(profile.custom_tags)
+		}
+	};
+	const loansEnabled = profile.loans_enabled === true;
+	const goalsEnabled = profile.goals_enabled === true;
+	const netWorthEnabled = profile.net_worth_enabled === true;
+	const shareDescriptions = profile.share_descriptions !== false;
+	const declarationsFor = (hasLoans, hasFamily) => [contextDeclaration, ...getToolDeclarations({
+		loansEnabled,
+		hasLoans,
+		goalsEnabled,
+		netWorthEnabled,
+		hasFamily
+	}).filter((tool) => !EXCLUDED_TOOLS.has(tool.name))];
+	const withoutFamily = new Set(declarationsFor(true, false).map((tool) => tool.name));
+	const buildContext = async (needsFamily) => {
+		const [transactionRows, loanData] = await Promise.all([loadRows(scope, "transactions", ["date", "created_at"]), loansEnabled ? loadLoans(scope) : Promise.resolve({
+			loans: null,
+			payments: []
+		})]);
+		const items = getAiItems(transactionRows.map(transactionFromRow));
+		const loanContext = buildLoanContext(loanData.loans, loanData.payments, shareDescriptions);
+		const emergencyFund = normalizeEmergencyFund(profile.emergency_fund ?? {});
+		const loansLoaded = loansEnabled && loanData.loans !== null;
+		const netWorth = netWorthEnabled ? buildNetWorth({
+			emergencyFund: goalsEnabled ? emergencyFund.balance : 0,
+			cash: 0,
+			customAssets: sanitizeNetWorthAssets(profile.net_worth_assets).items,
+			loans: loansEnabled ? computeLoanLiabilities(loanData.loans, loanData.payments) : []
+		}) : null;
+		const family = needsFamily ? await loadFamily(scope, items) : null;
+		const summary = () => [
+			buildDataSummary(items, profile.currency || "MDL", shareDescriptions),
+			loansEnabled ? loanContext.summary : "",
+			goalsEnabled ? formatGoalsSummary(emergencyFund, items) : "",
+			netWorth ? formatNetWorthSummary(netWorth, {
+				goalsEnabled,
+				loansLoaded
+			}) : "",
+			family ? formatFamilySummary(family) : ""
+		].filter(Boolean).join("\n\n");
+		return {
+			summary,
+			toolContext: {
+				items,
+				shareDescriptions,
+				loans: loanContext.snapshots,
+				loanPayments: loanContext.payments,
+				loanSources: loanContext.sources,
+				goalsEnabled,
+				emergencyFund: goalsEnabled ? emergencyFund : null,
+				family,
+				netWorthEnabled,
+				netWorth,
+				loansLoaded
+			}
+		};
+	};
+	const findTool = (name) => declarationsFor(true, true).find((tool) => tool.name === name) ?? null;
+	return {
+		listTools: () => runInScope(scope, async () => {
+			const [loanData, family] = await Promise.all([loansEnabled ? loadLoans(scope) : null, loadFamily(scope, [])]);
+			return declarationsFor(!!loanData?.loans?.length, !!family);
+		}),
+		findTool,
+		callTool: (name, args) => runInScope(scope, async () => {
+			if (!findTool(name)) throw new RuntimeError("unknown_tool", `Tool ${name} does not exist or is turned off for this account.`);
+			const isContext = name === CONTEXT_TOOL;
+			const { summary, toolContext } = await buildContext(isContext || !withoutFamily.has(name));
+			if (isContext) return {
+				today: localToday(),
+				currency: profile.currency || "MDL",
+				summary: summary()
+			};
+			return executeTool(name, args, toolContext);
+		})
+	};
+};
+export { CONTEXT_TOOL, RUNTIME_TIME_ZONE, RuntimeError, createAssistantRuntime };

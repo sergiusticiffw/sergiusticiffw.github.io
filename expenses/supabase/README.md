@@ -52,6 +52,10 @@ Run after init:
 9. [`migrations/20260328138000_payment_early_flag.sql`](migrations/20260328138000_payment_early_flag.sql) (`payments.fiep` — early/extra payment flag; Drupal-safe)
 10. [`migrations/20260328140000_family_tag_totals.sql`](migrations/20260328140000_family_tag_totals.sql) (hashtag aggregates for family tag filters — no partner descriptions)
 
+## External AI clients (ChatGPT, Gemini)
+
+Run [`migrations/20260328142000_external_ai_read_only.sql`](migrations/20260328142000_external_ai_read_only.sql) **before** enabling the Supabase OAuth server. Setup: [`docs/external-ai-integrations.md`](../../docs/external-ai-integrations.md).
+
 Family budget shows **combined totals per shared category** — not partner transaction lists. Each member keeps edit/delete on their own rows only.
 
 Then in the app (Supabase provider): **Profile → Family budget** to create a household, invite by email, set shared categories. Invitees join by signing in with that Google email. Budget rings get a **Personal | Family** toggle.

@@ -971,6 +971,24 @@ const translations = {
     'theme.amber': 'Amber',
 
     // Login
+    'oauthConsent.title': 'Connect {app}',
+    'oauthConsent.intro':
+      '{app} wants to read your Expenses data to answer your questions.',
+    'oauthConsent.account': 'Account',
+    'oauthConsent.redirect': 'Returns to',
+    'oauthConsent.canRead':
+      'It can read transactions, loans, goals, net worth and shared family data.',
+    'oauthConsent.cannot':
+      'It cannot add, change or delete anything, or see your API keys.',
+    'oauthConsent.approve': 'Allow',
+    'oauthConsent.deny': 'Do not allow',
+    'oauthConsent.signIn': 'Sign in to continue connecting an app.',
+    'oauthConsent.otherAccount':
+      'Expenses is signed in with a different account in this browser. Sign out there first, then start again.',
+    'oauthConsent.invalid':
+      'This request is invalid or has expired. Start again from the app you want to connect.',
+    'oauthConsent.failed': 'Something went wrong. Try again.',
+    'oauthConsent.framed': 'Open this page in its own tab to continue.',
     'login.pleaseLogin':
       'Please login using Google in order to access app functionality.',
     'login.errors': 'We have some errors',
@@ -2409,6 +2427,24 @@ const translations = {
     'theme.amber': 'Chihlimbar',
 
     // Login
+    'oauthConsent.title': 'Conectează {app}',
+    'oauthConsent.intro':
+      '{app} vrea să citească datele tale din Expenses ca să îți răspundă la întrebări.',
+    'oauthConsent.account': 'Cont',
+    'oauthConsent.redirect': 'Revine la',
+    'oauthConsent.canRead':
+      'Poate citi tranzacțiile, împrumuturile, obiectivele, averea netă și datele de familie partajate.',
+    'oauthConsent.cannot':
+      'Nu poate adăuga, modifica sau șterge nimic și nu îți poate vedea cheile API.',
+    'oauthConsent.approve': 'Permite',
+    'oauthConsent.deny': 'Nu permite',
+    'oauthConsent.signIn': 'Conectează-te ca să continui conectarea aplicației.',
+    'oauthConsent.otherAccount':
+      'În acest browser, Expenses este conectat cu alt cont. Deconectează-te mai întâi de acolo, apoi ia-o de la capăt.',
+    'oauthConsent.invalid':
+      'Cererea nu este validă sau a expirat. Ia-o de la capăt din aplicația pe care vrei să o conectezi.',
+    'oauthConsent.failed': 'Ceva nu a mers. Încearcă din nou.',
+    'oauthConsent.framed': 'Deschide pagina într-o filă separată ca să continui.',
     'login.pleaseLogin':
       'Te rog să te conectezi folosind Google pentru a accesa funcționalitatea aplicației.',
     'login.errors': 'Avem câteva erori',

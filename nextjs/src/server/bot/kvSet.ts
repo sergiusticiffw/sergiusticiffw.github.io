@@ -61,3 +61,11 @@ export async function kvSMembers(setKey: string): Promise<string[]> {
   if (result == null) return []
   return [String(result)]
 }
+
+/** Adds one to a counter that expires after `ttlSeconds`, and returns the new count. */
+export async function kvIncrWithTtl(key: string, ttlSeconds: number): Promise<number> {
+  const count = Number(await runRedisCommand<unknown>('incr', [key]))
+  if (!Number.isFinite(count)) throw new Error('Upstash Redis INCR: unexpected result')
+  if (count === 1) await runRedisCommand('expire', [key, ttlSeconds])
+  return count
+}
