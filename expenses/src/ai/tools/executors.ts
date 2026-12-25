@@ -28,7 +28,9 @@ import {
   type FamilyAiSnapshot,
 } from './familyTools';
 import { GOAL_TOOL_LABELS, goalToolExecutors } from './goalTools';
+import { INSIGHT_TOOL_LABELS, insightToolExecutors } from './insightTools';
 import { LOAN_TOOL_LABELS, loanToolExecutors } from './loanTools';
+import { PLANNING_TOOL_LABELS, planningToolExecutors } from './planningTools';
 import {
   NET_WORTH_TOOL_LABELS,
   netWorthToolExecutors,
@@ -108,8 +110,10 @@ const queryTransactions = ({ items, shareDescriptions }: ToolContext, args: Args
     total: sumAmounts(matched),
     shown: rows.length,
     truncated: matched.length > rows.length,
-    columns: 'date|amount|category id or income|description',
-    rows: rows.map((i) => formatRow(i, shareDescriptions)).join('\n'),
+    columns: `date|amount|category id or income|description${args.includeIds ? '|id' : ''}`,
+    rows: rows
+      .map((i) => formatRow(i, shareDescriptions) + (args.includeIds ? `|${i.id ?? ''}` : ''))
+      .join('\n'),
   };
 };
 
@@ -380,6 +384,8 @@ const executors: Record<
   query_loan_payments: queryLoanPayments,
   ...expenseToolExecutors,
   ...budgetToolExecutors,
+  ...insightToolExecutors,
+  ...planningToolExecutors,
   ...loanToolExecutors,
   ...goalToolExecutors,
   ...netWorthToolExecutors,
@@ -410,6 +416,8 @@ export const TOOL_LABELS: Record<string, string> = {
   query_loan_payments: 'Looking up loan payments',
   ...EXPENSE_TOOL_LABELS,
   ...BUDGET_TOOL_LABELS,
+  ...INSIGHT_TOOL_LABELS,
+  ...PLANNING_TOOL_LABELS,
   ...LOAN_TOOL_LABELS,
   ...GOAL_TOOL_LABELS,
   ...NET_WORTH_TOOL_LABELS,

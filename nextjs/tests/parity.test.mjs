@@ -96,6 +96,20 @@ const CASES = {
   get_family_daily_spend: [{ month }],
   get_family_activity: [{}],
   find_family_spending_gaps: [{ month }],
+  get_transaction_details: [{ id: 'alice-3' }, { text: 'kaufland' }],
+  get_daily_summary: [{}, { from, to, limit: 5 }],
+  get_category_details: [{ category: '1' }, { category: 'Food' }],
+  get_category_budget_history: [{}, { category: '1', months: 6 }],
+  get_merchant_statistics: [{}, { merchant: 'kaufland', from, to }],
+  get_income_sources: [{}],
+  get_subscription_details: [{ includeStopped: true }],
+  get_data_quality_report: [{ from, to }],
+  get_cashflow_forecast: [{}, { to: daysAgo(-150).slice(0, 7), startingBalance: 1000, extraExpense: 500 }],
+  get_category_budget_recommendations: [{}, { category: '1', lookbackMonths: 6 }],
+  get_financial_goals_history: [{}],
+  get_family_member_details: [{ member: 'me' }],
+  query_member_transactions: [{ member: 'me', limit: 10 }, { from: month }],
+  get_family_financial_timeline: [{}],
 }
 
 /** The context `useAiChat` builds, from the original modules. */
@@ -174,6 +188,7 @@ describe.each([true, false])('parity with the in-app tools (share descriptions: 
         expect(actual, `${name} ${JSON.stringify(args)}`).toEqual(await app.call(name, args))
         // Text tools refuse to run when descriptions are not shared.
         if (share) expect(actual.error, name).toBeUndefined()
+        else expect(JSON.stringify(actual), name).not.toContain('alice kaufland')
       }
     }
   }, 60_000)

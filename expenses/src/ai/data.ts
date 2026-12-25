@@ -11,6 +11,10 @@ export interface AiItem {
   desc: string;
   /** Lowercased, diacritics-free description used for matching only. */
   search: string;
+  /** Missing on items built from aggregates (family charts). */
+  id?: string;
+  /** When the row was recorded, in ms. */
+  createdAt?: number;
 }
 
 export const categoryLabel = (id: string) =>
@@ -42,6 +46,8 @@ export const getAiItems = (raw: TransactionOrIncomeItem[]): AiItem[] => {
         cat: item.type === 'incomes' ? '' : item.cat || '',
         desc,
         search: normalizeText(desc),
+        id: item.id,
+        createdAt: Number(item.cr) || undefined,
       } as AiItem;
     })
     .filter((item) => item.date.length === 10)

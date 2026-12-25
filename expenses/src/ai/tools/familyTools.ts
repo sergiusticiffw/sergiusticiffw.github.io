@@ -36,7 +36,9 @@ import {
   localToday,
   normalizeText,
   round,
+  visibleDescription,
 } from '../data';
+import { clampLimit, rangeOf, resolveCategoryArg } from './expenseTools';
 
 export type FamilyAiMember = {
   userId: string;
@@ -68,6 +70,9 @@ export type FamilyAiSnapshot = {
 
 export interface FamilyToolContext {
   family: FamilyAiSnapshot | null;
+  /** The user's own rows. */
+  items?: AiItem[];
+  shareDescriptions?: boolean;
 }
 
 type Args = Record<string, any>;
@@ -286,7 +291,7 @@ const SOURCE_NOTES: Record<Exclude<FamilyAiSource, 'rpc'>, string> = {
 };
 
 /** Adds the data source (and a caveat when it is not the household total) to a result. */
-const withSource = (
+export const withSource = (
   family: FamilyAiSnapshot,
   result: ToolResult
 ): ToolResult => {
@@ -304,7 +309,7 @@ const labelFor = (family: FamilyAiSnapshot, userId: string) =>
   family.members.find((m) => m.userId === userId)?.label ||
   `${String(userId).slice(0, 8)}…`;
 
-const categoryName = (id: string) =>
+export const categoryName = (id: string) =>
   categoryLabel(id) || (id && id !== '0' ? id : 'uncategorized');
 
 type GoalRow = {
@@ -387,7 +392,7 @@ export const formatFamilySummary = (family: FamilyAiSnapshot): string => {
   return lines.join('\n');
 };
 
-const requireFamily = (
+export const requireFamily = (
   ctx: FamilyToolContext
 ): FamilyAiSnapshot | { error: string } => {
   if (!hasActiveFamilyMembership(ctx.family)) {
@@ -855,7 +860,9 @@ const getFamilyDailySpend = async (
       (!categoryId || row.category_id === categoryId)
   );
   const groupBy =
-    args.groupBy === 'member' || args.groupBy === 'category'
+    args.groupBy === 'member' ||
+    args.groupBy === 'category' ||
+    args.groupBy === 'entry'
       ? args.groupBy
       : 'day';
 
@@ -867,14 +874,22 @@ const getFamilyDailySpend = async (
         ? labelFor(family, row.user_id)
         : groupBy === 'category'
           ? categoryName(row.category_id)
-          : row.day;
+          : groupBy === 'entry'
+            ? `${row.day}|${labelFor(family, row.user_id)}|${categoryName(row.category_id)}`
+            : row.day;
     grouped.set(key, (grouped.get(key) || 0) + row.total);
     perDay.set(row.day, (perDay.get(row.day) || 0) + row.total);
   }
   const total = rows.reduce((s, r) => s + r.total, 0);
   const busiest = [...perDay.entries()].sort((a, b) => b[1] - a[1])[0];
   const entries = [...grouped.entries()].sort((a, b) =>
-    groupBy === 'day' ? (a[0] < b[0] ? 1 : -1) : b[1] - a[1]
+    groupBy === 'day'
+      ? a[0] < b[0]
+        ? 1
+        : -1
+      : groupBy === 'entry'
+        ? b[0].slice(0, 10).localeCompare(a[0].slice(0, 10)) || b[1] - a[1]
+        : b[1] - a[1]
   );
 
   return withSource(family, {
@@ -885,8 +900,15 @@ const getFamilyDailySpend = async (
     daysWithSpend: perDay.size,
     busiestDay: busiest ? `${busiest[0]}|${round(busiest[1])}` : null,
     groupedBy: groupBy,
-    columns: `${groupBy}|amount`,
+    columns:
+      groupBy === 'entry'
+        ? 'day|enteredBy|category|amount'
+        : `${groupBy}|amount`,
     truncated: entries.length > MAX_DAILY_ROWS,
+    ...(groupBy === 'entry' && {
+      entryNote:
+        'Each row is the total a member entered that day in a category, not a single transaction. Descriptions of other members are not available.',
+    }),
     ...(loaded.failed.length && {
       note: `Could not load ${loaded.failed.join(', ')}; those months are missing from the figures.`,
     }),
@@ -894,6 +916,200 @@ const getFamilyDailySpend = async (
       .slice(0, MAX_DAILY_ROWS)
       .map(([key, amount]) => `${key}|${round(amount)}`)
       .join('\n'),
+  });
+};
+
+/** One member's shared spend and shared income. Aggregates only. */
+const getFamilyMemberDetails = (ctx: FamilyToolContext, args: Args): ToolResult => {
+  const family = requireFamily(ctx);
+  if ('error' in family) return family;
+  if (!String(args.member || '').trim()) return { error: 'member is required' };
+  const member = resolveMember(family, args.member);
+  if ('error' in member) return member;
+  if (family.totalsSource !== 'rpc') {
+    return withSource(family, {
+      error: 'Member details need the household totals, which are unavailable for this data source.',
+    });
+  }
+  const range = parseSharedTotalsRange(family, args, localToday().slice(0, 7));
+  if ('error' in range) return range;
+
+  const isMember = (id: string) => id.toLowerCase() === member.userId.toLowerCase();
+  const inRange = (row: { month: string }) =>
+    row.month >= range.start && row.month <= range.end;
+  const sum = (rows: { total: number }[]) => rows.reduce((s, r) => s + r.total, 0);
+  const percent = (part: number, whole: number) =>
+    whole > 0 ? round((part / whole) * 100, 1) : null;
+
+  const spendAll = family.memberTotals.filter(inRange);
+  const spend = spendAll.filter((row) => isMember(row.user_id));
+  const incomeAll = family.incomeMemberTotals.filter(inRange);
+  const income = incomeAll.filter((row) => isMember(row.user_id));
+
+  const group = (rows: typeof spend, keyOf: (row: (typeof spend)[number]) => string) => {
+    const map = new Map<string, number>();
+    for (const row of rows) map.set(keyOf(row), (map.get(keyOf(row)) || 0) + row.total);
+    return map;
+  };
+  const byCategory = group(spend, (row) => row.category_id);
+  const householdByCategory = group(spendAll, (row) => row.category_id);
+  const spendByMonth = group(spend, (row) => row.month);
+  const incomeByMonth = group(income, (row) => row.month);
+  const months = [...new Set([...spendByMonth.keys(), ...incomeByMonth.keys()])]
+    .sort()
+    .reverse();
+
+  return withSource(family, {
+    member: member.label,
+    role: member.role,
+    from: range.start,
+    to: range.end,
+    sharedSpend: round(sum(spend)),
+    shareOfHouseholdSpendPercent: percent(sum(spend), sum(spendAll)),
+    sharedIncome: round(sum(income)),
+    shareOfHouseholdIncomePercent: percent(sum(income), sum(incomeAll)),
+    categoryColumns: 'category|amount|shareOfHouseholdCategoryPercent',
+    categories: [...byCategory.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(
+        ([id, total]) =>
+          `${categoryName(id)}|${round(total)}|${percent(total, householdByCategory.get(id) || 0) ?? 'n/a'}`
+      )
+      .join('\n'),
+    truncated: months.length > MAX_DAILY_ROWS,
+    monthColumns: 'month|sharedSpend|sharedIncome',
+    months: months
+      .slice(0, MAX_DAILY_ROWS)
+      .map(
+        (month) =>
+          `${month}|${round(spendByMonth.get(month) || 0)}|${round(incomeByMonth.get(month) || 0)}`
+      )
+      .join('\n'),
+    note: 'Shared categories and shared income only. Personal spending of members is private and not included.',
+  });
+};
+
+/**
+ * Own rows for the user; for other members only what they entered per day and
+ * shared category, because their single transactions are private.
+ */
+const queryMemberTransactions = async (
+  ctx: FamilyToolContext,
+  args: Args
+): Promise<ToolResult> => {
+  const family = requireFamily(ctx);
+  if ('error' in family) return family;
+  const wanted = String(args.member || '').trim();
+  const found = wanted ? resolveMember(family, wanted) : null;
+  if (found && 'error' in found) return found;
+  const member = found as FamilyAiMember | null;
+
+  const min = typeof args.minAmount === 'number' ? args.minAmount : -Infinity;
+  const max = typeof args.maxAmount === 'number' ? args.maxAmount : Infinity;
+  const limit = clampLimit(args.limit, 50, MAX_DAILY_ROWS);
+  const today = localToday();
+
+  if (member?.isYou) {
+    const range = rangeOf(args, '0000-01-01', '9999-12-31');
+    if ('error' in range) return range;
+    const categoryId = resolveCategoryArg(args.category);
+    if (args.category && !categoryId) {
+      return { error: `Unknown category "${String(args.category).slice(0, 40)}".` };
+    }
+    const rows = (ctx.items ?? []).filter(
+      (i) =>
+        i.kind === 'expense' &&
+        i.date >= range.from &&
+        i.date <= range.to &&
+        (!categoryId || i.cat === categoryId) &&
+        i.amount >= min &&
+        i.amount <= max
+    );
+    const share = ctx.shareDescriptions !== false;
+    return {
+      member: member.label,
+      detail: 'transactions',
+      from: args.from ? range.from : null,
+      to: args.to ? range.to : null,
+      total: round(rows.reduce((sum, i) => sum + i.amount, 0)),
+      matched: rows.length,
+      truncated: rows.length > limit,
+      columns: 'date|amount|category|description|id',
+      rows: rows
+        .slice(0, limit)
+        .map(
+          (i) =>
+            `${i.date}|${round(i.amount)}|${categoryName(i.cat)}|${visibleDescription(i.desc, share)}|${i.id ?? ''}`
+        )
+        .join('\n'),
+      note: "The user's own expenses in all categories, newest first.",
+    };
+  }
+
+  if (family.totalsSource !== 'rpc') {
+    return withSource(family, {
+      error:
+        'Entries of other members need the household totals, which are unavailable for this data source.',
+    });
+  }
+  const range = rangeOf(args, `${shiftMonth(today.slice(0, 7), -2)}-01`, today);
+  if ('error' in range) return range;
+  let categoryId = '';
+  if (args.category) {
+    const shared = resolveCategoryId(family, args.category);
+    if (typeof shared !== 'string') return shared;
+    categoryId = shared;
+  }
+  const months = monthsBetween(range.from.slice(0, 7), range.to.slice(0, 7));
+  if (months.length > MAX_DAILY_MONTHS) {
+    return {
+      error: `Daily data is limited to ${MAX_DAILY_MONTHS} months at a time. Narrow from/to.`,
+    };
+  }
+  const loaded = await loadDailyRows(family, months);
+  if (loaded.failed.length) {
+    return { error: `Family data could not be loaded for ${loaded.failed.join(', ')}. Try again.` };
+  }
+
+  const rows = loaded.rows
+    .filter(
+      (row) =>
+        row.day >= range.from &&
+        row.day <= range.to &&
+        (!member || row.user_id.toLowerCase() === member.userId.toLowerCase()) &&
+        (!categoryId || row.category_id === categoryId) &&
+        row.total >= min &&
+        row.total <= max
+    )
+    .sort((a, b) => b.day.localeCompare(a.day) || b.total - a.total);
+  const perMember = new Map<string, number>();
+  for (const row of rows) {
+    const label = labelFor(family, row.user_id);
+    perMember.set(label, (perMember.get(label) || 0) + row.total);
+  }
+
+  return withSource(family, {
+    member: member?.label ?? 'all',
+    detail: 'daily_totals',
+    ...range,
+    category: categoryId ? categoryName(categoryId) : null,
+    total: round(rows.reduce((sum, row) => sum + row.total, 0)),
+    memberColumns: 'member|amount',
+    members: [...perMember.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .map(([label, total]) => `${label}|${round(total)}`)
+      .join('\n'),
+    matched: rows.length,
+    truncated: rows.length > limit,
+    columns: 'day|enteredBy|category|amount',
+    rows: rows
+      .slice(0, limit)
+      .map(
+        (row) =>
+          `${row.day}|${labelFor(family, row.user_id)}|${categoryName(row.category_id)}|${round(row.total)}`
+      )
+      .join('\n'),
+    note: 'Shared categories only. Each row is the total a member entered that day in a category; amount filters apply to that total. What exactly was bought is private: say so instead of guessing.',
   });
 };
 
@@ -1102,6 +1318,41 @@ const findFamilySpendingGaps = async (
 
 export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
   {
+    name: 'query_member_transactions',
+    description:
+      "Expenses entered by a household member, with period, category and amount filters. member=me returns the user's own single transactions (whole history by default, so limit=10 gives the last 10). Another member returns their totals per day and shared category, never single purchases or descriptions. Omit member to compare what each one spent, e.g. on one category. Default period for others: last 3 months, max 24.",
+    parameters: {
+      type: 'object',
+      properties: {
+        member: { type: 'string', description: 'Member name, or "me". Omit for everyone.' },
+        from: { type: 'string', description: 'Start YYYY-MM-DD or YYYY-MM.' },
+        to: { type: 'string', description: 'End YYYY-MM-DD or YYYY-MM.' },
+        category: {
+          type: 'string',
+          description: 'Category id or name. Must be a shared category unless member=me.',
+        },
+        minAmount: { type: 'number' },
+        maxAmount: { type: 'number' },
+        limit: { type: 'integer', description: 'Max rows, default 50, max 200.' },
+      },
+    },
+  },
+  {
+    name: 'get_family_member_details',
+    description:
+      "Financial profile of one household member: spend per shared category and month, shared income, and their share of the household. Aggregates only. Omit month/from/to for all time. For one category use get_family_member_contribution; for daily entries use get_family_daily_spend with groupBy=entry.",
+    parameters: {
+      type: 'object',
+      properties: {
+        member: { type: 'string', description: 'Member name, or "me".' },
+        month: { type: 'string', description: 'YYYY-MM.' },
+        from: { type: 'string', description: 'Start month YYYY-MM.' },
+        to: { type: 'string', description: 'End month YYYY-MM.' },
+      },
+      required: ['member'],
+    },
+  },
+  {
     name: 'get_family_overview',
     description:
       'Family / household budget overview: household name, your role, members, shared category names, number of family goals and pending invites, and this month\'s combined shared spend. Prefer for "what is our family budget" questions.',
@@ -1184,7 +1435,7 @@ export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_family_daily_spend',
     description:
-      'Shared-category spend per day (aggregates, no transaction details) for ANY month, e.g. "the busiest family day in August". Optional month (YYYY-MM, default current) or from/to months (max 24), day (YYYY-MM-DD), member (name or "me"), category, and groupBy day (default), member or category. Also returns the busiest day. Use for "what did my partner spend yesterday" or "which day did we spend most".',
+      'Shared-category spend per day (aggregates, no transaction details) for ANY month, e.g. "the busiest family day in August". Optional month (YYYY-MM, default current) or from/to months (max 24), day (YYYY-MM-DD), member (name or "me"), category, and groupBy day (default), member, category, or entry (one row per day, member and category: who entered what). Also returns the busiest day. Use for "what did my partner spend yesterday" or "which day did we spend most".',
     parameters: {
       type: 'object',
       properties: {
@@ -1200,7 +1451,7 @@ export const familyToolDeclarations: GeminiFunctionDeclaration[] = [
           type: 'string',
           description: 'Shared category id or name.',
         },
-        groupBy: { type: 'string', enum: ['day', 'member', 'category'] },
+        groupBy: { type: 'string', enum: ['day', 'member', 'category', 'entry'] },
       },
     },
   },
@@ -1249,6 +1500,8 @@ export const familyToolExecutors: Record<
   string,
   (ctx: FamilyToolContext, args: Args) => ToolResult | Promise<ToolResult>
 > = {
+  query_member_transactions: queryMemberTransactions,
+  get_family_member_details: getFamilyMemberDetails,
   get_family_overview: getFamilyOverview,
   get_family_shared_totals: getFamilySharedTotals,
   get_family_member_contribution: getFamilyMemberContribution,
@@ -1260,6 +1513,8 @@ export const familyToolExecutors: Record<
 };
 
 export const FAMILY_TOOL_LABELS: Record<string, string> = {
+  query_member_transactions: 'Looking up member spending',
+  get_family_member_details: 'Reading the member profile',
   get_family_overview: 'Checking family budget',
   get_family_shared_totals: 'Calculating family shared totals',
   get_family_member_contribution: 'Checking member contributions',

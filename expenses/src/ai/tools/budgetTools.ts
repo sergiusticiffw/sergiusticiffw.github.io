@@ -22,10 +22,13 @@ import {
   sumAmounts,
   visibleDescription,
 } from '../data';
+import { resolveCategoryArg, tagsForCategory } from './expenseTools';
+import type { FamilyAiSnapshot } from './familyTools';
 
 export interface BudgetToolContext {
   items: AiItem[];
   shareDescriptions: boolean;
+  family?: FamilyAiSnapshot | null;
 }
 
 type Args = Record<string, any>;
@@ -54,13 +57,13 @@ const clampLimit = (value: unknown, fallback: number, max: number) => {
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
 };
 
-const shiftMonth = (month: string, delta: number) => {
+export const shiftMonth = (month: string, delta: number) => {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(y, m - 1 + delta, 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const median = (values: number[]) => {
+export const median = (values: number[]) => {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
@@ -483,7 +486,158 @@ const getSavingsRateTrend = (ctx: BudgetToolContext, args: Args): ToolResult => 
   };
 };
 
+const categoryArg = (value: unknown): string | { error: string } =>
+  resolveCategoryArg(value) || {
+    error: `Unknown category "${String(value ?? '').slice(0, 40)}". Use an id or name from CATEGORIES.`,
+  };
+
+/** Totals, tags, budget and family status of one expense category. */
+const getCategoryDetails = (ctx: BudgetToolContext, args: Args): ToolResult => {
+  const id = categoryArg(args.category);
+  if (typeof id !== 'string') return id;
+
+  const month = localToday().slice(0, 7);
+  const items = ctx.items.filter((i) => i.kind === 'expense' && i.cat === id);
+  const complete = [
+    ...new Set(
+      ctx.items
+        .filter((i) => i.kind === 'expense' && i.month < month)
+        .map((i) => i.month)
+    ),
+  ]
+    .sort()
+    .slice(-12);
+  const recent = new Set(complete);
+  const recentTotal = sumAmounts(items.filter((i) => recent.has(i.month)));
+
+  const byYear = new Map<string, number>();
+  for (const i of items) {
+    const year = i.date.slice(0, 4);
+    byYear.set(year, (byYear.get(year) || 0) + i.amount);
+  }
+
+  const resolved = resolveBaseline(ctx, {});
+  const ring =
+    'error' in resolved ? undefined : resolved.rings.find((r) => r.id === id);
+
+  const { family } = ctx;
+  const shared = !!family?.sharedCategoryIds.includes(id);
+  const goal = shared ? family?.goals.find((g) => g.category_id === id) : undefined;
+
+  return {
+    categoryId: id,
+    category: categoryLabel(id),
+    total: sumAmounts(items),
+    count: items.length,
+    firstDate: items[items.length - 1]?.date ?? null,
+    lastDate: items[0]?.date ?? null,
+    currentMonthSpent: sumAmounts(items.filter((i) => i.month === month)),
+    averageMonths: complete.length,
+    monthlyAverage: complete.length ? round(recentTotal / complete.length) : null,
+    yearColumns: 'year|total',
+    years: [...byYear.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([year, total]) => `${year}|${round(total)}`)
+      .join('\n'),
+    tags: tagsForCategory(id),
+    budget:
+      ring && !('error' in resolved)
+        ? {
+            budget: ring.budget,
+            left: ring.left,
+            status: budgetStatus(ring.ratio, resolved.pace),
+            window: resolved.window,
+          }
+        : null,
+    family: family
+      ? {
+          shared,
+          monthlyLimit: goal ? Number(goal.monthly_limit) || null : null,
+        }
+      : null,
+    note: "Totals are the user's own spend. monthlyAverage covers the last completed months with expenses (max 12). budget is calculated from past averages; family.monthlyLimit is the limit set for the household.",
+  };
+};
+
+/** Budgets of past months, rebuilt from the months before each one. */
+const getCategoryBudgetHistory = (ctx: BudgetToolContext, args: Args): ToolResult => {
+  const to = parseMonth(args.to);
+  if (typeof to !== 'string') return to;
+  let id = '';
+  if (args.category) {
+    const found = categoryArg(args.category);
+    if (typeof found !== 'string') return found;
+    id = found;
+  }
+
+  const count = clampLimit(args.months, 12, 36);
+  const rows: string[] = [];
+  let overCount = 0;
+  let firstBudget: number | null = null;
+  let lastBudget: number | null = null;
+  for (let i = count - 1; i >= 0; i--) {
+    const month = shiftMonth(to, -i);
+    const resolved = resolveBaseline(ctx, { month, window: args.window });
+    if ('error' in resolved) continue;
+    const ring = id ? resolved.rings.find((r) => r.id === id) : undefined;
+    if (id && !ring) continue;
+    const { spent, budget, ratio } = ring ?? resolved.summary;
+    const status = budgetStatus(ratio, resolved.pace);
+    if (status === 'over') overCount += 1;
+    firstBudget ??= budget;
+    lastBudget = budget;
+    rows.push(
+      `${month}|${budget}|${spent}|${round(budget - spent)}|${status}|${resolved.window}`
+    );
+  }
+  if (!rows.length) {
+    return { error: 'No budget can be calculated for these months: there is not enough earlier spending.' };
+  }
+
+  return {
+    category: id ? categoryLabel(id) : 'all budgeted categories',
+    months: rows.length,
+    monthsOverBudget: overCount,
+    firstBudget,
+    lastBudget,
+    budgetChange: round((lastBudget ?? 0) - (firstBudget ?? 0)),
+    columns: 'month|budget|spent|left|status|window',
+    rows: rows.join('\n'),
+    note: 'Budgets are recalculated for each month from the months before it (window = number of months averaged); they are not limits the user set. Spending in categories without a budget is left out. Months without enough earlier data are skipped. Old family limits are not kept.',
+  };
+};
+
 export const budgetToolDeclarations: GeminiFunctionDeclaration[] = [
+  {
+    name: 'get_category_details',
+    description:
+      'Profile of one expense category: all-time and yearly totals, monthly average, current month, tags, calculated budget, and whether it is shared with the family and has a family limit.',
+    parameters: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', description: 'Category id or name from CATEGORIES.' },
+      },
+      required: ['category'],
+    },
+  },
+  {
+    name: 'get_category_budget_history',
+    description:
+      'How the calculated monthly budget and the spend against it changed over time, for one category or overall. For a single month use get_budget_status.',
+    parameters: {
+      type: 'object',
+      properties: {
+        category: { type: 'string', description: 'Category id or name. Omit for the overall budget.' },
+        to: { type: 'string', description: 'Last month YYYY-MM. Default current month.' },
+        months: { type: 'integer', description: 'How many months, default 12, max 36.' },
+        window: {
+          type: 'string',
+          enum: ['1', '3', '6', '12', 'all'],
+          description: 'Baseline window. Default picks a sensible window for each month.',
+        },
+      },
+    },
+  },
   {
     name: 'get_budget_status',
     description:
@@ -570,6 +724,8 @@ export const budgetToolExecutors: Record<
   string,
   (ctx: BudgetToolContext, args: Args) => ToolResult
 > = {
+  get_category_details: getCategoryDetails,
+  get_category_budget_history: getCategoryBudgetHistory,
   get_budget_status: getBudgetStatus,
   compare_budget_vs_spend: compareBudgetVsSpend,
   detect_spend_spikes: detectSpendSpikes,
@@ -577,6 +733,8 @@ export const budgetToolExecutors: Record<
 };
 
 export const BUDGET_TOOL_LABELS: Record<string, string> = {
+  get_category_details: 'Reading the category',
+  get_category_budget_history: 'Reading the budget history',
   get_budget_status: 'Checking budgets',
   compare_budget_vs_spend: 'Comparing budget and spend',
   detect_spend_spikes: 'Detecting spend spikes',

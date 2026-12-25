@@ -38,14 +38,19 @@ Names, descriptions and schemas come from `getToolDeclarations`. Get the full sc
 | Group | Available when | Tools |
 | --- | --- | --- |
 | Context | always | `get_financial_context` |
-| Transactions | always | `aggregate`, `query_transactions`, `get_month_summary`, `compare_periods`, `suggest_category`, `list_category_tags`, `find_similar_expenses`, `detect_recurring`, `find_spending_gaps`, `rank_empty_days_by_month` |
-| Budgets | always | `get_budget_status`, `compare_budget_vs_spend`, `detect_spend_spikes`, `get_savings_rate_trend` |
+| Transactions | always | `aggregate`, `query_transactions`, `get_transaction_details`, `get_daily_summary`, `get_category_details`, `get_month_summary`, `compare_periods`, `suggest_category`, `list_category_tags`, `find_similar_expenses`, `detect_recurring`, `find_spending_gaps`, `rank_empty_days_by_month` |
+| Budgets | always | `get_budget_status`, `compare_budget_vs_spend`, `detect_spend_spikes`, `get_savings_rate_trend`, `get_category_budget_history` |
+| Insights | always | `get_merchant_statistics`, `get_income_sources`, `get_subscription_details`, `get_data_quality_report` |
+| Planning | always | `get_cashflow_forecast`, `get_category_budget_recommendations` |
 | Loans | Loans is on and a loan exists | `list_loans`, `get_loan_detail`, `query_loan_payments`, `simulate_extra_payment`, `get_extra_payments_impact`, `simulate_recurring_extra`, `solve_loan_goal`, `simulate_rate_change`, `simulate_loan_scenario`, `get_amortization_schedule`, `get_loan_progress`, `allocate_extra_payment`, `compare_prepay_vs_invest` |
-| Goals | Goals is on | `get_emergency_fund`, `query_fund_movements` |
+| Goals | Goals is on | `get_emergency_fund`, `query_fund_movements`, `get_financial_goals_history` |
 | Net worth | Net Worth is on | `get_net_worth` |
-| Family | you are in a household | `get_family_overview`, `get_family_shared_totals`, `get_family_member_contribution`, `get_family_goals`, `get_family_income`, `get_family_daily_spend`, `get_family_activity`, `find_family_spending_gaps` |
+| Family | you are in a household | `get_family_overview`, `get_family_shared_totals`, `get_family_member_contribution`, `get_family_goals`, `get_family_income`, `get_family_daily_spend`, `get_family_activity`, `find_family_spending_gaps`, `get_family_member_details`, `query_member_transactions`, `get_family_financial_timeline` |
 
 - `get_financial_context` is new. It returns the data summary that the in-app assistant puts in its prompt, because the other tool descriptions refer to it.
+- `query_member_transactions` returns single transactions only for the signed-in user. For other members it returns totals per day and shared category; the database does not give access to their rows.
+- `get_cashflow_forecast` works without an account balance, because the app does not store one. Pass `startingBalance` to get the money left.
+- Merchants are deduced from descriptions, so `get_merchant_statistics` returns an error when description sharing is off.
 - `prepare_transaction` is not exposed: it only fills in the in-app form.
 - The "share descriptions" setting applies here too.
 - Accounts with encryption on get an error, because the server cannot read their data.
@@ -225,7 +230,8 @@ What to keep in mind:
 | --- | --- |
 | How much did I spend this month? | `get_financial_context` → `get_month_summary` |
 | Compare food spending in the last two months | `get_financial_context` → `aggregate` for each month, with the category ID |
-| Which subscriptions am I paying for? | `get_financial_context` → `detect_recurring` |
+| Which subscriptions am I paying for? | `get_financial_context` → `get_subscription_details` |
+| Can we afford an extra 10,000? | `get_financial_context` → `get_cashflow_forecast` with `scope: family` |
 | Am I within budget? | `get_financial_context` → `get_budget_status` |
 | What if I pay 1,000 extra on my loan? | `get_financial_context` → `simulate_extra_payment` |
 | Who spent most in our family budget? | `get_financial_context` → `get_family_shared_totals` with `groupBy: member` |

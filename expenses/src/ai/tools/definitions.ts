@@ -3,7 +3,12 @@ import { budgetToolDeclarations } from './budgetTools';
 import { expenseToolDeclarations } from './expenseTools';
 import { familyToolDeclarations } from './familyTools';
 import { goalToolDeclarations } from './goalTools';
+import { insightToolDeclarations } from './insightTools';
 import { loanToolDeclarations } from './loanTools';
+import {
+  familyPlanningToolDeclarations,
+  planningToolDeclarations,
+} from './planningTools';
 import { netWorthToolDeclarations } from './netWorthTools';
 
 const filterProperties = {
@@ -55,6 +60,10 @@ const coreToolDeclarations: GeminiFunctionDeclaration[] = [
         ...filterProperties,
         sort: { type: 'string', enum: ['date_desc', 'date_asc', 'amount_desc', 'amount_asc'] },
         limit: { type: 'integer', description: 'Max rows, default 50.' },
+        includeIds: {
+          type: 'boolean',
+          description: 'Add the row id, needed only to open a row with get_transaction_details.',
+        },
       },
     },
   },
@@ -85,6 +94,8 @@ const coreToolDeclarations: GeminiFunctionDeclaration[] = [
   },
   ...expenseToolDeclarations,
   ...budgetToolDeclarations,
+  ...insightToolDeclarations,
+  ...planningToolDeclarations,
 ];
 
 const loanReadDeclarations: GeminiFunctionDeclaration[] = [
@@ -132,6 +143,7 @@ export const toolDeclarations: GeminiFunctionDeclaration[] = [
   ...goalToolDeclarations,
   ...netWorthToolDeclarations,
   ...familyToolDeclarations,
+  ...familyPlanningToolDeclarations,
 ];
 
 export interface ToolDeclarationOptions {
@@ -162,7 +174,7 @@ export const getToolDeclarations = ({
     list = [...list, ...netWorthToolDeclarations];
   }
   if (hasFamily) {
-    list = [...list, ...familyToolDeclarations];
+    list = [...list, ...familyToolDeclarations, ...familyPlanningToolDeclarations];
   }
   return list;
 };

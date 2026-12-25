@@ -62,6 +62,14 @@ export const CONTEXT_TOOL = 'get_financial_context';
 /** Only useful with the in-app form, which an external assistant cannot open. */
 const EXCLUDED_TOOLS = new Set(['prepare_transaction']);
 
+/** Work without a household, but use its data when there is one. */
+const FAMILY_AWARE_TOOLS = new Set([
+  CONTEXT_TOOL,
+  'get_category_details',
+  'get_cashflow_forecast',
+  'get_category_budget_recommendations',
+]);
+
 const contextDeclaration: GeminiFunctionDeclaration = {
   name: CONTEXT_TOOL,
   description:
@@ -287,7 +295,7 @@ export const createAssistantRuntime = async (input: {
         }
         const isContext = name === CONTEXT_TOOL;
         const { summary, toolContext } = await buildContext(
-          isContext || !withoutFamily.has(name)
+          FAMILY_AWARE_TOOLS.has(name) || !withoutFamily.has(name)
         );
         if (isContext) {
           return {

@@ -126,6 +126,62 @@ export const CAPABILITY_PROMPTS: {
     ),
   },
   {
+    kind: 'expense',
+    prompt: L(
+      'La ce magazine am cheltuit cel mai mult și unde au crescut cheltuielile?',
+      'Which shops cost me the most, and where did my spending grow?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Cât mă costă abonamentele pe an și care s-au scumpit?',
+      'What do my subscriptions cost per year, and which got more expensive?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Am tranzacții duplicate sau încadrate greșit?',
+      'Do I have duplicate or miscategorized transactions?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Ce buget realist ar trebui să am pe fiecare categorie?',
+      'What would be a realistic budget for each category?'
+    ),
+  },
+  {
+    kind: 'income',
+    prompt: L(
+      'Câți bani pot economisi în următoarele 6 luni?',
+      'How much can I save over the next 6 months?'
+    ),
+  },
+  {
+    kind: 'income',
+    prompt: L(
+      'Cum au evoluat sursele mele de venit?',
+      'How have my income sources changed?'
+    ),
+  },
+  {
+    kind: 'family',
+    prompt: L(
+      'Ce evenimente au influențat cel mai mult bugetul familiei?',
+      'Which events affected our family budget the most?'
+    ),
+  },
+  {
+    kind: 'family',
+    prompt: L(
+      'Cât a cheltuit fiecare membru pe categoriile comune în ultimele 3 luni?',
+      'How much did each member spend on shared categories in the last 3 months?'
+    ),
+  },
+  {
     kind: 'loan',
     prompt: L(
       'Rezumă-mi toate creditele: rest, dobândă, următoarea rată.',

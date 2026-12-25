@@ -128,6 +128,20 @@ const ACTIVITY_KEYS: Record<string, string> = {
   'Listing category tags': 'assistant.listingTags',
   'Finding similar expenses': 'assistant.findingSimilar',
   'Detecting recurring expenses': 'assistant.detectingRecurring',
+  'Opening the transaction': 'assistant.openingTransaction',
+  'Summarizing the days': 'assistant.summarizingDays',
+  'Reading the category': 'assistant.readingCategory',
+  'Reading the budget history': 'assistant.budgetHistory',
+  'Reading the goal history': 'assistant.goalHistory',
+  'Reading the member profile': 'assistant.memberProfile',
+  'Looking up member spending': 'assistant.memberSpending',
+  'Analyzing merchants': 'assistant.merchants',
+  'Reviewing income sources': 'assistant.incomeSources',
+  'Reviewing subscriptions': 'assistant.subscriptions',
+  'Checking data quality': 'assistant.dataQuality',
+  'Preparing the forecast': 'assistant.forecast',
+  'Preparing budget recommendations': 'assistant.budgetAdvice',
+  'Building the timeline': 'assistant.timeline',
 };
 
 const useOnline = () => {

@@ -58,7 +58,7 @@ const CATEGORY_KEYWORDS: Record<string, string[]> = {
   '13': ['investitie', 'actiuni', 'fond', 'investment', 'broker'],
 };
 
-const clampLimit = (value: unknown, fallback: number, max: number) => {
+export const clampLimit = (value: unknown, fallback: number, max: number) => {
   const n = Math.floor(Number(value));
   return Number.isFinite(n) && n > 0 ? Math.min(n, max) : fallback;
 };
@@ -69,7 +69,7 @@ const tokens = (text: string) =>
     .map((t) => t.trim())
     .filter((t) => t.length >= 2);
 
-const bareDescription = (search: string) =>
+export const bareDescription = (search: string) =>
   search.replace(/\s*#\S+/g, '').trim() || search;
 
 /** 0–1 similarity: substring and token overlap. */
@@ -110,7 +110,7 @@ const keywordVotes = (query: string): Map<string, number> => {
   return votes;
 };
 
-const tagsForCategory = (categoryId: string): string[] => {
+export const tagsForCategory = (categoryId: string): string[] => {
   const catalog = getTagCatalog();
   return activeTags(catalog, categoryId).map((tag) => normalizeTag(tag));
 };
@@ -224,7 +224,7 @@ const suggestCategory = (ctx: ExpenseToolContext, args: Args): ToolResult => {
   };
 };
 
-const resolveCategoryArg = (raw: unknown): string => {
+export const resolveCategoryArg = (raw: unknown): string => {
   const needle = String(raw ?? '').trim();
   if (!needle) return '';
   if (CATEGORY_IDS.includes(needle)) return needle;
@@ -360,31 +360,33 @@ const findSimilarExpenses = (ctx: ExpenseToolContext, args: Args): ToolResult =>
   };
 };
 
-const monthGap = (a: string, b: string) => {
+export const monthGap = (a: string, b: string) => {
   const [ay, am] = a.split('-').map(Number);
   const [by, bm] = b.split('-').map(Number);
   return Math.abs(ay * 12 + am - (by * 12 + bm));
 };
 
-const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
-  const minMonths = clampLimit(args.minMonths, 3, 12);
-  const lookback = clampLimit(args.months, 18, 60);
-  const limit = clampLimit(args.limit, 15, 40);
+export type RecurringBucket = {
+  key: string;
+  label: string;
+  cat: string;
+  amounts: number[];
+  months: Set<string>;
+  lastDate: string;
+  items: AiItem[];
+};
+
+/** Expenses of the last `lookback` months grouped by description, or by tags. */
+export const recurringBuckets = (
+  ctx: ExpenseToolContext,
+  lookback: number
+): RecurringBucket[] => {
   const today = localToday().slice(0, 7);
   const [ty, tm] = today.split('-').map(Number);
   const earliestDate = new Date(ty, tm - 1 - lookback, 1);
   const earliest = `${earliestDate.getFullYear()}-${String(earliestDate.getMonth() + 1).padStart(2, '0')}`;
 
-  type Bucket = {
-    key: string;
-    label: string;
-    cat: string;
-    amounts: number[];
-    months: Set<string>;
-    lastDate: string;
-  };
-
-  const buckets = new Map<string, Bucket>();
+  const buckets = new Map<string, RecurringBucket>();
   for (const item of ctx.items) {
     if (item.kind !== 'expense' || item.month < earliest) continue;
     if (!ctx.shareDescriptions && !extractHashtags(item.desc).length) continue;
@@ -405,16 +407,25 @@ const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
         amounts: [],
         months: new Set<string>(),
         lastDate: item.date,
-      } as Bucket);
+        items: [],
+      } as RecurringBucket);
 
+    bucket.items.push(item);
     bucket.amounts.push(item.amount);
     bucket.months.add(item.month);
     if (item.date > bucket.lastDate) bucket.lastDate = item.date;
     if (!bucket.cat && item.cat) bucket.cat = item.cat;
     buckets.set(key, bucket);
   }
+  return [...buckets.values()];
+};
 
-  const candidates = [...buckets.values()]
+const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
+  const minMonths = clampLimit(args.minMonths, 3, 12);
+  const lookback = clampLimit(args.months, 18, 60);
+  const limit = clampLimit(args.limit, 15, 40);
+
+  const candidates = recurringBuckets(ctx, lookback)
     .filter((b) => b.months.size >= minMonths)
     .map((b) => {
       const amounts = [...b.amounts].sort((a, c) => a - c);
@@ -477,7 +488,7 @@ const dayNumber = (date: string) => {
 const dateOfDayNumber = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 
 /** `YYYY-MM` becomes the first or last day of that month; `YYYY-MM-DD` is kept. */
-const boundOf = (value: unknown, end: boolean): string | null => {
+export const boundOf = (value: unknown, end: boolean): string | null => {
   if (typeof value !== 'string') return null;
   const v = value.trim();
   if (DATE_ONLY.test(v)) return v;
@@ -687,7 +698,158 @@ const rankEmptyDaysByMonth = (
   };
 };
 
+/** Inclusive date range from `from`/`to`; an omitted bound uses the default. */
+export const rangeOf = (
+  args: Args,
+  defaultFrom: string,
+  defaultTo: string
+): { from: string; to: string } | { error: string } => {
+  const from = args.from ? boundOf(args.from, false) : defaultFrom;
+  const to = args.to ? boundOf(args.to, true) : defaultTo;
+  if (!from || !to) return { error: 'from and to must be YYYY-MM-DD or YYYY-MM' };
+  if (from > to) return { error: 'from must be <= to' };
+  return { from, to };
+};
+
+const recordedAt = (ms?: number): string | null => {
+  if (!ms) return null;
+  const local = new Date(ms - new Date(ms).getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16).replace('T', ' ');
+};
+
+const MAX_CANDIDATES = 10;
+
+/** One of the user's own rows, by id or by date / amount / text. */
+const getTransactionDetails = (ctx: ExpenseToolContext, args: Args): ToolResult => {
+  const id = String(args.id || '').trim();
+  const text = normalizeText(String(args.text || ''));
+  const amount = typeof args.amount === 'number' ? args.amount : null;
+  const date = args.date ? String(args.date).trim() : '';
+  if (date && !DATE_ONLY.test(date)) return { error: 'date must be YYYY-MM-DD' };
+  if (!id && !text && amount === null && !date) {
+    return { error: 'Give an id, or at least one of date, amount and text.' };
+  }
+
+  const matches = ctx.items.filter((item) =>
+    id
+      ? item.id === id
+      : (!date || item.date === date) &&
+        (amount === null || Math.abs(item.amount - amount) < 0.005) &&
+        (!text || item.search.includes(text))
+  );
+  if (!matches.length) return { matched: 0, note: 'No own transaction matches.' };
+
+  const categoryOf = (item: AiItem) =>
+    item.kind === 'income' ? 'income' : categoryLabel(item.cat) || 'Uncategorized';
+  if (matches.length > 1) {
+    return {
+      matched: matches.length,
+      truncated: matches.length > MAX_CANDIDATES,
+      columns: 'date|amount|category|description|id',
+      candidates: matches
+        .slice(0, MAX_CANDIDATES)
+        .map(
+          (item) =>
+            `${item.date}|${round(item.amount)}|${categoryOf(item)}|${visibleDescription(item.desc, ctx.shareDescriptions)}|${item.id ?? ''}`
+        )
+        .join('\n'),
+      note: 'Several rows match. Ask which one, or call again with its id.',
+    };
+  }
+
+  const item = matches[0];
+  return {
+    matched: 1,
+    id: item.id ?? null,
+    kind: item.kind,
+    amount: round(item.amount),
+    isRefund: item.kind === 'expense' && item.amount < 0,
+    date: item.date,
+    categoryId: item.cat || null,
+    category: categoryOf(item),
+    description: visibleDescription(item.desc, ctx.shareDescriptions),
+    hashtags: extractHashtags(item.desc).map((tag) => `#${tag}`),
+    recordedAt: recordedAt(item.createdAt),
+    enteredBy: 'You',
+    note: "recordedAt is when the row was added. Only the user's own rows are readable, so they are always entered by the user. Earlier values of an edited row are not kept.",
+  };
+};
+
+/** Income, expenses and net per day, with the running net of the period. */
+const getDailySummary = (ctx: ExpenseToolContext, args: Args): ToolResult => {
+  const today = localToday();
+  const defaultTo =
+    typeof args.from === 'string' && args.from.slice(0, 7) > today.slice(0, 7)
+      ? boundOf(args.from.slice(0, 7), true) || today
+      : today;
+  const range = rangeOf(args, `${String(args.to || today).slice(0, 7)}-01`, defaultTo);
+  if ('error' in range) return range;
+
+  const days = new Map<string, { income: number; spent: number; count: number }>();
+  for (const item of ctx.items) {
+    if (item.date < range.from || item.date > range.to) continue;
+    const day = days.get(item.date) || { income: 0, spent: 0, count: 0 };
+    if (item.kind === 'income') day.income += item.amount;
+    else day.spent += item.amount;
+    day.count += 1;
+    days.set(item.date, day);
+  }
+
+  let income = 0;
+  let spent = 0;
+  const rows = [...days.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, day]) => {
+      income += day.income;
+      spent += day.spent;
+      return `${date}|${round(day.income)}|${round(day.spent)}|${round(day.income - day.spent)}|${round(income - spent)}|${day.count}`;
+    });
+  const limit = clampLimit(args.limit, 62, AI_LIMITS.toolRowsMax);
+  const busiest = [...days.entries()].sort((a, b) => b[1].spent - a[1].spent)[0];
+
+  return {
+    ...range,
+    income: round(income),
+    spent: round(spent),
+    net: round(income - spent),
+    daysWithTransactions: rows.length,
+    highestSpendDay:
+      busiest && busiest[1].spent > 0 ? `${busiest[0]}|${round(busiest[1].spent)}` : null,
+    truncated: rows.length > limit,
+    columns: 'date|income|spent|net|cumulativeNet|count',
+    rows: rows.slice(-limit).join('\n'),
+    note: 'Days with no transaction are left out. cumulativeNet starts at 0 on the first day of the period; it is not an account balance. When truncated, the latest days are shown and the totals still cover the whole period.',
+  };
+};
+
 export const expenseToolDeclarations: GeminiFunctionDeclaration[] = [
+  {
+    name: 'get_transaction_details',
+    description:
+      "Everything known about one of the user's own transactions: amount, date, category, description, hashtags, when it was recorded and who entered it. Find it by id (from query_transactions with includeIds), or by date, amount and text. Several matches return a candidate list with ids.",
+    parameters: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'Row id. Other filters are ignored when set.' },
+        date: { type: 'string', description: 'YYYY-MM-DD.' },
+        amount: { type: 'number', description: 'Exact amount.' },
+        text: { type: 'string', description: 'Part of the description.' },
+      },
+    },
+  },
+  {
+    name: 'get_daily_summary',
+    description:
+      'Income, expenses, net and running net for each day of a period (default: current month so far). Use for day-by-day cash flow. For spending only, aggregate groupBy=day is enough.',
+    parameters: {
+      type: 'object',
+      properties: {
+        from: { type: 'string', description: 'Start YYYY-MM-DD or YYYY-MM.' },
+        to: { type: 'string', description: 'End YYYY-MM-DD or YYYY-MM. Default today.' },
+        limit: { type: 'integer', description: 'Max days listed, default 62.' },
+      },
+    },
+  },
   {
     name: 'suggest_category',
     description:
@@ -832,6 +994,8 @@ export const expenseToolExecutors: Record<
   string,
   (ctx: ExpenseToolContext, args: Args) => ToolResult
 > = {
+  get_transaction_details: getTransactionDetails,
+  get_daily_summary: getDailySummary,
   suggest_category: suggestCategory,
   prepare_transaction: prepareTransaction,
   list_category_tags: listCategoryTags,
@@ -842,6 +1006,8 @@ export const expenseToolExecutors: Record<
 };
 
 export const EXPENSE_TOOL_LABELS: Record<string, string> = {
+  get_transaction_details: 'Opening the transaction',
+  get_daily_summary: 'Summarizing the days',
   suggest_category: 'Suggesting a category',
   prepare_transaction: 'Preparing the expense',
   list_category_tags: 'Listing category tags',

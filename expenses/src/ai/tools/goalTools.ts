@@ -147,6 +147,75 @@ const queryFundMovements = (ctx: GoalToolContext, args: Args): ToolResult => {
   };
 };
 
+const nextMonth = (month: string) => {
+  const [y, m] = month.split('-').map(Number);
+  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, '0')}`;
+};
+
+const PACE_MONTHS = 6;
+
+/** Month-end balances of the fund, rebuilt from its ledger. */
+const getFinancialGoalsHistory = (ctx: GoalToolContext, args: Args): ToolResult => {
+  const fund = requireFund(ctx);
+  if ('error' in fund) return fund;
+
+  const target = resolveTarget(fund, averageEssentialSpendFromItems(ctx.items));
+  const entries = [...(fund.contributions ?? [])].sort((a, b) =>
+    a.month.localeCompare(b.month)
+  );
+  const base = {
+    goal: 'emergency fund',
+    balance: round(fund.balance),
+    currentTarget: round(target),
+    currentTargetMonths: fund.targetMonths,
+  };
+  if (!entries.length) {
+    return { ...base, months: 0, note: 'The fund has no recorded movements, so there is no history.' };
+  }
+
+  const byMonth = new Map<string, Contribution[]>();
+  for (const entry of entries) {
+    byMonth.set(entry.month, [...(byMonth.get(entry.month) || []), entry]);
+  }
+  const current = localToday().slice(0, 7);
+  const lastEntry = entries[entries.length - 1].month;
+  const end = lastEntry > current ? lastEntry : current;
+  const all: { month: string; net: number; row: string }[] = [];
+  let balance = 0;
+  for (let month = entries[0].month; month <= end; month = nextMonth(month)) {
+    const { deposits, withdrawals } = ledgerTotals(byMonth.get(month) || []);
+    const net = deposits - withdrawals;
+    balance += net;
+    all.push({
+      month,
+      net,
+      row: `${month}|${round(deposits)}|${round(withdrawals)}|${round(net)}|${round(balance)}|${target > 0 ? round((balance / target) * 100, 1) : 'n/a'}`,
+    });
+  }
+
+  const limit = clampLimit(args.months, 24, 120);
+  const recent = all.filter((m) => m.month <= current).slice(-PACE_MONTHS);
+  const pace = recent.length
+    ? recent.reduce((sum, m) => sum + m.net, 0) / recent.length
+    : 0;
+  const eta = monthsToGoal(fund.balance, target, pace);
+  return {
+    ...base,
+    firstMonth: entries[0].month,
+    months: all.length,
+    truncated: all.length > limit,
+    averageNetRecentMonths: round(pace),
+    recentMonths: recent.length,
+    monthsToTargetAtRecentPace: eta == null ? null : round(eta, 1),
+    columns: 'month|deposits|withdrawals|net|balance|percentOfCurrentTarget',
+    rows: all
+      .slice(-limit)
+      .map((m) => m.row)
+      .join('\n'),
+    note: 'Balances are rebuilt from the recorded movements. Old targets are not kept: every percentage uses the target of today. When truncated, the latest months are shown.',
+  };
+};
+
 /** Short DATA SUMMARY block when Goals is enabled. */
 export const formatGoalsSummary = (
   fund: EmergencyFundState,
@@ -169,6 +238,17 @@ export const formatGoalsSummary = (
 };
 
 export const goalToolDeclarations: GeminiFunctionDeclaration[] = [
+  {
+    name: 'get_financial_goals_history',
+    description:
+      'How the emergency fund grew month by month: deposits, withdrawals, balance, percent of the current target, and the time to target at the recent real pace. For single movements use query_fund_movements.',
+    parameters: {
+      type: 'object',
+      properties: {
+        months: { type: 'integer', description: 'Latest months to list, default 24, max 120.' },
+      },
+    },
+  },
   {
     name: 'get_emergency_fund',
     description:
@@ -198,11 +278,13 @@ export const goalToolExecutors: Record<
   string,
   (ctx: GoalToolContext, args: Args) => ToolResult
 > = {
+  get_financial_goals_history: getFinancialGoalsHistory,
   get_emergency_fund: getEmergencyFund,
   query_fund_movements: queryFundMovements,
 };
 
 export const GOAL_TOOL_LABELS: Record<string, string> = {
+  get_financial_goals_history: 'Reading the goal history',
   get_emergency_fund: 'Checking the emergency fund',
   query_fund_movements: 'Looking up fund movements',
 };
