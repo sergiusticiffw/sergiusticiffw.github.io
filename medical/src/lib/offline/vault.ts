@@ -24,8 +24,13 @@ export type OfflinePerson = {
   bloodType: string | null;
   allergies: string | null;
   chronicConditions: string | null;
-  currentMedications: string | null;
   emergencyNotes: string | null;
+  noKnownAllergies?: boolean;
+  emergencyContactName?: string | null;
+  emergencyContactPhone?: string | null;
+  familyDoctor?: string | null;
+  familyDoctorPhone?: string | null;
+  weight?: string | null;
 };
 
 export type OfflineRecent = {

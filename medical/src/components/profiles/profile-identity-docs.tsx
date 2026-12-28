@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 
@@ -9,13 +10,16 @@ import {
   updateIdentityDoc,
 } from "@/app/(app)/profiles/identity-actions";
 import { DriveConnectCta } from "@/components/layout/drive-connect-cta";
+import { DocumentGallery } from "@/components/profiles/document-preview";
 import { Button } from "@/components/ui/button";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { prepareUploads } from "@/lib/client-image";
 import { ACCEPTED_FILE_TYPES } from "@/lib/files";
+import { formatShortDate } from "@/lib/format";
 import { requireSensitiveUnlock } from "@/lib/sensitive-action";
 
 export type ProfileIdentityDoc = {
@@ -61,7 +65,9 @@ export function ProfileIdentityFields({
   onChange,
   driveConnected,
   onDeleted,
+  standalone = false,
 }: {
+  standalone?: boolean;
   idPrefix: string;
   doc?: ProfileIdentityDoc | null;
   draft: IdentityDraft;
@@ -102,7 +108,8 @@ export function ProfileIdentityFields({
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t pt-4">
+    <div className={standalone ? "flex flex-col gap-3" : "flex flex-col gap-3 border-t pt-4"}>
+      {standalone ? null : (
       <div className="flex items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-medium">Act de identitate</h3>
@@ -114,7 +121,7 @@ export function ProfileIdentityFields({
           <Button
             type="button"
             variant="ghost"
-            className="h-8 shrink-0 px-2 text-xs text-destructive"
+            className="shrink-0 px-2 text-destructive"
             onClick={() => {
               setDeleteError(null);
               setDeleting(true);
@@ -124,9 +131,10 @@ export function ProfileIdentityFields({
           </Button>
         ) : null}
       </div>
+      )}
 
       <div className="flex flex-col gap-1">
-        <Label htmlFor={`${idPrefix}-identity-title`}>Titlu</Label>
+        <Label htmlFor={`${idPrefix}-identity-title`} required={standalone}>Titlu</Label>
         <Input
           id={`${idPrefix}-identity-title`}
           maxLength={160}
@@ -263,4 +271,193 @@ export async function saveIdentityDraft(options: {
     return { error: result.error };
   }
   return {};
+}
+
+export function ProfileIdentitySection({
+  profileId,
+  docs,
+  driveConnected,
+  canEdit,
+}: {
+  profileId: string;
+  docs: ProfileIdentityDoc[];
+  driveConnected: boolean;
+  canEdit: boolean;
+}) {
+  const router = useRouter();
+  const [editing, setEditing] = useState<{ doc: ProfileIdentityDoc | null } | null>(null);
+  const [draft, setDraft] = useState<IdentityDraft>(() => emptyIdentityDraft(null));
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<ProfileIdentityDoc | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  function open(doc: ProfileIdentityDoc | null) {
+    setDraft(emptyIdentityDraft(doc));
+    setError(null);
+    setEditing({ doc });
+  }
+
+  async function save() {
+    if (!editing || pending) return;
+    if (!draft.title.trim()) {
+      setError("Titlul actului este obligatoriu.");
+      return;
+    }
+    setPending(true);
+    setError(null);
+    try {
+      const result = await saveIdentityDraft({
+        profileId,
+        existing: editing.doc,
+        draft,
+        driveConnected,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      setEditing(null);
+      router.refresh();
+    } catch {
+      setError("Actul nu a putut fi salvat. Încearcă din nou.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function remove() {
+    if (!deleting || pending) return;
+    setPending(true);
+    setDeleteError(null);
+    try {
+      const unlock = await requireSensitiveUnlock();
+      if (unlock.error) {
+        setDeleteError(unlock.error);
+        return;
+      }
+      const result = await deleteIdentityDoc(deleting.id);
+      if (result.error) {
+        setDeleteError(result.error);
+        return;
+      }
+      setDeleting(null);
+      router.refresh();
+    } catch {
+      setDeleteError("Actul nu a putut fi șters. Încearcă din nou.");
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-3">
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">Act de identitate</h2>
+        {canEdit ? (
+          <Button type="button" variant="outline" onClick={() => open(null)}>
+            <Plus aria-hidden />
+            Adaugă
+          </Button>
+        ) : null}
+      </div>
+      {docs.length === 0 ? (
+        <p className="rounded-lg border border-dashed px-3 py-4 text-sm text-muted-foreground">
+          Niciun act adăugat. Poți păstra aici buletinul, certificatul de naștere sau pașaportul.
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {docs.map((doc) => (
+            <li key={doc.id} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
+              <div>
+                <p className="text-base font-medium">{doc.title}</p>
+                {doc.issued_date ? (
+                  <p className="text-sm text-muted-foreground">
+                    Emis la {formatShortDate(doc.issued_date)}
+                  </p>
+                ) : null}
+                {doc.notes ? (
+                  <p className="text-sm whitespace-pre-wrap text-muted-foreground">{doc.notes}</p>
+                ) : null}
+              </div>
+              {doc.source_document_id ? (
+                <DocumentGallery
+                  layout="rows"
+                  files={[
+                    {
+                      id: doc.source_document_id,
+                      filename: doc.filename || doc.title,
+                      mimeType: doc.mime_type,
+                    },
+                  ]}
+                />
+              ) : null}
+              {canEdit ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => open(doc)}>
+                    Modifică
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="text-destructive"
+                    onClick={() => {
+                      setDeleteError(null);
+                      setDeleting(doc);
+                    }}
+                  >
+                    Șterge
+                  </Button>
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      <FormDialog
+        open={editing !== null}
+        title={editing?.doc ? "Modifică actul" : "Act nou"}
+        pending={pending}
+        onClose={() => setEditing(null)}
+        footer={
+          <>
+            <Button type="button" variant="outline" disabled={pending} onClick={() => setEditing(null)}>
+              Renunță
+            </Button>
+            <Button type="button" loading={pending} onClick={() => void save()}>
+              {pending ? "Se salvează…" : "Salvează"}
+            </Button>
+          </>
+        }
+      >
+        {editing ? (
+          <>
+            {error ? (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            ) : null}
+            <ProfileIdentityFields
+              key={editing.doc?.id ?? "new"}
+              standalone
+              idPrefix={`docs-${profileId}`}
+              doc={editing.doc}
+              draft={draft}
+              onChange={setDraft}
+              driveConnected={driveConnected}
+            />
+          </>
+        ) : null}
+      </FormDialog>
+      <ConfirmDialog
+        open={deleting !== null}
+        title={deleting ? `Ștergi actul „${deleting.title}”?` : "Ștergi actul?"}
+        description="Se șterge și fișierul din Google Drive. Acțiunea nu poate fi anulată."
+        pending={pending}
+        error={deleteError}
+        onConfirm={() => void remove()}
+        onCancel={() => setDeleting(null)}
+      />
+    </section>
+  );
 }

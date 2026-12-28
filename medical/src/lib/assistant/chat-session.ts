@@ -116,6 +116,7 @@ export function clearAssistantDeviceData(userId?: string | null) {
         storage.removeItem(chatKey(target));
         storage.removeItem(chatsKey(target));
         storage.removeItem(scopeKey(target));
+        storage.removeItem(consentKey(target));
       }
       storage.removeItem(chatKey(null));
       storage.removeItem(chatsKey(null));
@@ -139,11 +140,76 @@ export type StoredChat = {
   awaiting: boolean;
 };
 
+export type AssistantConsent = {
+  version: string;
+  accepted: boolean;
+  at: number;
+};
+
 export type AssistantPreferences = {
   v: 2;
   chatsByScope: Record<string, StoredChat>;
   profileScope: string | null;
+  consent?: AssistantConsent;
 };
+
+/** Bump when what is sent to the AI provider changes, to ask again. */
+export const CONSENT_VERSION = "1";
+
+function consentKey(userId: string | null | undefined) {
+  return `medicalAssistantConsent:${CONSENT_VERSION}:${userId ?? "anonymous"}`;
+}
+
+function asConsent(raw: unknown): AssistantConsent | undefined {
+  if (!raw || typeof raw !== "object") {
+    return undefined;
+  }
+  const row = raw as Record<string, unknown>;
+  if (typeof row.version !== "string" || typeof row.accepted !== "boolean") {
+    return undefined;
+  }
+  return {
+    version: row.version,
+    accepted: row.accepted,
+    at: typeof row.at === "number" ? row.at : 0,
+  };
+}
+
+export function readLocalConsent(userId: string | null | undefined): AssistantConsent | undefined {
+  try {
+    const raw = store()?.getItem(consentKey(userId));
+    if (!raw) {
+      return undefined;
+    }
+    if (raw === "1") {
+      return { version: CONSENT_VERSION, accepted: true, at: 0 };
+    }
+    return asConsent(JSON.parse(raw));
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeLocalConsent(userId: string | null | undefined, consent: AssistantConsent) {
+  try {
+    store()?.setItem(consentKey(userId), JSON.stringify(consent));
+  } catch {
+    // Without storage the choice only lasts for this visit.
+  }
+}
+
+export function newerConsent(
+  left: AssistantConsent | undefined,
+  right: AssistantConsent | undefined,
+) {
+  if (!left) return right;
+  if (!right) return left;
+  return right.at >= left.at ? right : left;
+}
+
+export function hasConsent(consent: AssistantConsent | undefined) {
+  return Boolean(consent?.accepted && consent.version === CONSENT_VERSION);
+}
 
 function empty(): StoredChat {
   return { messages: [], error: null, failedModel: null, awaiting: false };
@@ -459,11 +525,13 @@ export function normalizePreferences(raw: unknown): AssistantPreferences | null 
       ? row.profileScope.trim()
       : null;
 
+  const consent = asConsent(row.consent);
   if (row.v === 2 || (row.chatsByScope && typeof row.chatsByScope === "object")) {
     return {
       v: 2,
       chatsByScope: parseChatsByScope(row.chatsByScope),
       profileScope,
+      ...(consent ? { consent } : {}),
     };
   }
 

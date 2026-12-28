@@ -31,6 +31,7 @@ export async function askMedicalAssistant(
   preferModel?: string,
   profileScope?: string | null,
   signal?: AbortSignal,
+  recordId?: string | null,
 ): Promise<AssistantResult> {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
@@ -63,26 +64,41 @@ export async function askMedicalAssistant(
 
     const supabase = await createClient();
     const period = parsePeriodHints(last.text);
-    const catalog = await loadMedicalCatalog(supabase, family.familyId, period);
+    const scope = profileScope?.trim() ?? "";
+    let scopeId: string | null = null;
+    if (scope) {
+      const { data } = await supabase
+        .from("profiles")
+        .select("id, display_name")
+        .eq("family_id", family.familyId);
+      const rows = (data ?? []) as { id: string; display_name: string }[];
+      const needle = scope.toLocaleLowerCase("ro");
+      const match =
+        rows.find((row) => row.id === scope) ??
+        rows.find((row) => row.display_name.toLocaleLowerCase("ro") === needle) ??
+        rows.find((row) => row.display_name.toLocaleLowerCase("ro").includes(needle));
+      if (!match) {
+        return { error: "Persoana aleasă nu mai este disponibilă." };
+      }
+      scopeId = match.id;
+    }
+
+    // RLS on the user's client decides whether this record is visible.
+    const pinned =
+      recordId && /^[0-9a-f-]{36}$/i.test(recordId) ? recordId : null;
+    const catalog = await loadMedicalCatalog(supabase, family.familyId, period, {
+      profileId: scopeId,
+      question: last.text,
+      recordId: pinned,
+    });
     if (catalog.error) {
       return { error: catalog.error };
     }
-
-    const scope = profileScope?.trim() ?? "";
-    const scopedPeople = scope
-      ? catalog.people.filter((person) =>
-          person.display_name.toLocaleLowerCase("ro").includes(
-            scope.toLocaleLowerCase("ro"),
-          ) || person.id === scope,
-        )
-      : catalog.people;
-    const people =
-      scope && scopedPeople.length > 0 ? scopedPeople : catalog.people;
-    const peopleIds = new Set(people.map((person) => person.id));
-    const records =
-      scope && scopedPeople.length > 0
-        ? catalog.records.filter((record) => peopleIds.has(record.profileId))
-        : catalog.records;
+    const { people, records } = catalog;
+    const focus = pinned ? records.find((record) => record.id === pinned) : undefined;
+    if (pinned && !focus) {
+      return { error: "Documentul ales nu mai este disponibil." };
+    }
 
     const result = await answerMedicalQuestion({
       apiKey,
@@ -90,6 +106,8 @@ export async function askMedicalAssistant(
       messages: turns,
       records,
       people,
+      omitted: catalog.omitted ?? 0,
+      focus,
       preferModel:
         preferModel && isKnownModel(preferModel) ? preferModel : undefined,
       signal,

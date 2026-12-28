@@ -173,6 +173,15 @@ export function matchesCategory(
   if (needle.includes("investiga")) {
     return haystack.includes("investiga");
   }
+  if (needle.includes("retet") || needle.includes("prescrip")) {
+    return haystack.includes("retet") || haystack.includes("prescrip");
+  }
+  if (needle.includes("internar") || needle.includes("externar") || needle.includes("spitaliz")) {
+    return haystack.includes("internar") || haystack.includes("externar");
+  }
+  if (needle.includes("trimiter")) {
+    return haystack.includes("trimiter");
+  }
   if (needle.includes("urg")) {
     return haystack.includes("urg");
   }

@@ -1,7 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Pencil } from "lucide-react";
+import { useRef, useState, type ReactNode } from "react";
 
 import {
   addRecordFile,
@@ -10,14 +11,17 @@ import {
   updateRecord,
   type RecordKind,
 } from "@/app/(app)/profiles/document-actions";
+import { loadKnownValues } from "@/app/(app)/profiles/record-actions";
 import type { PreviewFile } from "@/components/profiles/document-preview";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { prepareUploads } from "@/lib/client-image";
+import type { KnownValues } from "@/lib/document-parser";
 import { ACCEPTED_FILE_TYPES, MAX_RECORD_FILES } from "@/lib/files";
 import {
   DEFAULT_RECORD_CATEGORY,
@@ -63,32 +67,16 @@ export function EditRecordButton({
   >(null);
   const [confirmFileId, setConfirmFileId] = useState<string | null>(null);
   const [replacingId, setReplacingId] = useState<string | null>(null);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const [draftTitle, setDraftTitle] = useState(title);
   const [draftDate, setDraftDate] = useState(date);
   const [draftBody, setDraftBody] = useState(body);
   const [draftDoctorName, setDraftDoctorName] = useState(doctorName);
   const [draftClinicName, setDraftClinicName] = useState(clinicName);
   const [draftSpecialty, setDraftSpecialty] = useState(specialty);
-  const [draftCategory, setDraftCategory] = useState<RecordCategory>(() =>
-    kind === "lab"
-      ? parseRecordCategory(category || "Analiză")
-      : kind === "consultation"
-        ? "Consultație"
-        : parseRecordCategory(category),
-  );
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) {
-      return;
-    }
-    if (open && !dialog.open) {
-      dialog.showModal();
-    } else if (!open && dialog.open) {
-      dialog.close();
-    }
-  }, [open]);
+  const initialCategory = () =>
+    parseRecordCategory(category || (kind === "lab" ? "Analiză" : DEFAULT_RECORD_CATEGORY));
+  const [draftCategory, setDraftCategory] = useState<RecordCategory>(initialCategory);
+  const [known, setKnown] = useState<KnownValues | null>(null);
 
   function closeForm() {
     if (pending) {
@@ -104,38 +92,40 @@ export function EditRecordButton({
     setDraftDoctorName(doctorName);
     setDraftClinicName(clinicName);
     setDraftSpecialty(specialty);
-    setDraftCategory(
-      kind === "lab"
-        ? parseRecordCategory(category || "Analiză")
-        : kind === "consultation"
-          ? "Consultație"
-          : parseRecordCategory(category),
-    );
+    setDraftCategory(initialCategory());
     setError(null);
     setConfirmFileId(null);
     setReplacingId(null);
     setOpen(true);
+    if (!known) {
+      void loadKnownValues().then(setKnown).catch(() => undefined);
+    }
   }
 
   async function onSave() {
     setPending("save");
     setError(null);
-    const result = await updateRecord(kind, id, {
-      title: draftTitle,
-      date: draftDate,
-      body: draftBody,
-      category: draftCategory,
-      doctorName: draftDoctorName,
-      clinicName: draftClinicName,
-      specialty: draftSpecialty,
-    });
-    setPending(null);
-    if (result.error) {
-      setError(result.error);
-      return;
+    try {
+      const result = await updateRecord(kind, id, {
+        title: draftTitle,
+        date: draftDate,
+        body: draftBody,
+        category: draftCategory,
+        doctorName: draftDoctorName,
+        clinicName: draftClinicName,
+        specialty: draftSpecialty,
+      });
+      if (result.error) {
+        setError(result.error);
+        return;
+      }
+      setOpen(false);
+      router.refresh();
+    } catch {
+      setError("Înregistrarea nu a putut fi salvată. Încearcă din nou.");
+    } finally {
+      setPending(null);
     }
-    setOpen(false);
-    router.refresh();
   }
 
   async function onReplace(fileList: FileList | null) {
@@ -174,8 +164,8 @@ export function EditRecordButton({
     }
   }
 
-  async function onAdd(fileList: FileList | null) {
-    const chosen = [...(fileList ?? [])].filter((file) => file.size > 0);
+  async function onAdd(chosenFiles: File[]) {
+    const chosen = chosenFiles.filter((file) => file.size > 0);
     if (chosen.length === 0 || pending) {
       return;
     }
@@ -265,54 +255,56 @@ export function EditRecordButton({
       <Button
         type="button"
         variant="outline"
-        className="h-11 w-full"
+        className="shrink-0"
         disabled={pending !== null}
         onClick={openForm}
       >
+        <Pencil aria-hidden />
         Modifică
       </Button>
       {children}
-      <dialog
-        ref={dialogRef}
-        aria-label="Modifică înregistrarea"
-        className="m-0 h-dvh max-h-dvh w-full max-w-none rounded-none border-0 bg-card p-0 text-card-foreground shadow-lg backdrop:bg-black/50 backdrop:backdrop-blur-[2px] open:animate-in open:fade-in-0 sm:m-auto sm:h-auto sm:max-h-[min(92dvh,44rem)] sm:w-[min(100%-2rem,32rem)] sm:rounded-xl sm:border sm:open:zoom-in-95"
-        onCancel={(event) => {
-          event.preventDefault();
-          closeForm();
-        }}
-        onClick={(event) => {
-          if (event.target === dialogRef.current) {
-            closeForm();
-          }
-        }}
-      >
-        <form
-          className="flex h-full max-h-dvh flex-col sm:max-h-[min(92dvh,44rem)]"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void onSave();
-          }}
-        >
-          <div className="flex items-center justify-between gap-3 border-b px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
-            <h2 className="text-base font-semibold">Modifică înregistrarea</h2>
+      <FormDialog
+        open={open}
+        title="Modifică înregistrarea"
+        pending={pending !== null}
+        onClose={closeForm}
+        footer={
+          <>
             <Button
               type="button"
               variant="outline"
-              className="h-11"
               disabled={pending !== null}
               onClick={closeForm}
             >
-              Închide
+              Renunță
             </Button>
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+            <Button
+              type="submit"
+              form={`edit-record-${id}`}
+              loading={pending === "save"}
+              disabled={pending !== null}
+            >
+              {pending === "save" ? "Se salvează…" : "Salvează"}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id={`edit-record-${id}`}
+          className="flex flex-col gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!pending) {
+              void onSave();
+            }
+          }}
+        >
           <div className="flex flex-col gap-1">
             <Label htmlFor={`record-category-${id}`}>Tip</Label>
             <Select
               id={`record-category-${id}`}
               className="h-11"
               value={draftCategory}
-              disabled={kind === "consultation"}
               onChange={(event) =>
                 setDraftCategory(event.target.value as RecordCategory)
               }
@@ -324,9 +316,8 @@ export function EditRecordButton({
               ))}
             </Select>
           </div>
-          {kind === "consultation" ? null : (
-            <div className="flex flex-col gap-1">
-              <Label htmlFor={`record-title-${id}`}>
+          <div className="flex flex-col gap-1">
+              <Label htmlFor={`record-title-${id}`} required>
                 {kind === "lab" ? "Nume" : "Titlu"}
               </Label>
               <Input
@@ -338,9 +329,8 @@ export function EditRecordButton({
                 onChange={(event) => setDraftTitle(event.target.value)}
               />
             </div>
-          )}
           <div className="flex flex-col gap-1">
-            <Label htmlFor={`record-date-${id}`}>Data</Label>
+            <Label htmlFor={`record-date-${id}`} required>Data</Label>
             <Input
               id={`record-date-${id}`}
               type="date"
@@ -355,6 +345,7 @@ export function EditRecordButton({
               <Label htmlFor={`record-clinic-${id}`}>Laborator</Label>
               <Input
                 id={`record-clinic-${id}`}
+                  list={`record-clinic-list-${id}`}
                 value={draftClinicName}
                 maxLength={200}
                 autoComplete="off"
@@ -368,6 +359,7 @@ export function EditRecordButton({
                 <Label htmlFor={`record-doctor-${id}`}>Medic</Label>
                 <Input
                   id={`record-doctor-${id}`}
+                  list={`record-doctor-list-${id}`}
                   value={draftDoctorName}
                   maxLength={200}
                   autoComplete="off"
@@ -380,6 +372,7 @@ export function EditRecordButton({
                 <Label htmlFor={`record-clinic-${id}`}>Clinică</Label>
                 <Input
                   id={`record-clinic-${id}`}
+                  list={`record-clinic-list-${id}`}
                   value={draftClinicName}
                   maxLength={200}
                   autoComplete="off"
@@ -391,6 +384,7 @@ export function EditRecordButton({
                 <Label htmlFor={`record-specialty-${id}`}>Specialitate</Label>
                 <Input
                   id={`record-specialty-${id}`}
+                  list={`record-specialty-list-${id}`}
                   value={draftSpecialty}
                   maxLength={200}
                   autoComplete="off"
@@ -401,6 +395,19 @@ export function EditRecordButton({
               </div>
             </>
           )}
+          {(
+            [
+              ["doctor", known?.doctors],
+              ["clinic", known?.clinics],
+              ["specialty", known?.specialties],
+            ] as const
+          ).map(([name, values]) => (
+            <datalist key={name} id={`record-${name}-list-${id}`}>
+              {(values ?? []).map((value) => (
+                <option key={value} value={value} />
+              ))}
+            </datalist>
+          ))}
           <div className="flex flex-col gap-1">
             <Label htmlFor={`record-body-${id}`}>
               {kind === "consultation" ? "Notă" : "Text"}
@@ -435,9 +442,9 @@ export function EditRecordButton({
               aria-label="Adaugă fișiere"
               disabled={pending !== null || files.length >= MAX_RECORD_FILES}
               onChange={(event) => {
-                const list = event.target.files;
+                const chosenFiles = [...(event.target.files ?? [])];
                 event.target.value = "";
-                void onAdd(list);
+                void onAdd(chosenFiles);
               }}
             />
             {files.length >= MAX_RECORD_FILES ? (
@@ -508,28 +515,8 @@ export function EditRecordButton({
                 {error}
               </p>
             ) : null}
-          </div>
-          <div className="flex flex-col-reverse gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11"
-              disabled={pending !== null}
-              onClick={closeForm}
-            >
-              Renunță
-            </Button>
-            <Button
-              type="submit"
-              className="h-11 sm:w-fit"
-              loading={pending === "save"}
-              disabled={pending !== null}
-            >
-              {pending === "save" ? "Se salvează…" : "Salvează"}
-            </Button>
-          </div>
         </form>
-      </dialog>
+      </FormDialog>
       <ConfirmDialog
         open={confirmFileId !== null}
         title={

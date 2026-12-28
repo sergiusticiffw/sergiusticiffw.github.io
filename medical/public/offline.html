@@ -98,6 +98,13 @@
         outline: 3px solid #3b9aa8;
         outline-offset: 2px;
       }
+      .call {
+        display: inline-flex;
+        align-items: center;
+        min-height: 2.75rem;
+        color: var(--accent);
+        font-weight: 600;
+      }
       .note {
         font-size: 0.875rem;
       }
@@ -183,6 +190,26 @@
           return wrapper;
         }
 
+        function contact(label, name, phone) {
+          if (!name && !phone) return null;
+          var wrapper = el("div", "row");
+          wrapper.appendChild(el("b", "", label));
+          if (name) wrapper.appendChild(el("span", "", name));
+          if (phone) {
+            var digits = String(phone).replace(/[^\d+]/g, "");
+            var box = el("div");
+            if (digits.replace(/\D/g, "").length >= 3) {
+              var link = el("a", "call", "Sună: " + phone);
+              link.href = "tel:" + digits;
+              box.appendChild(link);
+            } else {
+              box.appendChild(el("span", "", phone));
+            }
+            wrapper.appendChild(box);
+          }
+          return wrapper;
+        }
+
         function age(birthDate) {
           if (!birthDate) return "";
           var parts = String(birthDate).split("-").map(Number);
@@ -212,19 +239,23 @@
               .filter(Boolean)
               .join(" · ");
             if (sub) card.appendChild(el("p", "", sub));
-            [
-              row("⚠ Alergii", person.allergies, "allergy"),
+            var items = [
+              person.allergies
+                ? row("⚠ Alergii", person.allergies, "allergy")
+                : row("Alergii", person.noKnownAllergies ? "Fără alergii cunoscute" : "Necompletat"),
               row("Afecțiuni cronice", person.chronicConditions),
-              row("Medicamente curente", person.currentMedications),
+              row("Ultima greutate", person.weight),
               row("Note de urgență", person.emergencyNotes),
-            ].forEach(function (item) {
+              contact("Contact de urgență", person.emergencyContactName, person.emergencyContactPhone),
+              contact("Medic de familie", person.familyDoctor, person.familyDoctorPhone),
+            ];
+            items.forEach(function (item) {
               if (item) card.appendChild(item);
             });
             if (
               !person.allergies &&
-              !person.chronicConditions &&
-              !person.currentMedications &&
-              !person.emergencyNotes
+              !person.noKnownAllergies &&
+              !items.slice(1).some(Boolean)
             ) {
               card.appendChild(el("p", "", "Fișa de urgență nu este completată."));
             }

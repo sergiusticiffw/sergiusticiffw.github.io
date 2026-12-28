@@ -1,13 +1,23 @@
 "use client";
 
-import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-
 import {
-  detectDocument,
-  saveDetectedDocument,
-} from "@/app/(app)/profiles/scan-actions";
+  Camera,
+  FileText,
+  FolderOpen,
+  Loader2,
+  NotebookPen,
+  Plus,
+  RotateCw,
+  ScanText,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+
+import { createConsultation, loadKnownValues } from "@/app/(app)/profiles/record-actions";
+import { detectDocument, saveDetectedDocument } from "@/app/(app)/profiles/scan-actions";
 import { DriveConnectCta } from "@/components/layout/drive-connect-cta";
+import { LabRowsEditor } from "@/components/profiles/lab-rows-editor";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,11 +25,12 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { prepareUploads } from "@/lib/client-image";
 import {
-  ACCEPTED_FILE_TYPES,
-  MAX_DOCUMENT_BYTES,
-  MAX_RECORD_BYTES,
-  MAX_RECORD_FILES,
-} from "@/lib/files";
+  parseDocumentText,
+  type DocumentSuggestions,
+  type KnownValues,
+} from "@/lib/document-parser";
+import { ACCEPTED_FILE_TYPES, MAX_RECORD_FILES } from "@/lib/files";
+import { parseLabText, type ParsedLab } from "@/lib/lab-parser";
 import {
   DEFAULT_RECORD_CATEGORY,
   RECORD_CATEGORIES,
@@ -28,46 +39,34 @@ import {
 import {
   emptyConsultation,
   MAX_EXTRACTED_TEXT,
-  recordBody,
   type Extraction,
+  type LabDraft,
 } from "@/lib/validation/extraction";
 
-export type UploadPerson = {
-  id: string;
-  display_name: string;
-  idnp: string | null;
+export type CaptureDraft = {
+  category: RecordCategory;
+  title: string;
+  date: string;
+  body: string;
+  recommendations: string;
+  doctorName: string;
+  clinicName: string;
+  specialty: string;
 };
 
-export type HomeUploadSaveAction = {
+export type CapturePrefill = Partial<CaptureDraft>;
+
+export type CaptureSaveAction = {
   label: string;
   disabled: boolean;
   loading: boolean;
   onSave: () => void;
 };
 
-type RecordDraft = {
-  category: RecordCategory;
-  title: string;
-  date: string;
-  body: string;
-  doctorName: string;
-  clinicName: string;
-  specialty: string;
-};
+type Picked = { key: number; file: File; preview: string | null };
+type Field = keyof CaptureDraft;
 
-type ProgressState = {
-  phase: "prepare" | "detect" | "save";
-  current: number;
-  total: number;
-  fileName: string;
-};
-
-function suggestedTitle(file: File | undefined) {
-  if (!file) {
-    return "";
-  }
-  return file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").slice(0, 160);
-}
+const NO_KNOWN: KnownValues = { doctors: [], clinics: [], specialties: [] };
 
 function todayInputValue() {
   const now = new Date();
@@ -75,670 +74,807 @@ function todayInputValue() {
   return local.toISOString().slice(0, 10);
 }
 
-function formatMb(bytes: number) {
-  return (bytes / (1024 * 1024)).toFixed(bytes >= 10 * 1024 * 1024 ? 0 : 1);
+function titleFromFile(file: File | undefined) {
+  if (!file) {
+    return "";
+  }
+  const name = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ").trim();
+  // Camera and scanner names say nothing about the content.
+  if (/^(img|image|dsc|pxl|photo|scan|screenshot|document|file|whatsapp)\b/i.test(name) || /^[\d\s]+$/.test(name)) {
+    return "";
+  }
+  return name.slice(0, 160);
+}
+
+function autoTitle(draft: CaptureDraft) {
+  const detail = draft.specialty.trim() || draft.doctorName.trim() || draft.clinicName.trim();
+  return (detail ? `${draft.category} · ${detail}` : draft.category).slice(0, 160);
 }
 
 export function HomeUpload({
-  people,
-  lockedProfileId,
+  profileId,
+  profileName,
   driveConnected = true,
   canConnectDrive = false,
+  prefill,
   onSaved,
   onSaveActionChange,
 }: {
-  people: UploadPerson[];
-  lockedProfileId?: string;
+  profileId: string;
+  profileName: string;
   driveConnected?: boolean;
   canConnectDrive?: boolean;
+  prefill?: CapturePrefill;
   onSaved?: () => void;
-  onSaveActionChange?: (action: HomeUploadSaveAction | null) => void;
+  onSaveActionChange?: (action: CaptureSaveAction | null) => void;
 }) {
+  const uid = useId();
+  const [mode, setMode] = useState<"pick" | "files" | "note">("pick");
+  const [files, setFiles] = useState<Picked[]>([]);
+  const [initial] = useState<CaptureDraft>(() => ({
+    category: DEFAULT_RECORD_CATEGORY,
+    title: "",
+    date: todayInputValue(),
+    body: "",
+    recommendations: "",
+    doctorName: "",
+    clinicName: "",
+    specialty: "",
+    ...prefill,
+  }));
+  const [draft, setDraft] = useState<CaptureDraft>(initial);
+  const [suggested, setSuggested] = useState<Set<Field>>(new Set());
+  const [known, setKnown] = useState<KnownValues>(NO_KNOWN);
+  const [labs, setLabs] = useState<LabDraft[]>([]);
+  const [labProposals, setLabProposals] = useState<ParsedLab[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [files, setFiles] = useState<File[]>([]);
-  const [fileKey, setFileKey] = useState(0);
-  const [pending, setPending] = useState<"detect" | "save" | "prepare" | null>(
-    null,
-  );
-  const [progress, setProgress] = useState<ProgressState | null>(null);
-  const [extraction, setExtraction] = useState<Extraction | null>(null);
-  const [draft, setDraft] = useState<RecordDraft | null>(null);
-  const [profileId, setProfileId] = useState(lockedProfileId ?? "");
-  const [matchedName, setMatchedName] = useState<string | null>(null);
-  const [attachedTo, setAttachedTo] = useState<string | null>(null);
-  const [savedNames, setSavedNames] = useState<string[]>([]);
-  const [originalTotal, setOriginalTotal] = useState(0);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const saveRef = useRef<() => void>(() => undefined);
-  const cancelRef = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
+  const [reading, setReading] = useState<{ current: number; total: number } | null>(null);
+  const [saving, setSaving] = useState<{ current: number; total: number } | null>(null);
+  const [savedCount, setSavedCount] = useState(0);
+  const [unread, setUnread] = useState<string[]>([]);
+  const [readCount, setReadCount] = useState(0);
 
-  function reset() {
-    cancelRef.current = true;
-    setFiles([]);
-    setFileKey((current) => current + 1);
-    setExtraction(null);
-    setDraft(null);
-    setProfileId(lockedProfileId ?? "");
-    setMatchedName(null);
-    setAttachedTo(null);
-    setSavedNames([]);
-    setOriginalTotal(0);
-    setProgress(null);
-    setPending(null);
-    setError(null);
+  const cameraRef = useRef<HTMLInputElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const touched = useRef<Set<Field>>(new Set(Object.keys(prefill ?? {}) as Field[]));
+  const texts = useRef(new Map<number, string>());
+  const shown = useRef(new Set<number>());
+  const idnp = useRef("");
+  const run = useRef(0);
+  const keyRef = useRef(0);
+  const primaryId = useRef<string | null>(null);
+  const knownRef = useRef<KnownValues>(NO_KNOWN);
+  const suggestedRef = useRef<Set<Field>>(new Set());
+  const previews = useRef<string[]>([]);
+  const saveRef = useRef<() => void>(() => undefined);
+
+  useEffect(() => {
+    let active = true;
+    const urls = previews.current;
+    void loadKnownValues()
+      .then((values) => {
+        if (active) {
+          knownRef.current = values;
+          setKnown(values);
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      run.current += 1;
+      for (const url of urls) {
+        URL.revokeObjectURL(url);
+      }
+    };
+  }, []);
+
+  function edit<K extends Field>(field: K, value: CaptureDraft[K]) {
+    touched.current.add(field);
+    setDraft((current) => ({ ...current, [field]: value }));
+    setSuggested((current) => {
+      if (!current.has(field)) return current;
+      const next = new Set(current);
+      next.delete(field);
+      return next;
+    });
   }
 
-  function cancelWork() {
-    cancelRef.current = true;
-    setPending(null);
-    setProgress(null);
-    setError("Operațiunea a fost anulată.");
+  function applyText(list: Picked[]) {
+    const parts = list.flatMap((item) => {
+      const value = texts.current.get(item.key);
+      return value ? [{ item, value }] : [];
+    });
+    const text = parts.map((part) => part.value).join("\n\n").slice(0, MAX_EXTRACTED_TEXT);
+    const body = parts
+      .map((part) => (list.length > 1 ? `${part.item.file.name}\n${part.value}` : part.value))
+      .join("\n\n")
+      .slice(0, MAX_EXTRACTED_TEXT);
+    const fresh = parts.filter((part) => !shown.current.has(part.item.key));
+    shown.current = new Set(parts.map((part) => part.item.key));
+    setReadCount(parts.length);
+    const found: DocumentSuggestions = parseDocumentText(text, knownRef.current, todayInputValue());
+    const applied = (Object.keys(found) as (keyof DocumentSuggestions)[]).filter(
+      (field) => !touched.current.has(field),
+    );
+    const previous = suggestedRef.current;
+    setDraft((current) => {
+      const next = { ...current };
+      for (const field of previous) {
+        if (!touched.current.has(field)) {
+          Object.assign(next, { [field]: initial[field] });
+        }
+      }
+      if (!touched.current.has("body")) {
+        next.body = body;
+      } else if (fresh.length > 0) {
+        // Keep what was typed and add the text read from the new files.
+        next.body = [current.body.trim(), ...fresh.map((part) => part.value)]
+          .filter(Boolean)
+          .join("\n\n")
+          .slice(0, MAX_EXTRACTED_TEXT);
+      }
+      for (const field of applied) {
+        Object.assign(next, { [field]: found[field] });
+      }
+      if (!touched.current.has("title")) {
+        next.title = titleFromFile(list[0]?.file) || autoTitle(next);
+      }
+      return next;
+    });
+    suggestedRef.current = new Set(applied);
+    setSuggested(suggestedRef.current);
+    if (labs.length === 0) {
+      setLabProposals(parseLabText(text));
+    }
+  }
+
+  async function read(list: Picked[]) {
+    const token = ++run.current;
+    const pending = list.filter((item) => !texts.current.has(item.key));
+    const missed: string[] = [];
+    setUnread([]);
+    for (const [index, item] of pending.entries()) {
+      setReading({ current: index + 1, total: pending.length });
+      try {
+        const data = new FormData();
+        data.append("file", item.file);
+        const result = await detectDocument(data);
+        if (token !== run.current) {
+          return;
+        }
+        const text = result.extraction?.extractedText.trim() ?? "";
+        if (result.error || !text) {
+          missed.push(item.file.name);
+          continue;
+        }
+        texts.current.set(item.key, text);
+        if (!idnp.current && result.extraction?.idnp) {
+          idnp.current = result.extraction.idnp;
+        }
+        if (result.matchedProfileId && result.matchedProfileId !== profileId && result.matchedName) {
+          setNotice(
+            `Documentul pare să fie al lui ${result.matchedName}. Se salvează la ${profileName}.`,
+          );
+        }
+      } catch {
+        if (token !== run.current) {
+          return;
+        }
+        missed.push(item.file.name);
+      }
+    }
+    if (token !== run.current) {
+      return;
+    }
+    setReading(null);
+    applyText(list);
+    setUnread(missed);
   }
 
   async function takeFiles(chosen: File[]) {
-    setError(null);
-    setFiles([]);
-    setSavedNames([]);
-    setAttachedTo(null);
-    setOriginalTotal(0);
     if (chosen.length === 0) {
       return;
     }
-    if (chosen.length > MAX_RECORD_FILES) {
+    setError(null);
+    setNotice(null);
+    if (files.length + savedCount + chosen.length > MAX_RECORD_FILES) {
       setError(`Poți alege cel mult ${MAX_RECORD_FILES} fișiere pe înregistrare.`);
       return;
     }
-    cancelRef.current = false;
-    setPending("prepare");
-    setProgress({
-      phase: "prepare",
-      current: 0,
-      total: chosen.length,
-      fileName: chosen[0]?.name ?? "",
-    });
+    run.current += 1;
+    setReading(null);
+    setPreparing(true);
     try {
       const prepared = await prepareUploads(chosen);
-      if (cancelRef.current) {
-        return;
-      }
-      setFiles(prepared.files);
-      setOriginalTotal(prepared.files.length);
       if (prepared.error) {
         setError(prepared.error);
       }
-    } finally {
-      if (!cancelRef.current) {
-        setPending(null);
-        setProgress(null);
+      const added = prepared.files.map((file) => {
+        const preview = file.type.startsWith("image/") ? URL.createObjectURL(file) : null;
+        if (preview) previews.current.push(preview);
+        keyRef.current += 1;
+        return { key: keyRef.current, file, preview };
+      });
+      if (added.length === 0) {
+        return;
       }
+      const next = [...files, ...added];
+      setFiles(next);
+      setMode("files");
+      if (!touched.current.has("title")) {
+        setDraft((current) => ({
+          ...current,
+          title: titleFromFile(next[0]?.file) || autoTitle(current),
+        }));
+      }
+      if (!primaryId.current) {
+        void read(next);
+      }
+    } catch {
+      setError("Fișierele nu au putut fi pregătite. Încearcă din nou.");
+    } finally {
+      setPreparing(false);
     }
   }
 
-  async function onDetect() {
-    if (!driveConnected) {
-      setError("Conectează Google Drive înainte să citești documentele.");
-      return;
-    }
-    if (files.length === 0) {
-      setError("Alege cel puțin un fișier.");
-      return;
-    }
-
-    cancelRef.current = false;
-    setError(null);
-    setPending("detect");
-    const parts: string[] = [];
-    const missed: string[] = [];
-    let idnp = "";
-    let matchedProfileId: string | null = null;
-    let matched: string | null = null;
-
-    for (const [index, file] of files.entries()) {
-      if (cancelRef.current) {
-        setPending(null);
-        setProgress(null);
-        return;
-      }
-      setProgress({
-        phase: "detect",
-        current: index + 1,
-        total: files.length,
-        fileName: file.name,
+  function removeFile(key: number) {
+    const next = files.filter((item) => item.key !== key);
+    texts.current.delete(key);
+    setFiles(next);
+    if (next.length === 0 && !primaryId.current) {
+      run.current += 1;
+      setReading(null);
+      setMode("pick");
+      setNotice(null);
+      setSuggested(new Set());
+      setLabProposals([]);
+      setLabs([]);
+      idnp.current = "";
+      setUnread([]);
+      setReadCount(0);
+      shown.current = new Set();
+      const previous = suggestedRef.current;
+      setDraft((current) => {
+        const reset = { ...current };
+        for (const field of previous) {
+          if (!touched.current.has(field)) {
+            Object.assign(reset, { [field]: initial[field] });
+          }
+        }
+        if (!touched.current.has("body")) reset.body = initial.body;
+        if (!touched.current.has("title")) reset.title = initial.title;
+        return reset;
       });
-      const data = new FormData();
-      data.append("file", file);
-      const result = await detectDocument(data);
-      if (cancelRef.current) {
-        setPending(null);
-        setProgress(null);
-        return;
-      }
-      const text = result.extraction?.extractedText.trim() ?? "";
-      if (result.error || !text) {
-        missed.push(file.name);
-        continue;
-      }
-      parts.push(files.length > 1 ? `${file.name}\n${text}` : text);
-      if (!idnp && result.extraction?.idnp) {
-        idnp = result.extraction.idnp;
-      }
-      if (!matchedProfileId && result.matchedProfileId) {
-        matchedProfileId = result.matchedProfileId;
-        matched = result.matchedName ?? null;
-      }
-    }
-
-    setPending(null);
-    setProgress(null);
-    if (cancelRef.current) {
+      suggestedRef.current = new Set();
       return;
     }
-    if (parts.length === 0) {
-      setError(
-        "Documentele nu au putut fi citite. Încearcă fotografii mai clare sau alt fișier.",
-      );
-      return;
-    }
-
-    const nextExtraction: Extraction = {
-      idnp,
-      extractedText: parts.join("\n\n").slice(0, MAX_EXTRACTED_TEXT),
-      consultation: emptyConsultation(),
-      labTests: [],
-    };
-    setExtraction(nextExtraction);
-    setDraft({
-      category: DEFAULT_RECORD_CATEGORY,
-      title: suggestedTitle(files[0]),
-      date: todayInputValue(),
-      body: recordBody(nextExtraction),
-      doctorName: "",
-      clinicName: "",
-      specialty: "",
-    });
-    setProfileId(lockedProfileId ?? matchedProfileId ?? "");
-    setMatchedName(matched);
-    if (missed.length > 0) {
-      setError(`Nu am putut citi: ${missed.join(", ")}.`);
+    if (reading) {
+      void read(next);
+    } else if (!primaryId.current) {
+      setUnread(next.filter((item) => !texts.current.has(item.key)).map((item) => item.file.name));
+      applyText(next);
     }
   }
 
   async function onSave() {
-    if (!driveConnected) {
-      setError("Conectează Google Drive înainte să salvezi.");
+    if (saving || preparing || reading) {
       return;
     }
-    if (files.length === 0 || !draft || !extraction) {
-      return;
-    }
-    if (!profileId) {
-      setError("Alege persoana căreia îi aparține documentul.");
-      return;
-    }
-    if (!draft.title.trim()) {
+    const title = draft.title.trim();
+    if (!title) {
       setError("Titlul este obligatoriu.");
       return;
     }
     if (!draft.date) {
-      setError("Completează data înainte să salvezi.");
+      setError("Data este obligatorie.");
       return;
     }
-    if (!draft.body.trim()) {
-      setError("Înregistrarea este goală.");
+    const reviewedLabs = draft.category === "Analiză" ? labs : [];
+    setError(null);
+
+    if (mode === "note") {
+      const data = new FormData();
+      data.set("profileId", profileId);
+      data.set("category", draft.category);
+      data.set("title", title);
+      data.set("consultationDate", draft.date);
+      data.set("doctorName", draft.doctorName);
+      data.set("clinicName", draft.clinicName);
+      data.set("specialty", draft.specialty);
+      data.set("summary", draft.body);
+      data.set("recommendations", draft.recommendations);
+      data.set("labRows", JSON.stringify(reviewedLabs));
+      setSaving({ current: 1, total: 1 });
+      try {
+        const result = await createConsultation({}, data);
+        if (result.saved) {
+          onSaved?.();
+        } else {
+          setError(result.error ?? "Înregistrarea nu a putut fi salvată.");
+        }
+      } catch {
+        setError("Înregistrarea nu a putut fi salvată. Încearcă din nou.");
+      } finally {
+        setSaving(null);
+      }
       return;
     }
 
-    cancelRef.current = false;
-    setError(null);
-    setPending("save");
-    let primaryId = attachedTo;
-    const newlySaved: string[] = [];
+    if (!driveConnected) {
+      setError("Conectează Google Drive înainte să salvezi fișiere.");
+      return;
+    }
+    run.current += 1;
+    setReading(null);
+    const consultation = {
+      ...emptyConsultation(),
+      doctorName: draft.doctorName.trim(),
+      clinicName: draft.clinicName.trim(),
+      specialty: draft.specialty.trim(),
+      consultationDate: draft.date,
+      recommendations: draft.recommendations.trim(),
+    };
+    const body = (draft.body.trim() || title).slice(
+      0,
+      MAX_EXTRACTED_TEXT,
+    );
+    const payload: Extraction = {
+      idnp: idnp.current,
+      extractedText: body,
+      consultation,
+      labTests: reviewedLabs,
+    };
+    const total = savedCount + files.length;
+    let done = 0;
     try {
-      for (const [index, file] of files.entries()) {
-        if (cancelRef.current) {
-          setAttachedTo(primaryId);
-          setSavedNames((current) => [...current, ...newlySaved]);
-          setFiles(files.slice(index));
-          return;
-        }
-        setProgress({
-          phase: "save",
-          current: savedNames.length + newlySaved.length + 1,
-          total: Math.max(originalTotal, savedNames.length + files.length),
-          fileName: file.name,
-        });
+      for (const [index, item] of files.entries()) {
+        setSaving({ current: savedCount + index + 1, total });
         const named =
-          files.length > 1
-            ? new File([file], `${index + 1}-${file.name}`, { type: file.type })
-            : file;
-        const payloadExtraction: Extraction = {
-          ...extraction,
-          consultation: {
-            ...extraction.consultation,
-            doctorName: draft.doctorName.trim().slice(0, 200),
-            clinicName: draft.clinicName.trim().slice(0, 200),
-            specialty: draft.specialty.trim().slice(0, 200),
-            consultationDate:
-              extraction.consultation.consultationDate || draft.date,
-          },
-        };
+          total > 1
+            ? new File([item.file], `${savedCount + index + 1}-${item.file.name}`, {
+                type: item.file.type,
+              })
+            : item.file;
         const data = new FormData();
         data.append("file", named);
         data.set("profileId", profileId);
+        data.set("lockProfile", "1");
         data.set("category", draft.category);
-        data.set("title", draft.title.trim());
+        data.set("title", title);
         data.set("documentDate", draft.date);
-        data.set("body", primaryId ? "" : draft.body);
-        data.set(
-          "payload",
-          primaryId ? "{}" : JSON.stringify(payloadExtraction),
-        );
-        if (lockedProfileId) {
-          data.set("lockProfile", "1");
-        }
-        if (primaryId) {
-          data.set("recordId", primaryId);
+        data.set("body", primaryId.current ? "" : body);
+        data.set("payload", primaryId.current ? "{}" : JSON.stringify(payload));
+        if (primaryId.current) {
+          data.set("recordId", primaryId.current);
         }
         if (index === files.length - 1) {
           data.set("finalize", "1");
         }
         const result = await saveDetectedDocument(data);
         if (result.error || !result.documentId) {
-          setAttachedTo(primaryId);
-          setSavedNames((current) => [...current, ...newlySaved]);
-          setFiles(files.slice(index));
-          setError(
-            result.error ??
-              `„${file.name}” nu a putut fi salvat. Apasă Salvează din nou pentru fișierele rămase.`,
-          );
-          return;
+          throw new SaveError(result.error ?? `„${item.file.name}” nu a putut fi salvat.`);
         }
-        primaryId = primaryId ?? result.documentId;
-        setAttachedTo(primaryId);
-        newlySaved.push(file.name);
+        primaryId.current = primaryId.current ?? result.documentId;
+        done += 1;
       }
-      reset();
       onSaved?.();
-    } catch {
-      setAttachedTo(primaryId);
-      setSavedNames((current) => [...current, ...newlySaved]);
+    } catch (saveError) {
+      // Files already stored leave the list so a retry cannot duplicate them.
+      setFiles(files.slice(done));
+      setSavedCount(savedCount + done);
+      const message =
+        saveError instanceof SaveError ? saveError.message : "Înregistrarea nu a putut fi salvată.";
       setError(
-        "Înregistrarea nu a putut fi salvată. Apasă Salvează din nou pentru fișierele rămase.",
+        primaryId.current
+          ? `${message} Apasă Salvează restul pentru fișierele rămase.`
+          : message,
       );
     } finally {
-      setPending(null);
-      setProgress(null);
+      setSaving(null);
     }
   }
 
-  saveRef.current = () => {
-    void onSave();
-  };
+  useEffect(() => {
+    saveRef.current = () => {
+      void onSave();
+    };
+  });
+
+  const savingLabel = saving
+    ? saving.total > 1
+      ? `Se salvează ${saving.current}/${saving.total}…`
+      : "Se salvează…"
+    : null;
 
   useEffect(() => {
     if (!onSaveActionChange) {
       return;
     }
-    if (!draft) {
+    if (mode === "pick" || reading) {
       onSaveActionChange(null);
       return;
     }
-    const label =
-      pending === "save" && progress
-        ? `Se salvează ${progress.current}/${progress.total}…`
-        : savedNames.length > 0
-          ? "Salvează restul"
-          : "Salvează";
     onSaveActionChange({
-      label,
-      disabled: pending !== null || !driveConnected,
-      loading: pending === "save",
-      onSave: () => {
-        saveRef.current();
-      },
+      label: savingLabel ?? (savedCount > 0 ? "Salvează restul" : "Salvează"),
+      disabled: Boolean(savingLabel) || preparing || (mode === "files" && !driveConnected),
+      loading: Boolean(savingLabel),
+      onSave: () => saveRef.current(),
     });
-  }, [
-    draft,
-    pending,
-    progress,
-    savedNames.length,
-    driveConnected,
-    onSaveActionChange,
-  ]);
+  }, [mode, reading, savingLabel, savedCount, preparing, driveConnected, onSaveActionChange]);
 
-  useEffect(() => {
-    return () => onSaveActionChange?.(null);
-  }, [onSaveActionChange]);
+  useEffect(() => () => onSaveActionChange?.(null), [onSaveActionChange]);
 
-  const progressLabel = progress
-    ? progress.phase === "prepare"
-      ? "Se pregătesc fișierele…"
-      : progress.phase === "detect"
-        ? `Se citește ${progress.current} din ${progress.total}: ${progress.fileName}`
-        : `Se salvează ${progress.current} din ${progress.total}: ${progress.fileName}`
-    : null;
+  const inputs = (
+    <>
+      <input
+        ref={cameraRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const chosen = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          void takeFiles(chosen);
+        }}
+      />
+      <input
+        ref={fileRef}
+        type="file"
+        multiple
+        accept={ACCEPTED_FILE_TYPES}
+        className="hidden"
+        tabIndex={-1}
+        aria-hidden
+        onChange={(event) => {
+          const chosen = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          void takeFiles(chosen);
+        }}
+      />
+    </>
+  );
 
-  if (draft) {
-    const lockedPerson = people.find((person) => person.id === lockedProfileId);
-    const otherPerson =
-      lockedProfileId &&
-      matchedName &&
-      lockedPerson &&
-      matchedName !== lockedPerson.display_name
-        ? matchedName
-        : null;
+  const errorBox = error ? (
+    <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+      {error}
+    </p>
+  ) : null;
 
+  if (mode === "pick") {
     return (
-      <div className="flex flex-col gap-4">
-        {!driveConnected ? (
-          <DriveConnectCta canConnect={canConnectDrive} />
-        ) : null}
-        {error ? (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        ) : null}
-        {progressLabel ? (
-          <div className="flex flex-col gap-2" aria-live="polite">
-            <p className="text-sm text-muted-foreground">{progressLabel}</p>
-            <Button
-              type="button"
-              variant="outline"
-              className="h-11 sm:w-fit"
-              onClick={cancelWork}
-            >
-              Anulează
-            </Button>
-          </div>
-        ) : null}
-        {savedNames.length > 0 ? (
-          <div className="rounded-lg border px-3 py-3 text-sm">
-            <p className="font-medium">
-              Salvate {savedNames.length}
-              {originalTotal > 0 ? ` din ${originalTotal}` : ""}
-            </p>
-            <ul className="mt-1 list-inside list-disc text-muted-foreground">
-              {savedNames.map((name) => (
-                <li key={name}>{name}</li>
-              ))}
-            </ul>
-            {files.length > 0 ? (
-              <>
-                <p className="mt-2 font-medium">Rămase</p>
-                <ul className="mt-1 list-inside list-disc text-muted-foreground">
-                  {files.map((file) => (
-                    <li key={`${file.name}-${file.size}`}>{file.name}</li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-        <p className="text-sm">
-          {lockedProfileId
-            ? "Documentul a fost citit. Verifică titlul, data și textul, apoi salvează o singură înregistrare."
-            : matchedName
-              ? `Documentul a fost recunoscut pentru ${matchedName}.`
-              : "IDNP-ul nu corespunde unei persoane. Alege persoana înainte să salvezi."}
-        </p>
+      <div className="flex flex-col gap-3">
+        {inputs}
         <p className="text-sm text-muted-foreground">
-          {files.length === 1
-            ? "1 fișier va fi salvat în înregistrare."
-            : `${files.length} fișiere vor fi salvate în aceeași înregistrare.`}
+          Pentru <span className="font-medium text-foreground">{profileName}</span>
         </p>
-        {otherPerson ? (
-          <p className="text-sm text-muted-foreground">
-            IDNP-ul din document corespunde lui {otherPerson}. Înregistrarea
-            rămâne la persoana deschisă.
-          </p>
-        ) : null}
-        {lockedProfileId ? null : (
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="upload-person">Persoană</Label>
-            <Select
-              id="upload-person"
-              value={profileId}
-              onChange={(event) => setProfileId(event.target.value)}
-            >
-              <option value="">Alege persoana</option>
-              {people.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.display_name}
-                  {person.idnp ? ` · ${person.idnp}` : ""}
-                </option>
-              ))}
-            </Select>
-          </div>
-        )}
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-category">Tip</Label>
-          <Select
-            id="upload-category"
-            value={draft.category}
-            onChange={(event) =>
-              setDraft({
-                ...draft,
-                category: event.target.value as RecordCategory,
-              })
-            }
-          >
-            {RECORD_CATEGORIES.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </Select>
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-title">Titlu</Label>
-          <Input
-            id="upload-title"
-            required
-            maxLength={160}
-            className="h-11"
-            value={draft.title}
-            onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-date">Data din document</Label>
-          <Input
-            id="upload-date"
-            name="document-date"
-            type="date"
-            required
-            autoComplete="off"
-            className="h-11"
-            value={draft.date}
-            onChange={(event) => setDraft({ ...draft, date: event.target.value })}
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-doctor">Medic</Label>
-          <Input
-            id="upload-doctor"
-            maxLength={200}
-            autoComplete="off"
-            className="h-11"
-            placeholder="ex. Dr. Popescu"
-            value={draft.doctorName}
-            onChange={(event) =>
-              setDraft({ ...draft, doctorName: event.target.value })
-            }
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-clinic">Clinică</Label>
-          <Input
-            id="upload-clinic"
-            maxLength={200}
-            autoComplete="off"
-            className="h-11"
-            value={draft.clinicName}
-            onChange={(event) =>
-              setDraft({ ...draft, clinicName: event.target.value })
-            }
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-specialty">Specialitate</Label>
-          <Input
-            id="upload-specialty"
-            maxLength={200}
-            autoComplete="off"
-            className="h-11"
-            placeholder="ex. Pediatrie"
-            value={draft.specialty}
-            onChange={(event) =>
-              setDraft({ ...draft, specialty: event.target.value })
-            }
-          />
-        </div>
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="upload-body">Înregistrare</Label>
-          <Textarea
-            id="upload-body"
-            className="min-h-64"
-            value={draft.body}
-            onChange={(event) => setDraft({ ...draft, body: event.target.value })}
-          />
-        </div>
-        {onSaveActionChange ? null : (
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              type="button"
-              className="h-11"
-              loading={pending === "save"}
-              disabled={pending !== null || !driveConnected}
-              onClick={() => {
-                void onSave();
-              }}
-            >
-              {pending === "save"
-                ? progressLabel ?? "Se salvează…"
-                : savedNames.length > 0
-                  ? "Salvează restul"
-                  : "Salvează"}
-            </Button>
-            {pending === "save" ? (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11"
-                onClick={cancelWork}
-              >
-                Anulează
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                variant="outline"
-                className="h-11"
-                disabled={pending !== null}
-                onClick={reset}
-              >
-                Renunță
-              </Button>
-            )}
-          </div>
-        )}
+        {errorBox}
+        {driveConnected ? null : <DriveConnectCta canConnect={canConnectDrive} />}
+        <Choice
+          icon={<Camera aria-hidden />}
+          title="Fă o poză"
+          hint="Fotografiază documentul, iar textul se citește automat (OCR)"
+          disabled={!driveConnected || preparing}
+          onClick={() => cameraRef.current?.click()}
+        />
+        <Choice
+          icon={<FolderOpen aria-hidden />}
+          title={preparing ? "Se pregătesc fișierele…" : "Alege fișiere"}
+          hint={`Imagini, PDF, Word sau text, până la ${MAX_RECORD_FILES} fișiere, cu citire OCR`}
+          disabled={!driveConnected || preparing}
+          onClick={() => fileRef.current?.click()}
+        />
+        <Choice
+          icon={<NotebookPen aria-hidden />}
+          title="Doar notă"
+          hint="Scrie ce a spus medicul, fără fișier"
+          disabled={preparing}
+          onClick={() => {
+            setError(null);
+            setMode("note");
+          }}
+        />
       </div>
     );
   }
 
+  const locked = savedCount > 0 || Boolean(saving);
+  const field = (name: Field, label: string, control: ReactNode, required = false) => (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-h-5 items-center justify-between gap-2">
+        <Label htmlFor={`${uid}-${name}`} required={required}>
+          {label}
+        </Label>
+        {suggested.has(name) ? (
+          <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary">
+            <Sparkles className="size-3" aria-hidden />
+            Propus
+          </span>
+        ) : null}
+      </div>
+      {control}
+    </div>
+  );
+  const suggestClass = (name: Field) => (suggested.has(name) ? "border-primary/60 bg-primary/5" : "");
+  const textField = (
+    name: "doctorName" | "clinicName" | "specialty",
+    label: string,
+    options: string[],
+    placeholder: string,
+  ) =>
+    field(
+      name,
+      label,
+      <>
+        <Input
+          id={`${uid}-${name}`}
+          list={`${uid}-${name}-list`}
+          maxLength={200}
+          autoComplete="off"
+          placeholder={placeholder}
+          className={suggestClass(name)}
+          value={draft[name]}
+          onChange={(event) => edit(name, event.target.value)}
+        />
+        <datalist id={`${uid}-${name}-list`}>
+          {options.map((option) => (
+            <option key={option} value={option} />
+          ))}
+        </datalist>
+      </>,
+    );
+
+  const bodyField = field(
+    "body",
+    mode === "note" ? "Notă" : "Text citit din document (OCR)",
+    <Textarea
+      id={`${uid}-body`}
+      maxLength={mode === "note" ? 4000 : MAX_EXTRACTED_TEXT}
+      className={mode === "note" ? "min-h-28" : "min-h-48"}
+      placeholder={mode === "note" ? "Ce s-a discutat, diagnosticul notat…" : "Scrie aici conținutul documentului"}
+      value={draft.body}
+      onChange={(event) => edit("body", event.target.value)}
+    />,
+  );
+
   return (
     <div className="flex flex-col gap-4">
-      {!driveConnected ? (
-        <DriveConnectCta canConnect={canConnectDrive} />
-      ) : null}
-      {error ? (
-        <p role="alert" className="text-sm text-destructive">
-          {error}
-        </p>
-      ) : null}
-      <p className="text-sm text-muted-foreground">
-        Poți alege mai multe fișiere pentru aceeași înregistrare: imagini, PDF,
-        Word (.docx) sau text (.txt). Fotografiile se comprimă automat. Maxim{" "}
-        {MAX_RECORD_FILES} fișiere, ~{formatMb(MAX_DOCUMENT_BYTES)} MB pe
-        fișier la încărcare și ~{formatMb(MAX_RECORD_BYTES)} MB pe înregistrare.
-      </p>
-      <div className="flex flex-col gap-2 rounded-lg border border-dashed px-3 py-3">
-        <Label htmlFor={lockedProfileId ? `upload-${lockedProfileId}` : "home-upload"}>
-          Imagini, PDF, Word sau text
-        </Label>
-        <input
-          ref={fileRef}
-          id={lockedProfileId ? `upload-${lockedProfileId}` : "home-upload"}
-          key={`files-${fileKey}`}
-          type="file"
-          multiple
-          accept={ACCEPTED_FILE_TYPES}
-          className="sr-only"
-          disabled={pending !== null}
-          onChange={(event) => {
-            const chosen = Array.from(event.target.files ?? []);
-            void takeFiles(chosen);
-          }}
-        />
-        <Button
-          type="button"
-          variant="outline"
-          className="h-11"
-          disabled={pending !== null}
-          onClick={() => fileRef.current?.click()}
-        >
-          Alege fișiere
-        </Button>
-        {files.length > 0 ? (
-          <ul className="text-sm text-muted-foreground">
-            {files.map((file) => (
-              <li key={`${file.name}-${file.size}-${file.lastModified}`}>
-                {file.name}
+      {inputs}
+      {errorBox}
+      {mode === "files" ? (
+        <div className="flex flex-col gap-2">
+          <ul className="flex gap-2 overflow-x-auto pt-2 pr-2 pb-1">
+            {files.map((item) => (
+              <li key={item.key} className="relative shrink-0">
+                <div className="flex size-20 items-center justify-center overflow-hidden rounded-lg border bg-muted">
+                  {item.preview ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img src={item.preview} alt={item.file.name} className="size-full object-cover" />
+                  ) : (
+                    <span className="flex flex-col items-center gap-1 px-1 text-center text-[10px] leading-tight text-muted-foreground">
+                      <FileText className="size-6" aria-hidden />
+                      <span className="line-clamp-2 break-all">{item.file.name}</span>
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  aria-label={`Elimină ${item.file.name}`}
+                  disabled={Boolean(saving)}
+                  className="absolute -top-3 -right-3 flex size-11 items-center justify-center"
+                  onClick={() => removeFile(item.key)}
+                >
+                  <span className="flex size-6 items-center justify-center rounded-full bg-foreground text-background shadow">
+                    <X className="size-3.5" aria-hidden />
+                  </span>
+                </button>
               </li>
             ))}
+            <li className="flex shrink-0 gap-2 pl-1">
+              <button
+                type="button"
+                aria-label="Mai fă o poză"
+                disabled={preparing || Boolean(saving)}
+                className="flex size-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs text-muted-foreground hover:bg-muted"
+                onClick={() => cameraRef.current?.click()}
+              >
+                <Camera className="size-5" aria-hidden />
+                Poză
+              </button>
+              <button
+                type="button"
+                aria-label="Adaugă fișiere"
+                disabled={preparing || Boolean(saving)}
+                className="flex size-20 flex-col items-center justify-center gap-1 rounded-lg border border-dashed text-xs text-muted-foreground hover:bg-muted"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Plus className="size-5" aria-hidden />
+                Fișier
+              </button>
+            </li>
           </ul>
-        ) : null}
-      </div>
-      {progressLabel ? (
-        <div className="flex flex-col gap-2" aria-live="polite">
-          <p className="text-sm text-muted-foreground">{progressLabel}</p>
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11 sm:w-fit"
-            onClick={cancelWork}
-          >
-            Anulează
-          </Button>
+          {savedCount > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {savedCount === 1 ? "1 fișier salvat." : `${savedCount} fișiere salvate.`}
+            </p>
+          ) : null}
+          {reading ? (
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex flex-col items-center gap-3 rounded-xl border bg-muted/50 px-4 py-10 text-center"
+            >
+              <Loader2 className="size-8 animate-spin text-primary" aria-hidden />
+              <p className="font-medium">
+                Se citește textul din document (OCR)
+                {reading.total > 1 ? ` ${reading.current} din ${reading.total}` : ""}…
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Formularul apare imediat ce citirea se termină.
+              </p>
+            </div>
+          ) : null}
+          {!reading && readCount > 0 && unread.length === 0 && savedCount === 0 ? (
+            <p role="status" className="flex items-center gap-2 text-sm text-primary">
+              <ScanText className="size-4 shrink-0" aria-hidden />
+              Textul a fost citit din document (OCR).
+            </p>
+          ) : null}
+          {!reading && unread.length > 0 && savedCount === 0 ? (
+            <div role="status" className="flex flex-col gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
+              <p>
+                {readCount === 0
+                  ? "Nu am putut citi textul din document. Încearcă din nou sau completează manual."
+                  : `Nu am putut citi: ${unread.join(", ")}.`}
+              </p>
+              <Button
+                type="button"
+                variant="outline"
+                className="w-fit"
+                disabled={Boolean(saving) || preparing}
+                onClick={() => void read(files)}
+              >
+                <RotateCw aria-hidden />
+                Citește din nou
+              </Button>
+            </div>
+          ) : null}
+          {notice ? (
+            <p role="status" className="rounded-lg bg-muted px-3 py-2 text-sm">
+              {notice}
+            </p>
+          ) : null}
+          {!reading && suggested.size > 0 ? (
+            <p className="text-sm text-muted-foreground">
+              Câmpurile marcate „Propus” au fost completate automat. Verifică-le.
+            </p>
+          ) : null}
         </div>
-      ) : null}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+      ) : (
         <Button
           type="button"
-          className="h-11 sm:w-fit"
-          loading={pending === "prepare" || pending === "detect"}
-          disabled={
-            pending !== null || files.length === 0 || !driveConnected
-          }
-          onClick={() => {
-            void onDetect();
-          }}
+          variant="ghost"
+          className="w-fit px-2"
+          disabled={Boolean(saving)}
+          onClick={() => setMode("pick")}
         >
-          {pending === "prepare"
-            ? "Se pregătesc fișierele…"
-            : pending === "detect"
-              ? (progressLabel ?? "Se citește…")
-              : "Citește documentele"}
+          ← Alege alt mod
         </Button>
-        {!driveConnected && canConnectDrive ? (
-          <Link
-            href="/api/google/connect"
-            className="text-sm font-medium underline-offset-4 hover:underline"
-          >
-            Conectează Google Drive
-          </Link>
+      )}
+
+      <fieldset disabled={locked} hidden={Boolean(reading)} className={reading ? "hidden" : "flex min-w-0 flex-col gap-4"}>
+        {field(
+          "title",
+          "Titlu",
+          <Input
+            id={`${uid}-title`}
+            required
+            maxLength={160}
+            placeholder="ex. Control pediatrie"
+            value={draft.title}
+            onChange={(event) => edit("title", event.target.value)}
+          />,
+          true,
+        )}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {field(
+            "category",
+            "Tip",
+            <Select
+              id={`${uid}-category`}
+              className={suggestClass("category")}
+              value={draft.category}
+              onChange={(event) => {
+                edit("category", event.target.value as RecordCategory);
+                setLabs([]);
+              }}
+            >
+              {RECORD_CATEGORIES.map((category) => (
+                <option key={category} value={category}>
+                  {category}
+                </option>
+              ))}
+            </Select>,
+          )}
+          {field(
+            "date",
+            "Data",
+            <Input
+              id={`${uid}-date`}
+              type="date"
+              required
+              className={suggestClass("date")}
+              value={draft.date}
+              onChange={(event) => edit("date", event.target.value)}
+            />,
+            true,
+          )}
+        </div>
+        {bodyField}
+        {textField("doctorName", "Medic", known.doctors, "ex. Dr. Popescu")}
+        {textField("clinicName", "Clinică", known.clinics, "ex. Clinica Sănătatea")}
+        {textField("specialty", "Specialitate", known.specialties, "ex. Pediatrie")}
+
+        {draft.category === "Analiză" ? (
+          <LabRowsEditor
+            key={labProposals.length > 0 ? `p-${labProposals.length}-${labProposals[0].testName}` : "manual"}
+            proposals={labProposals}
+            onChange={setLabs}
+          />
         ) : null}
-      </div>
+
+        {draft.category === "Analiză" && mode === "note"
+          ? null
+          : field(
+              "recommendations",
+              "Recomandările medicului",
+              <Textarea
+                id={`${uid}-recommendations`}
+                maxLength={4000}
+                className="min-h-20"
+                placeholder="Doar ce a spus medicul, fără interpretări."
+                value={draft.recommendations}
+                onChange={(event) => edit("recommendations", event.target.value)}
+              />,
+            )}
+      </fieldset>
     </div>
+  );
+}
+
+class SaveError extends Error {}
+
+function Choice({
+  icon,
+  title,
+  hint,
+  disabled,
+  onClick,
+}: {
+  icon: ReactNode;
+  title: string;
+  hint: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex min-h-16 items-center gap-3 rounded-xl border bg-background px-3 py-2.5 text-left hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none disabled:opacity-50"
+    >
+      <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary [&_svg]:size-5">
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block font-medium">{title}</span>
+        <span className="block text-sm text-muted-foreground">{hint}</span>
+      </span>
+    </button>
   );
 }

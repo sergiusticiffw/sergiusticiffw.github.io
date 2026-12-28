@@ -1,6 +1,6 @@
 import "server-only";
 
-import { usePeopleCache } from "@/lib/data-cache";
+import { applyPeopleCache } from "@/lib/data-cache";
 import { createClient } from "@/lib/supabase/server";
 
 export type FamilyPerson = {
@@ -10,7 +10,6 @@ export type FamilyPerson = {
   blood_type: string | null;
   allergies: string | null;
   chronic_conditions: string | null;
-  current_medications: string | null;
   emergency_notes: string | null;
 };
 
@@ -22,12 +21,12 @@ export async function loadFamilyPeople(
   familyId: string,
 ): Promise<{ people: FamilyPerson[]; error: string | null }> {
   "use cache: private";
-  usePeopleCache();
+  applyPeopleCache();
   const supabase = await createClient();
   const full = await supabase
     .from("profiles")
     .select(
-      "id, display_name, birth_date, blood_type, allergies, chronic_conditions, current_medications, emergency_notes",
+      "id, display_name, birth_date, blood_type, allergies, chronic_conditions, emergency_notes",
     )
     .eq("family_id", familyId)
     .order("display_name", { ascending: true });
@@ -55,7 +54,6 @@ export async function loadFamilyPeople(
           blood_type: null,
           allergies: null,
           chronic_conditions: null,
-          current_medications: null,
           emergency_notes: null,
         })),
         error: null,

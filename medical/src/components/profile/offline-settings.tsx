@@ -101,7 +101,7 @@ export function OfflineSettings({ userId }: { userId: string }) {
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-muted-foreground">
         Păstrează pe acest dispozitiv, criptat, fișa de urgență (grupă de sânge,
-        alergii, afecțiuni, medicamente) și titlurile ultimelor înregistrări.
+        alergii, afecțiuni) și titlurile ultimelor înregistrări.
         Fără documente și fără IDNP. Se șterge la ieșirea din cont, la
         schimbarea contului sau după 30 de zile fără actualizare. Oricine are
         acces la dispozitivul deblocat poate vedea fișa offline.

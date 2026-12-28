@@ -1,7 +1,9 @@
 import "server-only";
 
 import type { RecordKind } from "@/app/(app)/profiles/document-actions";
-import { useRecordCache } from "@/lib/data-cache";
+import { applyRecordCache } from "@/lib/data-cache";
+import type { LabResultRow } from "@/lib/labs";
+import { manualNote } from "@/lib/manual-note";
 import { documentBody } from "@/lib/record-view";
 import { createClient } from "@/lib/supabase/server";
 
@@ -26,6 +28,8 @@ export type FamilyRecord = {
   clinicName: string | null;
   specialty: string | null;
   files: FamilyRecordFile[];
+  labs: LabResultRow[];
+  recommendations: string | null;
 };
 
 const UUID = /^[0-9a-f-]{36}$/i;
@@ -86,7 +90,7 @@ export async function loadFamilyRecord(
     typeof (documentData as { profile_id?: string }).profile_id === "string"
       ? (documentData as { profile_id: string }).profile_id
       : undefined;
-  useRecordCache(profileIdForTag);
+  applyRecordCache(profileIdForTag);
 
   const document = documentData as {
     id: string;
@@ -149,24 +153,17 @@ export async function loadFamilyRecord(
       supabase
         .from("lab_tests")
         .select(
-          "test_name, result_value, result_text, unit, reference_text, laboratory",
+          "id, source_document_id, test_name, sample_date, result_value, result_text, unit, reference_min, reference_max, reference_text, laboratory",
         )
         .eq("source_document_id", primaryId),
     ]);
 
     const name = await profileName(supabase, familyId, primaryRow.profile_id);
-    const body = documentBody({
-      extractedText: primaryRow.extracted_text,
-      consultation: consultations.data ?? null,
-      labs: (labs.data ?? []) as {
-        test_name: string;
-        result_value: number | string | null;
-        result_text: string | null;
-        unit: string | null;
-        reference_text: string | null;
-        laboratory: string | null;
-      }[],
-    });
+    const labRows = (labs.data ?? []) as (LabResultRow & { laboratory: string | null })[];
+    const body =
+      primaryRow.extracted_text?.trim() ||
+      (consultations.data as { summary?: string | null } | null)?.summary?.trim() ||
+      "";
     const title =
       primaryRow.title?.trim() ||
       [
@@ -204,6 +201,8 @@ export async function loadFamilyRecord(
           filename: file.original_filename,
           mimeType: file.mime_type,
         })),
+        labs: labRows,
+        recommendations: consultation?.recommendations?.trim() || null,
       },
       error: null,
     };
@@ -236,11 +235,15 @@ export async function loadFamilyRecord(
       return loadFamilyRecord(familyId, consultation.source_document_id);
     }
     const name = await profileName(supabase, familyId, consultation.profile_id);
-    const body = documentBody({
-      extractedText: null,
-      consultation,
-      labs: [],
-    }).replace(/^Consultație\n?/, "");
+    const extra = await supabase
+      .from("consultations")
+      .select("title, category")
+      .eq("id", consultation.id)
+      .maybeSingle();
+    const meta = (extra.error ? null : extra.data) as
+      | { title: string | null; category: string | null }
+      | null;
+    const note = manualNote({ ...consultation, ...meta });
     return {
       record: {
         kind: "consultation",
@@ -248,15 +251,17 @@ export async function loadFamilyRecord(
         profileId: consultation.profile_id,
         profileName: name,
         date: consultation.consultation_date,
-        title: ["Consultație", consultation.doctor_name].filter(Boolean).join(" · "),
-        category: "Consultație",
-        editTitle: "",
-        editBody: consultation.summary?.trim() || "",
-        body,
+        title: note.title,
+        category: meta?.category || "Consultație",
+        editTitle: note.title.slice(0, 160),
+        editBody: note.body,
+        body: note.body,
         doctorName: consultation.doctor_name?.trim() || null,
         clinicName: consultation.clinic_name?.trim() || null,
         specialty: consultation.specialty?.trim() || null,
         files: [],
+        labs: [],
+        recommendations: consultation.recommendations?.trim() || null,
       },
       error: null,
     };
@@ -265,7 +270,7 @@ export async function loadFamilyRecord(
   const labResult = await supabase
     .from("lab_tests")
     .select(
-      "id, profile_id, source_document_id, test_name, category, sample_date, result_value, result_text, unit, reference_text, laboratory",
+      "id, profile_id, source_document_id, test_name, category, sample_date, result_value, result_text, unit, reference_min, reference_max, reference_text, laboratory",
     )
     .eq("id", id)
     .maybeSingle();
@@ -283,6 +288,8 @@ export async function loadFamilyRecord(
     result_value: number | string | null;
     result_text: string | null;
     unit: string | null;
+    reference_min: number | string | null;
+    reference_max: number | string | null;
     reference_text: string | null;
     laboratory: string | null;
   } | null;
@@ -314,6 +321,8 @@ export async function loadFamilyRecord(
       clinicName: lab.laboratory?.trim() || null,
       specialty: null,
       files: [],
+      labs: lab.result_value !== null ? [lab] : [],
+      recommendations: null,
     },
     error: null,
   };

@@ -5,7 +5,7 @@ export function safeNextPath(value: string | null) {
     value.startsWith("//") ||
     value.includes("\\")
   ) {
-    return "/profiles";
+    return "/";
   }
 
   return value;

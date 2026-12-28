@@ -1,15 +1,17 @@
+import { CalendarDays, ChevronRight } from "lucide-react";
 import Link from "next/link";
 import { Suspense } from "react";
 
+import { QuickActions } from "@/components/layout/add-provider";
 import { DriveConnectCta } from "@/components/layout/drive-connect-cta";
 import { PageFallback } from "@/components/layout/page-fallback";
 import { AddProfileButton } from "@/components/profiles/profile-form";
 import { RecordRow } from "@/components/records/record-row";
 import { Avatar } from "@/components/ui/avatar";
-import { loadRecentRecords } from "@/lib/assistant/catalog";
+import { loadLatestByPerson, loadRecentRecords } from "@/lib/assistant/catalog";
 import { getPageFamilyAccess } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { formatAge, formatBirthDate } from "@/lib/format";
+import { formatAge, formatBirthDate, formatShortDate } from "@/lib/format";
 import { expiringInsurances, todayInChisinau } from "@/lib/insurance-status";
 import { loadFamilyPeople, type FamilyPerson } from "@/lib/people";
 import { loadProfileDocsCard } from "@/lib/profile-docs-card";
@@ -26,8 +28,8 @@ const HOME_LIST_LIMIT = 3;
 
 export default function HomePage() {
   return (
-    <div className="flex flex-col gap-6">
-      <h1 className="text-2xl font-semibold tracking-tight">Familia</h1>
+    <div className="flex flex-col gap-4">
+      <h1 className="text-2xl font-semibold tracking-tight">Acasă</h1>
       <Suspense fallback={<PageFallback label="Se încarcă familia…" />}>
         <OverviewSection />
       </Suspense>
@@ -60,9 +62,10 @@ async function OverviewSection() {
   const people = peopleResult.people;
   const isAdmin = family.role === "admin";
 
-  const [recentResult, connection, appointmentsResult, cards] =
+  const [recentResult, latestResult, connection, appointmentsResult, cards] =
     await Promise.all([
       loadRecentRecords(familyId, HOME_LIST_LIMIT),
+      loadLatestByPerson(familyId, people.map((person) => person.id)),
       supabase
         .from("google_drive_connections")
         .select("family_id")
@@ -117,17 +120,12 @@ async function OverviewSection() {
       }[]);
 
   const records = recentResult.error ? [] : recentResult.records;
-  const lastByPerson = new Map<string, (typeof records)[number]>();
-  for (const record of records) {
-    if (!lastByPerson.has(record.profileId)) {
-      lastByPerson.set(record.profileId, record);
-    }
-  }
   const recent = records.slice(0, HOME_LIST_LIMIT);
 
   return (
     <div className="flex flex-col gap-6">
       {isAdmin && !driveConnected ? <DriveConnectCta canConnect /> : null}
+      <QuickActions />
 
       {alerts.length > 0 ? (
         <section aria-labelledby="alerts-heading" className="flex flex-col gap-2">
@@ -138,7 +136,7 @@ async function OverviewSection() {
             {alerts.map((alert) => (
               <li key={`${alert.person.id}-${alert.title}-${alert.end}`}>
                 <Link
-                  href={`/profiles/${alert.person.id}`}
+                  href={`/profiles/${alert.person.id}?tab=acte`}
                   className="flex min-h-14 flex-col justify-center rounded-xl border border-warning/40 bg-warning-soft px-4 py-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   <span className="text-base font-medium">
@@ -159,6 +157,26 @@ async function OverviewSection() {
         </section>
       ) : null}
 
+      <section aria-labelledby="people-heading" className="flex flex-col gap-2">
+        <div className="flex min-h-11 items-center justify-between gap-2">
+          <h2 id="people-heading" className="text-base font-semibold">
+            Persoane
+          </h2>
+          {isAdmin ? <AddProfileButton driveConnected={driveConnected} compact /> : null}
+        </div>
+        <ul className="flex flex-col gap-2">
+          {people.map((person) => (
+            <li key={person.id}>
+              <PersonCard
+                person={person}
+                last={latestResult.latest[person.id]}
+                failed={Boolean(latestResult.error)}
+              />
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {appointments.length > 0 ? (
         <section
           aria-labelledby="appointments-heading"
@@ -171,9 +189,11 @@ async function OverviewSection() {
             {appointments.map((item) => (
               <li key={item.id}>
                 <Link
-                  href={`/profiles/${item.profile_id}`}
-                  className="flex min-h-14 flex-col justify-center rounded-xl border bg-card px-4 py-3 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+                  href={`/profiles/${item.profile_id}?tab=sanatate`}
+                  className="flex min-h-14 items-center gap-3 rounded-xl border bg-card px-3 py-2.5 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
+                  <CalendarDays className="size-5 shrink-0 text-primary" aria-hidden />
+                  <span className="flex min-w-0 flex-1 flex-col">
                   <span className="text-base font-medium">
                     {nameById.get(item.profile_id) ?? "Persoană"}: {item.title}
                   </span>
@@ -184,6 +204,8 @@ async function OverviewSection() {
                       timeZone: "Europe/Chisinau",
                     })}
                   </span>
+                  </span>
+                  <ChevronRight className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                 </Link>
               </li>
             ))}
@@ -191,29 +213,15 @@ async function OverviewSection() {
         </section>
       ) : null}
 
-      <section aria-labelledby="people-heading" className="flex flex-col gap-2">
-        <h2 id="people-heading" className="text-base font-semibold">
-          Persoane
-        </h2>
-        <ul className="flex flex-col gap-3">
-          {people.map((person) => (
-            <li key={person.id}>
-              <PersonCard person={person} last={lastByPerson.get(person.id)} />
-            </li>
-          ))}
-        </ul>
-        {isAdmin ? <AddProfileButton driveConnected={driveConnected} /> : null}
-      </section>
-
       {recent.length > 0 ? (
         <section aria-labelledby="recent-heading" className="flex flex-col gap-2">
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <h2 id="recent-heading" className="text-base font-semibold">
               Recent
             </h2>
             <Link
               href="/records"
-              className="inline-flex min-h-11 items-center text-sm underline underline-offset-4"
+              className="inline-flex min-h-11 items-center text-sm font-medium text-primary"
             >
               Tot dosarul
             </Link>
@@ -247,16 +255,18 @@ async function OverviewSection() {
 function PersonCard({
   person,
   last,
+  failed,
 }: {
   person: FamilyPerson;
   last?: { title: string; date: string | null };
+  failed: boolean;
 }) {
   const age = formatAge(person.birth_date);
   return (
     <Link
       href={`/profiles/${person.id}`}
       prefetch
-      className="flex flex-col gap-2 rounded-xl border bg-card p-4 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      className="flex flex-col gap-2 rounded-xl border bg-card p-3 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
     >
       <span className="flex items-center gap-3">
         <Avatar name={person.display_name} />
@@ -274,6 +284,7 @@ function PersonCard({
             {person.blood_type}
           </span>
         ) : null}
+        <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
       </span>
       {person.allergies ? (
         <span className="line-clamp-2 text-sm">
@@ -282,9 +293,15 @@ function PersonCard({
         </span>
       ) : null}
       {last ? (
-        <span className="line-clamp-1 text-sm text-muted-foreground">
-          Ultima înregistrare
-          {last.date ? ` (${formatBirthDate(last.date)})` : ""}: {last.title}
+        <span className="flex min-w-0 gap-2 border-t pt-2 text-sm">
+          <span className="shrink-0 text-muted-foreground">
+            {last.date ? formatShortDate(last.date) : "Fără dată"}
+          </span>
+          <span className="truncate">{last.title}</span>
+        </span>
+      ) : failed ? (
+        <span className="text-sm text-destructive">
+          Istoricul nu a putut fi încărcat.
         </span>
       ) : (
         <span className="text-sm text-muted-foreground">

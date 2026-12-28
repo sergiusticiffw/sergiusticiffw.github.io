@@ -69,7 +69,7 @@ export function LoginForm() {
     } else {
       await markSessionUnlocked();
     }
-    router.replace("/profiles");
+    router.replace("/");
     router.refresh();
   });
 
@@ -84,7 +84,7 @@ export function LoginForm() {
         return;
       }
       await markSessionUnlocked();
-      router.replace("/profiles");
+      router.replace("/");
       router.refresh();
     } catch (err) {
       setFormError(

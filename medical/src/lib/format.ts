@@ -126,3 +126,40 @@ export function formatDurationUntil(until: number, now = Date.now()) {
   }
   return `${seconds} s`;
 }
+
+const IDNP_IN_TEXT = /\b\d{13}\b/g;
+
+export function hasIdnpInText(text: string) {
+  return /\b\d{13}\b/.test(text);
+}
+
+/** Masks every 13-digit personal ID inside free text. */
+export function maskIdnpInText(text: string) {
+  return text.replace(IDNP_IN_TEXT, (idnp) => maskIdnp(idnp) ?? idnp);
+}
+
+/** Compact date such as "28 dec. 2026". */
+export function formatShortDate(value: string | null) {
+  if (!value) {
+    return null;
+  }
+  const date = new Date(`${value}T00:00:00Z`);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+  return new Intl.DateTimeFormat("ro-RO", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(date);
+}
+
+export function isMinor(birthDate: string | null, now: Date = new Date()) {
+  if (!birthDate || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+    return false;
+  }
+  const [year, month, day] = birthDate.split("-").map(Number);
+  const adult = Date.UTC(year + 18, month - 1, day);
+  return now.getTime() < adult;
+}

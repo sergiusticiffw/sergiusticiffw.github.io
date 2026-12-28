@@ -1,5 +1,6 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 
@@ -10,11 +11,9 @@ import {
 } from "@/app/(app)/profiles/insurance-actions";
 import { DriveConnectCta } from "@/components/layout/drive-connect-cta";
 import { DocumentGallery } from "@/components/profiles/document-preview";
-import {
-  type ProfileIdentityDoc,
-} from "@/components/profiles/profile-identity-docs";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DisclosureChevron } from "@/components/ui/disclosure-chevron";
 import { FormDialog } from "@/components/ui/form-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -153,32 +152,16 @@ function sortInsurances(items: ProfileInsurance[]) {
   });
 }
 
-function galleryFiles(
-  insurance: ProfileInsurance,
-  identityDocs: ProfileIdentityDoc[] = [],
-) {
-  const files: {
-    id: string;
-    filename: string;
-    mimeType: string | null;
-  }[] = [];
-  if (insurance.source_document_id) {
-    files.push({
-      id: insurance.source_document_id,
-      filename: insurance.filename || "Poliță",
-      mimeType: insurance.mime_type,
-    });
-  }
-  for (const doc of identityDocs) {
-    if (!doc.source_document_id) continue;
-    if (files.some((file) => file.id === doc.source_document_id)) continue;
-    files.push({
-      id: doc.source_document_id,
-      filename: doc.filename || doc.title || "Act",
-      mimeType: doc.mime_type,
-    });
-  }
-  return files;
+function galleryFiles(insurance: ProfileInsurance) {
+  return insurance.source_document_id
+    ? [
+        {
+          id: insurance.source_document_id,
+          filename: insurance.filename || "Poliță",
+          mimeType: insurance.mime_type,
+        },
+      ]
+    : [];
 }
 
 function InsuranceCard({
@@ -188,7 +171,6 @@ function InsuranceCard({
   canEdit,
   onEdit,
   onDelete,
-  identityDocs = [],
 }: {
   item: ProfileInsurance;
   status: InsuranceStatus;
@@ -196,7 +178,6 @@ function InsuranceCard({
   canEdit: boolean;
   onEdit: () => void;
   onDelete: () => void;
-  identityDocs?: ProfileIdentityDoc[];
 }) {
   if (!featured) {
     return (
@@ -216,7 +197,7 @@ function InsuranceCard({
                 href={`/api/documents/${item.source_document_id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="text-xs underline-offset-2 hover:underline"
+                className="inline-flex min-h-11 items-center px-2 text-sm underline underline-offset-4"
               >
                 Deschide
               </a>
@@ -226,7 +207,7 @@ function InsuranceCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-8 px-2 text-xs"
+                  className="px-2"
                   onClick={onEdit}
                 >
                   Modifică
@@ -234,7 +215,7 @@ function InsuranceCard({
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-8 px-2 text-xs text-destructive"
+                  className="px-2 text-destructive"
                   onClick={onDelete}
                 >
                   Șterge
@@ -247,15 +228,15 @@ function InsuranceCard({
     );
   }
 
-  const files = galleryFiles(item, identityDocs);
+  const files = galleryFiles(item);
 
   return (
     <div className={statusCardClass(status, true)}>
       <div className="flex flex-wrap items-center gap-2">
-        <p className="text-sm font-medium">{item.title}</p>
+        <p className="text-base font-medium">{item.title}</p>
         <span className={statusBadgeClass(status)}>{status}</span>
       </div>
-      <p className="mt-1 text-xs text-muted-foreground">
+      <p className="mt-1 text-sm text-muted-foreground">
         {formatBirthDate(item.start_date)} – {formatBirthDate(item.end_date)}
       </p>
       {item.notes ? (
@@ -265,18 +246,18 @@ function InsuranceCard({
       ) : null}
       {files.length > 0 ? (
         <div className="mt-2">
-          <DocumentGallery files={files} />
+          <DocumentGallery files={files} layout="rows" />
         </div>
       ) : null}
       {canEdit ? (
         <div className="mt-3 flex flex-wrap gap-2">
-          <Button type="button" variant="outline" className="h-9" onClick={onEdit}>
+          <Button type="button" variant="outline"  onClick={onEdit}>
             Modifică
           </Button>
           <Button
             type="button"
-            variant="destructive"
-            className="h-9"
+            variant="ghost"
+            className="text-destructive"
             onClick={onDelete}
           >
             Șterge
@@ -378,7 +359,7 @@ function InsuranceForm({
         </p>
       ) : null}
       <div className="flex flex-col gap-1">
-        <Label htmlFor="insurance-title">Titlu</Label>
+        <Label htmlFor="insurance-title" required>Titlu</Label>
         <Input
           id="insurance-title"
           required
@@ -391,7 +372,7 @@ function InsuranceForm({
       </div>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1">
-          <Label htmlFor="insurance-start">Data start</Label>
+          <Label htmlFor="insurance-start" required>Data start</Label>
           <Input
             id="insurance-start"
             type="date"
@@ -402,7 +383,7 @@ function InsuranceForm({
           />
         </div>
         <div className="flex flex-col gap-1">
-          <Label htmlFor="insurance-end">Data expirare</Label>
+          <Label htmlFor="insurance-end" required>Data expirare</Label>
           <Input
             id="insurance-end"
             type="date"
@@ -461,7 +442,6 @@ function InsuranceForm({
 }
 
 export function ProfileInsuranceSection({
-  identityDocs,
   profileId,
   insurances,
   driveConnected,
@@ -471,7 +451,6 @@ export function ProfileInsuranceSection({
   insurances: ProfileInsurance[];
   driveConnected: boolean;
   canEdit: boolean;
-  identityDocs: ProfileIdentityDoc[];
 }) {
   const router = useRouter();
   const [adding, setAdding] = useState(false);
@@ -516,16 +495,17 @@ export function ProfileInsuranceSection({
   }
 
   return (
-    <div className="flex flex-col gap-3 border-t pt-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-sm font-medium">Asigurări medicale</h2>
+    <section className="flex flex-col gap-3">
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <h2 className="text-base font-semibold">Asigurări medicale</h2>
         {canEdit ? (
           <Button
             type="button"
             variant="outline"
-            className="h-9"
+            
             onClick={() => setAdding(true)}
           >
+            <Plus aria-hidden />
             Adaugă
           </Button>
         ) : null}
@@ -547,24 +527,6 @@ export function ProfileInsuranceSection({
               </Button>
             ) : null}
           </div>
-          {identityDocs.some((doc) => doc.source_document_id) ? (
-            <div className="rounded-lg border-2 border-foreground/15 bg-muted/30 px-3 py-3">
-              <p className="mb-2 text-xs text-muted-foreground">Act</p>
-              <DocumentGallery
-                files={identityDocs.flatMap((doc) =>
-                  doc.source_document_id
-                    ? [
-                        {
-                          id: doc.source_document_id,
-                          filename: doc.filename || doc.title || "Act",
-                          mimeType: doc.mime_type,
-                        },
-                      ]
-                    : [],
-                )}
-              />
-            </div>
-          ) : null}
         </div>
       ) : (
         <div className="flex flex-col gap-3">
@@ -574,7 +536,6 @@ export function ProfileInsuranceSection({
               status={statusFor(current.start_date, current.end_date, today)}
               featured
               canEdit={canEdit}
-              identityDocs={identityDocs}
               onEdit={() => setEditing(current)}
               onDelete={() => {
                 setDeleteError(null);
@@ -584,9 +545,12 @@ export function ProfileInsuranceSection({
           ) : null}
           {history.length > 0 ? (
             <details className="group">
-              <summary className="cursor-pointer list-none text-xs text-muted-foreground underline-offset-2 hover:underline [&::-webkit-details-marker]:hidden">
-                Istoric ({history.length}{" "}
-                {history.length === 1 ? "poliță anterioară" : "polițe anterioare"})
+              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm text-muted-foreground [&::-webkit-details-marker]:hidden">
+                <span>
+                  Istoric ({history.length}{" "}
+                  {history.length === 1 ? "poliță anterioară" : "polițe anterioare"})
+                </span>
+                <DisclosureChevron />
               </summary>
               <ul className="mt-2 flex flex-col gap-2">
                 {history.map((item) => (
@@ -705,6 +669,6 @@ export function ProfileInsuranceSection({
         }}
         onCancel={() => setDeleting(null)}
       />
-    </div>
+    </section>
   );
 }

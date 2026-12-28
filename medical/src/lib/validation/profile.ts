@@ -59,9 +59,13 @@ export const profileSchema = z.object({
   // Information entered by the family, not verified by a doctor.
   allergies: healthText(1000, "Alergii"),
   chronicConditions: healthText(1000, "Afecțiuni cronice"),
-  currentMedications: healthText(1000, "Medicamente curente"),
   bloodType,
   emergencyNotes: healthText(500, "Note de urgență"),
+  noKnownAllergies: z.boolean().optional(),
+  emergencyContactName: healthText(160, "Contact de urgență").optional(),
+  emergencyContactPhone: healthText(40, "Telefon").optional(),
+  familyDoctor: healthText(160, "Medic de familie").optional(),
+  familyDoctorPhone: healthText(40, "Telefon").optional(),
 });
 
 export const profileIdSchema = z.uuid({ message: "Profilul nu este valid." });

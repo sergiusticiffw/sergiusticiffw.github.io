@@ -5,7 +5,6 @@ import {
   type Appointment,
   type HealthData,
   type Measurement,
-  type Medication,
   type Vaccination,
 } from "@/lib/health-types";
 import { createClient } from "@/lib/supabase/server";
@@ -14,19 +13,11 @@ function missingTable(code: string | undefined) {
   return code === "42P01" || code === "PGRST205";
 }
 
-/** Loads the four health lists for one person. RLS decides what is visible. */
+/** Loads the health lists for one person. RLS decides what is visible. */
 export async function loadHealth(profileId: string): Promise<HealthData> {
   const supabase = await createClient();
-  const [medications, appointments, vaccinations, measurements] =
+  const [appointments, vaccinations, measurements] =
     await Promise.all([
-      supabase
-        .from("medications")
-        .select(
-          "id, name, dose, schedule, prescribed_by, start_date, end_date, notes, source",
-        )
-        .eq("profile_id", profileId)
-        .order("start_date", { ascending: false, nullsFirst: false })
-        .limit(100),
       supabase
         .from("appointments")
         .select(
@@ -53,7 +44,7 @@ export async function loadHealth(profileId: string): Promise<HealthData> {
         .limit(200),
     ]);
 
-  const failed = [medications, appointments, vaccinations, measurements].find(
+  const failed = [appointments, vaccinations, measurements].find(
     (result) => result.error,
   );
   if (failed?.error) {
@@ -65,7 +56,6 @@ export async function loadHealth(profileId: string): Promise<HealthData> {
 
   return {
     available: true,
-    medications: (medications.data ?? []) as Medication[],
     appointments: (appointments.data ?? []) as Appointment[],
     vaccinations: (vaccinations.data ?? []) as Vaccination[],
     measurements: (measurements.data ?? []) as Measurement[],

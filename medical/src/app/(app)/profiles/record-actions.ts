@@ -2,9 +2,10 @@
 
 import { revalidateRecords } from "@/lib/data-cache";
 
-import { requireProfileWriter } from "@/lib/auth";
+import { getFamilyAccess, requireProfileWriter } from "@/lib/auth";
+import { knownValuesFrom, type KnownValues } from "@/lib/document-parser";
 import { readUploadedFiles } from "@/lib/files";
-import { labInsertRows, parseLabRowsField } from "@/lib/labs";
+import { labInsertRows, parseLabRowsField, reviewedLabRows } from "@/lib/labs";
 import { parseRecordCategory } from "@/lib/record-category";
 import {
   discardStoredDocument,
@@ -157,7 +158,7 @@ export async function createConsultation(
   const category = parseRecordCategory(formData.get("category"));
   const labRows =
     category === "Analiză" ? parseLabRowsField(formData.get("labRows")) : [];
-  if (!parsed.data.summary && !hasFiles && labRows.length === 0) {
+  if (!parsed.data.summary && !parsed.data.recommendations && !hasFiles && labRows.length === 0) {
     return { error: "Scrie o notă, adaugă valori sau atașează un fișier." };
   }
 
@@ -237,43 +238,111 @@ export async function createConsultation(
     return { saved: true };
   }
 
-  if (category === "Investigație") {
-    // Note-only investigație: store as consultation-like note with title in summary prefix.
-    const { error } = await supabase.from("consultations").insert({
-      profile_id: owner.profile.id,
-      doctor_name: parsed.data.doctorName || null,
-      clinic_name: parsed.data.clinicName || null,
-      specialty: parsed.data.specialty || title,
-      consultation_date: parsed.data.consultationDate,
-      summary: parsed.data.summary
-        ? `${title}\n\n${parsed.data.summary}`
-        : title,
-      recommendations: parsed.data.recommendations || null,
-    });
-    if (error) {
-      console.error("createConsultation investigation", error.code);
-      return { error: "Înregistrarea nu a putut fi salvată." };
-    }
-    refresh(owner.profile.id);
-    return { saved: true };
-  }
-
-  const { error } = await supabase.from("consultations").insert({
+  const base = {
     profile_id: owner.profile.id,
     doctor_name: parsed.data.doctorName || null,
     clinic_name: parsed.data.clinicName || null,
     specialty: parsed.data.specialty || null,
     consultation_date: parsed.data.consultationDate,
-    summary: parsed.data.summary
-      ? `${title}\n\n${parsed.data.summary}`
-      : title,
+    summary: parsed.data.summary || null,
     recommendations: parsed.data.recommendations || null,
-  });
+  };
+  let { error } = await supabase
+    .from("consultations")
+    .insert({ ...base, title, category });
+  if (error && isMissingColumn(error.code)) {
+    // Before the title migration the title travels as the first paragraph.
+    ({ error } = await supabase.from("consultations").insert({
+      ...base,
+      specialty:
+        base.specialty ?? (category === "Investigație" ? title : null),
+      summary: parsed.data.summary
+        ? `${title}\n\n${parsed.data.summary}`
+        : title,
+    }));
+  }
   if (error) {
     console.error("createConsultation", error.code);
     return { error: "Înregistrarea nu a putut fi salvată." };
   }
 
   refresh(owner.profile.id);
+  return { saved: true };
+}
+
+/** Values already used in the family, for suggestions and autocomplete. */
+export async function loadKnownValues(): Promise<KnownValues> {
+  const empty = { doctors: [], clinics: [], specialties: [] };
+  const family = await getFamilyAccess();
+  if (!family.familyId) {
+    return empty;
+  }
+  const supabase = await createClient();
+  const { data: profiles } = await supabase
+    .from("profiles")
+    .select("id")
+    .eq("family_id", family.familyId);
+  const ids = ((profiles ?? []) as { id: string }[]).map((row) => row.id);
+  if (ids.length === 0) {
+    return empty;
+  }
+  const { data, error } = await supabase
+    .from("consultations")
+    .select("doctor_name, clinic_name, specialty")
+    .in("profile_id", ids)
+    .order("consultation_date", { ascending: false })
+    .limit(500);
+  if (error || !data) {
+    return empty;
+  }
+  return knownValuesFrom(data);
+}
+
+/** Adds reviewed lab values to an existing document. */
+export async function addRecordLabs(
+  recordId: string,
+  rows: unknown,
+): Promise<RecordActionResult> {
+  const parsedId = profileIdSchema.safeParse(recordId);
+  const reviewed = reviewedLabRows(rows);
+  if (!parsedId.success) {
+    return { error: "Înregistrarea nu este validă." };
+  }
+  if (reviewed.length === 0) {
+    return { error: "Confirmă cel puțin o valoare." };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("medical_documents")
+    .select("id, profile_id, document_date, category")
+    .eq("id", parsedId.data)
+    .maybeSingle();
+  if (error || !data) {
+    return { error: "Înregistrarea nu a fost găsită." };
+  }
+  const row = data as {
+    id: string;
+    profile_id: string;
+    document_date: string | null;
+    category: string | null;
+  };
+  const family = await requireProfileWriter(row.profile_id);
+  if (!family.familyId) {
+    return { error: family.error ?? "Familia nu a putut fi încărcată." };
+  }
+  const inserted = await supabase.from("lab_tests").insert(
+    labInsertRows({
+      profileId: row.profile_id,
+      rows: reviewed,
+      fallbackDate: row.document_date || new Date().toISOString().slice(0, 10),
+      category: row.category || "Analiză",
+      sourceDocumentId: row.id,
+    }),
+  );
+  if (inserted.error) {
+    console.error("addRecordLabs", inserted.error.code);
+    return { error: "Valorile analizelor nu au putut fi salvate." };
+  }
+  revalidateRecords(row.profile_id, row.id);
   return { saved: true };
 }

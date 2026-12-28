@@ -1,7 +1,7 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
+import { BackLink } from "@/components/layout/back-link";
 import { PageFallback } from "@/components/layout/page-fallback";
 import { RecordDetail } from "@/components/records/record-detail";
 import { getPageFamilyAccess, requireProfileWriter } from "@/lib/auth";
@@ -20,13 +20,7 @@ export default function RecordPage({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <Link
-        href="/records"
-        prefetch
-        className="-my-2 inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline"
-      >
-        Toate înregistrările
-      </Link>
+      <BackLink href="/records" label="Dosar" contextual />
       <Suspense fallback={<PageFallback label="Se încarcă înregistrarea…" />}>
         <RecordSection params={params} />
       </Suspense>

@@ -15,17 +15,17 @@ export function profileDocsCardTag(profileId: string) {
 
 const SHORT_LIFE = { stale: 60, revalidate: 60, expire: 360 } as const;
 
-export function usePeopleCache() {
+export function applyPeopleCache() {
   cacheLife(SHORT_LIFE);
   cacheTag(PEOPLE_CACHE_TAG);
 }
 
-export function useRecordsIndexCache() {
+export function applyRecordsIndexCache() {
   cacheLife(SHORT_LIFE);
   cacheTag(RECORDS_INDEX_TAG);
 }
 
-export function useRecordCache(profileId?: string) {
+export function applyRecordCache(profileId?: string) {
   cacheLife(SHORT_LIFE);
   cacheTag(RECORDS_INDEX_TAG);
   if (profileId) {
@@ -34,7 +34,7 @@ export function useRecordCache(profileId?: string) {
 }
 
 /** Long-lived cache for insurance + identity card metadata on a profile. */
-export function useProfileDocsCardCache(profileId: string) {
+export function applyProfileDocsCardCache(profileId: string) {
   cacheLife({ stale: 2_592_000, revalidate: 2_592_000, expire: 31_536_000 });
   cacheTag(profileDocsCardTag(profileId));
 }
@@ -44,7 +44,6 @@ function revalidateCatalogPaths(profileId?: string, recordId?: string) {
     revalidatePath(`/profiles/${profileId}`);
   }
   revalidatePath("/");
-  revalidatePath("/profiles");
   revalidatePath("/records");
   revalidatePath("/assistant");
   if (recordId) {
@@ -97,7 +96,6 @@ export function revalidateFamilyMembers() {
   updateTag(RECORDS_INDEX_TAG);
   revalidatePath("/");
   revalidatePath("/family");
-  revalidatePath("/profiles");
   revalidatePath("/records");
   revalidatePath("/assistant");
   revalidatePath("/profile");
@@ -105,8 +103,8 @@ export function revalidateFamilyMembers() {
 
 /** Account / Drive connection only — no catalog rebuild. */
 export function revalidateAccount() {
+  revalidatePath("/", "layout");
   revalidatePath("/profile");
-  revalidatePath("/profiles");
   revalidatePath("/records");
   revalidatePath("/assistant");
   revalidatePath("/family");

@@ -15,10 +15,10 @@ export default function NotFound() {
         disponibilă pentru contul tău.
       </p>
       <Link
-        href="/profiles"
+        href="/"
         className="inline-flex h-11 items-center justify-center rounded-lg bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/80 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        Înapoi la persoane
+        Înapoi la Acasă
       </Link>
     </main>
   );

@@ -51,7 +51,7 @@ export function PersonSwitcher({ people }: { people: SwitcherPerson[] }) {
         type="button"
         aria-haspopup="dialog"
         aria-label={`Persoana curentă: ${current.display_name}. Schimbă persoana`}
-        className="flex min-h-11 min-w-0 max-w-[60%] items-center gap-2 rounded-full border bg-background py-1 pr-3 pl-1 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="flex min-h-11 min-w-0 items-center gap-2 rounded-full border bg-background py-1 pr-3 pl-1 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         onClick={() => setOpen(true)}
       >
         <Avatar name={current.display_name} size="sm" />
@@ -117,7 +117,7 @@ export function PersonSwitcher({ people }: { people: SwitcherPerson[] }) {
           </ul>
           <div className="flex gap-2 px-4 pt-3">
             <Link
-              href="/profiles"
+              href="/"
               className="inline-flex min-h-11 flex-1 items-center justify-center rounded-lg border text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               Toate persoanele

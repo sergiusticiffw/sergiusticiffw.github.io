@@ -29,11 +29,31 @@ function healthColumns(input: ProfileInput) {
   return {
     allergies: emptyToNull(input.allergies),
     chronic_conditions: emptyToNull(input.chronicConditions),
-    current_medications: emptyToNull(input.currentMedications),
     blood_type: emptyToNull(input.bloodType),
     emergency_notes: emptyToNull(input.emergencyNotes),
   };
 }
+
+function contactColumns(input: ProfileInput) {
+  return {
+    no_known_allergies: Boolean(input.noKnownAllergies) && !input.allergies,
+    emergency_contact_name: input.emergencyContactName || null,
+    emergency_contact_phone: input.emergencyContactPhone || null,
+    family_doctor: input.familyDoctor || null,
+    family_doctor_phone: input.familyDoctorPhone || null,
+  };
+}
+
+function hasContacts(input: ProfileInput) {
+  return Object.values(contactColumns(input)).some(Boolean);
+}
+
+function missingColumn(code: string | undefined) {
+  return code === "42703" || code === "PGRST204";
+}
+
+const MISSING_MIGRATION =
+  "Câmpurile noi ale fișei de urgență necesită ultima migrație a bazei de date.";
 
 export async function createProfile(
   input: ProfileInput,
@@ -49,18 +69,25 @@ export async function createProfile(
   }
 
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const row = {
+    family_id: family.familyId,
+    display_name: parsed.data.displayName,
+    birth_date: emptyToNull(parsed.data.birthDate),
+    idnp: emptyToNull(parsed.data.idnp),
+    notes: emptyToNull(parsed.data.notes),
+    ...healthColumns(parsed.data),
+  };
+  let { data, error } = await supabase
     .from("profiles")
-    .insert({
-      family_id: family.familyId,
-      display_name: parsed.data.displayName,
-      birth_date: emptyToNull(parsed.data.birthDate),
-      idnp: emptyToNull(parsed.data.idnp),
-      notes: emptyToNull(parsed.data.notes),
-      ...healthColumns(parsed.data),
-    })
+    .insert({ ...row, ...contactColumns(parsed.data) })
     .select("id")
     .single();
+  if (error && missingColumn(error.code)) {
+    if (hasContacts(parsed.data)) {
+      return { error: MISSING_MIGRATION };
+    }
+    ({ data, error } = await supabase.from("profiles").insert(row).select("id").single());
+  }
   if (error) {
     console.error("createProfile", error.code);
     if (error.code === "23505") {
@@ -96,19 +123,29 @@ export async function updateProfile(
     .eq("family_id", family.familyId)
     .maybeSingle();
 
-  const { data, error } = await supabase
-    .from("profiles")
-    .update({
-      display_name: parsed.data.displayName,
-      birth_date: emptyToNull(parsed.data.birthDate),
-      idnp: emptyToNull(parsed.data.idnp),
-      notes: emptyToNull(parsed.data.notes),
-      ...healthColumns(parsed.data),
-    })
-    .eq("id", parsedId.data)
-    .eq("family_id", family.familyId)
-    .select("id")
-    .maybeSingle();
+  const row = {
+    display_name: parsed.data.displayName,
+    birth_date: emptyToNull(parsed.data.birthDate),
+    idnp: emptyToNull(parsed.data.idnp),
+    notes: emptyToNull(parsed.data.notes),
+    ...healthColumns(parsed.data),
+  };
+  const familyId = family.familyId;
+  const save = (values: Record<string, unknown>) =>
+    supabase
+      .from("profiles")
+      .update(values)
+      .eq("id", parsedId.data)
+      .eq("family_id", familyId)
+      .select("id")
+      .maybeSingle();
+  let { data, error } = await save({ ...row, ...contactColumns(parsed.data) });
+  if (error && missingColumn(error.code)) {
+    if (hasContacts(parsed.data)) {
+      return { error: MISSING_MIGRATION };
+    }
+    ({ data, error } = await save(row));
+  }
   if (error) {
     console.error("updateProfile", error.code);
     if (error.code === "23505") {
@@ -198,5 +235,5 @@ export async function deleteProfile(id: string): Promise<ProfileActionResult> {
 
   revalidateProfileDocsCard(parsedId.data);
   revalidatePeople();
-  redirect("/profiles");
+  redirect("/");
 }

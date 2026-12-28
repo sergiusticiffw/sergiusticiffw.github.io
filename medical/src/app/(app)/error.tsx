@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -36,12 +37,12 @@ export default function AppError({
         <Button type="button" onClick={() => retry()}>
           Încearcă din nou
         </Button>
-        <a
-          href="/profiles"
+        <Link
+          href="/"
           className="inline-flex h-11 items-center justify-center rounded-lg border px-4 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
         >
-          Înapoi la persoane
-        </a>
+          Înapoi la Acasă
+        </Link>
       </div>
     </div>
   );

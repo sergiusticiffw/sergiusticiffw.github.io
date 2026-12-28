@@ -5,6 +5,7 @@ import { revalidateRecords } from "@/lib/data-cache";
 import { requireProfileWriter } from "@/lib/auth";
 import { isUploadedFile, MAX_RECORD_FILES, readUploadedFile } from "@/lib/files";
 import { trashDriveFile } from "@/lib/google-drive";
+import { manualNote } from "@/lib/manual-note";
 import {
   DEFAULT_RECORD_CATEGORY,
   parseRecordCategory,
@@ -119,13 +120,10 @@ export async function updateRecord(
   if (!validRecordDate(date)) {
     return { error: "Data nu este validă." };
   }
-  if (kind !== "consultation" && !title) {
+  if (!title) {
     return {
       error: kind === "lab" ? "Numele analizei este obligatoriu." : "Titlul este obligatoriu.",
     };
-  }
-  if (kind === "consultation" && !body) {
-    return { error: "Nota este obligatorie." };
   }
 
   const supabase = await createClient();
@@ -165,8 +163,10 @@ export async function updateRecord(
       ? { title, document_date: date, extracted_text: body || null, category }
       : kind === "consultation"
         ? {
+            title,
+            category,
             consultation_date: date,
-            summary: body,
+            summary: body || null,
             doctor_name: doctorName || null,
             clinic_name: clinicName || null,
             specialty: specialty || null,
@@ -179,7 +179,22 @@ export async function updateRecord(
             laboratory: clinicName || null,
           };
 
-  const saved = await supabase.from(table).update(changes).eq("id", row.id);
+  let saved = await supabase.from(table).update(changes).eq("id", row.id);
+  if (
+    kind === "consultation" &&
+    (saved.error?.code === "42703" || saved.error?.code === "PGRST204")
+  ) {
+    saved = await supabase
+      .from(table)
+      .update({
+        consultation_date: date,
+        summary: body ? `${title}\n\n${body}` : title,
+        doctor_name: doctorName || null,
+        clinic_name: clinicName || null,
+        specialty: specialty || null,
+      })
+      .eq("id", row.id);
+  }
   if (saved.error) {
     console.error("updateRecord", saved.error.code);
     if (
@@ -667,9 +682,21 @@ export async function addRecordFile(
   const documentDate =
     (kind === "consultation" ? row.consultation_date : row.sample_date) ||
     new Date().toISOString().slice(0, 10);
+  let meta: { title?: string | null; category?: string | null } = {};
+  if (kind === "consultation") {
+    const extra = await supabase
+      .from("consultations")
+      .select("title, category")
+      .eq("id", row.id)
+      .maybeSingle();
+    if (!extra.error && extra.data) {
+      meta = extra.data as typeof meta;
+    }
+  }
+  const note = manualNote({ ...row, ...meta });
   const title =
     kind === "consultation"
-      ? ["Consultație", row.doctor_name].filter(Boolean).join(" · ")
+      ? note.title.slice(0, 160)
       : ["Analiză", row.test_name].filter(Boolean).join(" · ");
   const stored = await storePrivateDocument({
     familyId: family.familyId,
@@ -679,8 +706,9 @@ export async function addRecordFile(
     bytes: uploaded.bytes,
     size: uploaded.size,
     documentDate,
-    category: kind === "consultation" ? "Consultație" : "Analize",
-    extractedText: kind === "consultation" ? row.summary ?? "" : row.result_text ?? "",
+    category:
+      kind === "consultation" ? parseRecordCategory(meta.category) : "Analize",
+    extractedText: kind === "consultation" ? note.body : row.result_text ?? "",
     title,
     recordId: null,
   });

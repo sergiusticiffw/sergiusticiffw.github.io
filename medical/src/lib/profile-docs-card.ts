@@ -1,6 +1,6 @@
 import "server-only";
 
-import { useProfileDocsCardCache } from "@/lib/data-cache";
+import { applyProfileDocsCardCache } from "@/lib/data-cache";
 import { createClient } from "@/lib/supabase/server";
 
 export type ProfileDocsCardInsurance = {
@@ -50,7 +50,7 @@ export async function loadProfileDocsCard(
   profileId: string,
 ): Promise<ProfileDocsCard> {
   "use cache: private";
-  useProfileDocsCardCache(profileId);
+  applyProfileDocsCardCache(profileId);
 
   const supabase = await createClient();
   const { data: profile, error: profileError } = await supabase

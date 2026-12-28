@@ -54,7 +54,7 @@ export async function AppointmentReminders() {
         {reminders.map(({ item, when }) => (
           <li key={item.id}>
             <Link
-              href={`/profiles/${item.profile_id}`}
+              href={`/profiles/${item.profile_id}?tab=sanatate`}
               className="flex min-h-11 items-center gap-2 rounded-md font-medium underline-offset-4 hover:underline focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <CalendarClock className="size-4 shrink-0" aria-hidden />

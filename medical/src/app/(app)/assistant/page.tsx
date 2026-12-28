@@ -23,11 +23,10 @@ const genericSuggestions = [
 export default function AssistantPage({
   searchParams,
 }: {
-  searchParams: Promise<{ person?: string }>;
+  searchParams: Promise<{ person?: string; record?: string }>;
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Asistent</h1>
+    <div className="-mb-4 flex h-[calc(100dvh-3.5rem-1px-1rem-5rem-env(safe-area-inset-bottom))] min-h-80 flex-col sm:h-[calc(100dvh-3.5rem-1px-1.5rem-5rem-env(safe-area-inset-bottom))]">
       <Suspense fallback={<PageFallback label="Se încarcă asistentul…" />}>
         <AssistantSection searchParams={searchParams} />
       </Suspense>
@@ -38,9 +37,10 @@ export default function AssistantPage({
 async function AssistantSection({
   searchParams,
 }: {
-  searchParams: Promise<{ person?: string }>;
+  searchParams: Promise<{ person?: string; record?: string }>;
 }) {
-  const requestedPerson = (await searchParams).person;
+  const params = await searchParams;
+  const requestedPerson = params.person;
   const enabled = Boolean(process.env.GEMINI_API_KEY?.trim());
   if (!enabled) {
     return <MedicalAssistant enabled={false} suggestions={[]} />;
@@ -67,12 +67,24 @@ async function AssistantSection({
     ),
   ].slice(0, 4);
 
+  const record =
+    typeof params.record === "string"
+      ? index.records.find((item) => item.id === params.record)
+      : undefined;
+
   return (
     <MedicalAssistant
+      key={record?.id ?? "chat"}
       enabled
       userId={user.id}
+      initialRecord={
+        record
+          ? { id: record.id, title: record.title, profileId: record.profileId }
+          : undefined
+      }
       initialPersonId={
-        typeof requestedPerson === "string" ? requestedPerson : undefined
+        record?.profileId ??
+        (typeof requestedPerson === "string" ? requestedPerson : undefined)
       }
       suggestions={suggestions}
       people={index.people.map((person) => ({

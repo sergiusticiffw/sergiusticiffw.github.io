@@ -62,7 +62,7 @@ async function uploadToProfileFolder(input: {
   const categoryFolderId = await ensureFolder(
     root.accessToken,
     yearFolderId,
-    input.category || "Fără categorie",
+    input.category.replace(/\s*\/\s*/g, " - ") || "Fără categorie",
   );
   const driveFileId = await uploadDriveFile({
     accessToken: root.accessToken,

@@ -1,16 +1,20 @@
 "use client";
 
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, FileText, MessageSquarePlus, Send, X } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
 import { AssistantAnswer } from "@/components/assistant/assistant-answer";
 import { AssistantSources } from "@/components/assistant/assistant-sources";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Textarea } from "@/components/ui/textarea";
 import {
   bindChatUser,
   chatSession,
   clearChatSession,
+  hasConsent,
+  readLocalConsent,
   loadChatForScope,
   loadChatSession,
   markInterrupted,
@@ -24,18 +28,18 @@ import {
   nextChatModel,
   retryModelLabel,
 } from "@/lib/assistant/models";
-import { pullPreferences } from "@/lib/assistant/preferences-sync";
+import { pullPreferences, saveConsent } from "@/lib/assistant/preferences-sync";
 import type { AssistantResult, AssistantTurn } from "@/lib/assistant/types";
 import { formatDurationUntil } from "@/lib/format";
 
-/** Bump when what is sent to the AI provider changes, to ask again. */
-const CONSENT_VERSION = "1";
-
 const STOPPED = "Oprit înainte de răspuns.";
 
-function consentKey(userId: string | undefined) {
-  return `medicalAssistantConsent:${CONSENT_VERSION}:${userId ?? "anonymous"}`;
-}
+const chip =
+  "min-h-11 shrink-0 rounded-full px-3.5 py-1 text-sm whitespace-nowrap";
+const chipOn = `${chip} border-2 border-primary bg-primary/10 font-semibold`;
+const chipOff = `${chip} border text-muted-foreground hover:bg-muted`;
+
+type FocusRecord = { id: string; title: string; profileId: string };
 
 /**
  * Fixed, constrained request for the doctor-visit summary. It asks only for
@@ -60,13 +64,17 @@ export function MedicalAssistant({
   people = [],
   userId,
   initialPersonId,
+  initialRecord,
 }: {
   enabled: boolean;
   suggestions: string[];
   people?: { id: string; display_name: string }[];
   userId?: string;
   initialPersonId?: string;
+  initialRecord?: FocusRecord;
 }) {
+  const [focus, setFocus] = useState<FocusRecord | null>(initialRecord ?? null);
+  const [confirmNew, setConfirmNew] = useState(false);
   const [consented, setConsented] = useState<boolean | null>(null);
   const [messages, setMessages] = useState<AssistantTurn[]>([]);
   const [input, setInput] = useState("");
@@ -78,7 +86,7 @@ export function MedicalAssistant({
   const [ready, setReady] = useState(false);
   const [slow, setSlow] = useState(false);
   const [attemptModel, setAttemptModel] = useState<string | null>(null);
-  const endRef = useRef<HTMLDivElement>(null);
+  const logRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const slowTimerRef = useRef<number | null>(null);
 
@@ -123,11 +131,7 @@ export function MedicalAssistant({
       setFailedModel(stored.failedModel);
       setPending(false);
 
-      try {
-        setConsented(localStorage.getItem(consentKey(userId)) === "1");
-      } catch {
-        setConsented(false);
-      }
+      setConsented(hasConsent(readLocalConsent(userId)));
       setReady(true);
     }
 
@@ -141,10 +145,7 @@ export function MedicalAssistant({
     if (!ready) {
       return;
     }
-    chatSession.messages = messages;
-    chatSession.error = error;
-    chatSession.failedModel = failedModel;
-    chatSession.awaiting = pending;
+    Object.assign(chatSession, { messages, error, failedModel, awaiting: pending });
     saveChatSession();
   }, [ready, messages, error, failedModel, pending]);
 
@@ -162,8 +163,11 @@ export function MedicalAssistant({
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, pending, error]);
+    const log = logRef.current;
+    if (log && messages.length > 0) {
+      log.scrollTop = log.scrollHeight;
+    }
+  }, [messages, pending, error, ready]);
 
   function chooseScope(next: string | null) {
     if (next === profileScope) {
@@ -175,15 +179,15 @@ export function MedicalAssistant({
     controller?.abort();
     clearSlowTimer();
 
-    chatSession.messages = messages;
-    chatSession.error = error;
-    chatSession.failedModel = failedModel;
-    chatSession.awaiting = pending;
+    Object.assign(chatSession, { messages, error, failedModel, awaiting: pending });
     if (pending) {
       Object.assign(chatSession, markInterrupted(chatSession));
     }
     saveChatForScope(profileScope);
 
+    if (focus && focus.profileId !== next) {
+      setFocus(null);
+    }
     writeAssistantScope(next);
     const stored = loadChatForScope(next);
     setProfileScope(next);
@@ -196,11 +200,7 @@ export function MedicalAssistant({
   }
 
   function acceptConsent() {
-    try {
-      localStorage.setItem(consentKey(userId), "1");
-    } catch {
-      // Without storage the choice only lasts for this visit.
-    }
+    void saveConsent(userId, true);
     setConsented(true);
   }
 
@@ -221,21 +221,16 @@ export function MedicalAssistant({
     setFailedModel(null);
     setQuotaUntil(null);
     setPending(true);
-    chatSession.messages = turns;
-    chatSession.error = null;
-    chatSession.failedModel = null;
-    chatSession.awaiting = true;
+    Object.assign(chatSession, { messages: turns, error: null, failedModel: null, awaiting: true });
     saveChatSession();
 
     try {
-      const scopeName = profileScope
-        ? people.find((person) => person.id === profileScope)?.display_name
-        : null;
       const result = await askAssistant(
         turns,
         preferModel,
-        scopeName ?? null,
+        profileScope,
         controller.signal,
+        focus?.id,
       );
       controller.signal.throwIfAborted();
       if (result.error || !result.answer) {
@@ -322,7 +317,8 @@ export function MedicalAssistant({
 
   if (!enabled) {
     return (
-      <div className="flex flex-1 flex-col items-start justify-center gap-3">
+      <div className="flex flex-1 flex-col items-start gap-3">
+        <h1 className="text-2xl font-semibold tracking-tight">Asistent</h1>
         <p className="max-w-md text-sm text-muted-foreground">
           Adaugă cheia Gemini în <span className="font-medium">GEMINI_API_KEY</span>{" "}
           pe server ca să poți întreba despre documentele din dosar. Cheia
@@ -335,12 +331,13 @@ export function MedicalAssistant({
   }
 
   if (consented === null) {
-    return null;
+    return <h1 className="text-2xl font-semibold tracking-tight">Asistent</h1>;
   }
 
   if (!consented) {
     return (
-      <div className="flex flex-1 flex-col items-start justify-center gap-4">
+      <div className="flex min-h-0 flex-1 flex-col items-start gap-4 overflow-y-auto">
+        <h1 className="text-2xl font-semibold tracking-tight">Asistent</h1>
         <div className="flex max-w-md flex-col gap-3 rounded-xl border bg-card p-4">
           <h2 className="text-base font-semibold">
             Înainte să folosești asistentul AI
@@ -349,7 +346,7 @@ export function MedicalAssistant({
             Când pui o întrebare, textul întrebării și informațiile relevante
             din dosar sunt trimise către Google Gemini ca să fie rezumate:
             numele persoanelor, fișa de urgență (alergii, afecțiuni,
-            medicamente, grupa de sânge), notele consultațiilor, valorile
+            grupa de sânge), notele consultațiilor, valorile
             analizelor și textul extras din documente. Fișierele originale și
             codurile IDNP nu sunt trimise.
           </p>
@@ -367,29 +364,35 @@ export function MedicalAssistant({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mb-2 flex min-h-11 shrink-0 items-center justify-between gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Asistent</h1>
+        {messages.length > 0 ? (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={pending}
+            onClick={() => setConfirmNew(true)}
+          >
+            <MessageSquarePlus aria-hidden />
+            Chat nou
+          </Button>
+        ) : null}
+      </div>
       {people.length > 1 ? (
-        <div className="mb-3 flex flex-wrap gap-1.5">
+        <div className="-mx-4 mb-2 flex shrink-0 gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <button
             type="button"
-            className={
-              profileScope == null
-                ? "min-h-11 rounded-full border-2 border-primary bg-primary/10 px-3.5 py-1 text-sm font-semibold"
-                : "min-h-11 rounded-full border px-3.5 py-1 text-sm text-muted-foreground hover:bg-muted"
-            }
+            className={profileScope == null ? chipOn : chipOff}
             aria-pressed={profileScope == null}
             onClick={() => chooseScope(null)}
           >
-            Toată familia
+            Toți
           </button>
           {people.map((person) => (
             <button
               key={person.id}
               type="button"
-              className={
-                profileScope === person.id
-                  ? "min-h-11 rounded-full border-2 border-primary bg-primary/10 px-3.5 py-1 text-sm font-semibold"
-                  : "min-h-11 rounded-full border px-3.5 py-1 text-sm text-muted-foreground hover:bg-muted"
-              }
+              className={profileScope === person.id ? chipOn : chipOff}
               aria-pressed={profileScope === person.id}
               onClick={() => chooseScope(person.id)}
             >
@@ -398,13 +401,51 @@ export function MedicalAssistant({
           ))}
         </div>
       ) : null}
+      {focus ? (
+        <div className="mb-2 flex shrink-0 items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 pl-3">
+          <FileText className="size-4 shrink-0 text-primary" aria-hidden />
+          <Link href={`/records/${focus.id}`} className="min-w-0 flex-1 py-2 text-sm">
+            <span className="block text-xs text-muted-foreground">Întrebi despre</span>
+            <span className="block truncate font-medium">{focus.title}</span>
+          </Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Renunță la acest document"
+            onClick={() => setFocus(null)}
+          >
+            <X aria-hidden />
+          </Button>
+        </div>
+      ) : null}
       <div
+        ref={logRef}
         role="log"
         aria-live="polite"
         aria-label="Conversație cu asistentul"
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-3"
+        className="relative flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain pb-3"
       >
-        {messages.length === 0 ? (
+        {focus && !pending ? (
+          <div className="flex flex-wrap gap-2">
+            {[
+              `Rezumă pe scurt documentul „${focus.title}”.`,
+              `Ce recomandări sunt notate în documentul „${focus.title}”?`,
+            ].map((prompt) => (
+              <button
+                key={prompt}
+                type="button"
+                className="min-h-11 rounded-lg border bg-card px-3 py-2 text-left text-sm hover:bg-muted"
+                onClick={() => {
+                  void send(prompt);
+                }}
+              >
+                {prompt}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {messages.length === 0 ? focus ? null : (
           <div className="flex flex-col gap-3">
             <p className="text-sm text-muted-foreground">
               Întreabă despre dosar. Răspunsul vine din câmpurile salvate, nu
@@ -458,7 +499,7 @@ export function MedicalAssistant({
                 className="flex items-center justify-end gap-1"
               >
                 <CopyButton text={message.text} label="Copiază întrebarea" iconOnly />
-                <p className="max-w-[85%] rounded-2xl bg-muted px-3 py-2 text-sm">
+                <p className="max-w-[85%] rounded-2xl rounded-br-sm bg-primary px-3 py-2 text-sm whitespace-pre-wrap text-primary-foreground">
                   {message.text}
                 </p>
               </div>
@@ -474,9 +515,6 @@ export function MedicalAssistant({
                   ) : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                     <CopyButton text={message.text} label="Copiază răspunsul" />
-                    {message.model ? (
-                      <span>{retryModelLabel(message.model)}</span>
-                    ) : null}
                   </div>
                 </div>
               </div>
@@ -521,7 +559,7 @@ export function MedicalAssistant({
                   <button
                     type="button"
                     disabled={pending}
-                    className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    className="inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground disabled:opacity-50"
                     onClick={() => {
                       void retry();
                     }}
@@ -533,7 +571,7 @@ export function MedicalAssistant({
                     <button
                       type="button"
                       disabled={pending}
-                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground disabled:opacity-50"
+                      className="inline-flex min-h-11 items-center gap-1 rounded-md px-1.5 py-1 hover:bg-muted hover:text-foreground disabled:opacity-50"
                       onClick={() => {
                         void retry(altModel);
                       }}
@@ -547,43 +585,20 @@ export function MedicalAssistant({
             </div>
           </div>
         ) : null}
-        <div ref={endRef} />
       </div>
       <form
-        className="flex items-end gap-2 border-t pt-3"
+        className="flex shrink-0 items-end gap-2 border-t bg-background pt-2"
         onSubmit={(event) => {
           event.preventDefault();
           void send(input);
         }}
       >
-        {messages.length > 0 ? (
-          <Button
-            type="button"
-            variant="outline"
-            className="h-11"
-            disabled={pending}
-            onClick={() => {
-              const controller = abortRef.current;
-              abortRef.current = null;
-              controller?.abort();
-              clearSlowTimer();
-              clearChatSession();
-              setMessages([]);
-              setError(null);
-              setFailedModel(null);
-              setQuotaUntil(null);
-              setPending(false);
-            }}
-          >
-            Chat nou
-          </Button>
-        ) : null}
         <Textarea
           value={input}
-          rows={2}
-          placeholder="Întreabă despre dosar…"
+          rows={1}
+          placeholder={focus ? "Întreabă despre acest document…" : "Întreabă despre dosar…"}
           aria-label="Mesaj"
-          className="min-h-11 flex-1"
+          className="max-h-32 min-h-11 flex-1 resize-none"
           disabled={pending}
           onChange={(event) => setInput(event.target.value)}
           onKeyDown={(event) => {
@@ -598,15 +613,39 @@ export function MedicalAssistant({
             Oprește
           </Button>
         ) : (
-          <Button type="submit" className="h-11" disabled={input.trim().length === 0}>
-            Trimite
+          <Button
+            type="submit"
+            size="icon"
+            aria-label="Trimite"
+            disabled={input.trim().length === 0}
+          >
+            <Send aria-hidden />
           </Button>
         )}
       </form>
-      <p className="pt-2 text-center text-xs text-muted-foreground">
-        Răspuns generat de AI din datele dosarului, trimise către Google Gemini.
-        Poate greși și nu înlocuiește medicul. Verifică documentul original.
+      <p className="shrink-0 pt-1.5 text-center text-[11px] leading-tight text-muted-foreground">
+        Răspuns AI (Google Gemini). Poate greși și nu înlocuiește medicul.
       </p>
+      <ConfirmDialog
+        open={confirmNew}
+        title="Începi un chat nou?"
+        description="Conversația de acum va fi ștearsă."
+        confirmLabel="Chat nou"
+        onCancel={() => setConfirmNew(false)}
+        onConfirm={() => {
+          setConfirmNew(false);
+          const controller = abortRef.current;
+          abortRef.current = null;
+          controller?.abort();
+          clearSlowTimer();
+          clearChatSession();
+          setMessages([]);
+          setError(null);
+          setFailedModel(null);
+          setQuotaUntil(null);
+          setPending(false);
+        }}
+      />
     </div>
   );
 }
@@ -616,11 +655,12 @@ async function askAssistant(
   preferModel: string | undefined,
   profileScope: string | null,
   signal: AbortSignal,
+  recordId?: string,
 ): Promise<AssistantResult> {
   const response = await fetch("/api/assistant", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, preferModel, profileScope }),
+    body: JSON.stringify({ messages, preferModel, profileScope, recordId }),
     signal,
   });
   if (signal.aborted) {

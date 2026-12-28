@@ -1,17 +1,5 @@
 import type { MeasurementKind } from "@/lib/validation/health";
 
-export type Medication = {
-  id: string;
-  name: string;
-  dose: string | null;
-  schedule: string | null;
-  prescribed_by: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  notes: string | null;
-  source: "family" | "document";
-};
-
 export type Appointment = {
   id: string;
   title: string;
@@ -51,7 +39,6 @@ export type Measurement = {
 export type HealthData = {
   /** False when the health-tracking migration has not been applied. */
   available: boolean;
-  medications: Medication[];
   appointments: Appointment[];
   vaccinations: Vaccination[];
   measurements: Measurement[];
@@ -59,8 +46,21 @@ export type HealthData = {
 
 export const EMPTY_HEALTH: HealthData = {
   available: false,
-  medications: [],
   appointments: [],
   vaccinations: [],
   measurements: [],
 };
+
+export function latestMeasurement(items: Measurement[], kind: MeasurementKind) {
+  return items
+    .filter((item) => item.kind === kind)
+    .sort((left, right) => right.measured_on.localeCompare(left.measured_on))[0];
+}
+
+export function measurementLabel(item: Pick<Measurement, "value" | "value_text" | "unit">) {
+  const value =
+    item.value !== null && item.value !== undefined
+      ? String(Number(item.value))
+      : (item.value_text ?? "—");
+  return item.unit ? `${value} ${item.unit}` : value;
+}

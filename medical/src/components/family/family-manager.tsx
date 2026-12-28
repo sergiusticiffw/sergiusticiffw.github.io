@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useActionState, useEffect, useState } from "react";
+import { startTransition, useActionState, useEffect, useRef, useState } from "react";
 
 import {
   cancelInvite,
@@ -50,6 +50,21 @@ export type ProfileGrant = {
   user_id: string;
 };
 
+/** Runs once per successful result, so later saves close the dialog again. */
+function useOnSaved(state: FamilyActionResult, onSaved: () => void) {
+  const callback = useRef(onSaved);
+  useEffect(() => {
+    callback.current = onSaved;
+  });
+  useEffect(() => {
+    if (state.saved) {
+      callback.current();
+    }
+  }, [state]);
+}
+
+const rowClass = "flex items-center justify-between gap-3";
+
 function Notice({ state }: { state: FamilyActionResult }) {
   if (state.error) {
     return (
@@ -64,9 +79,17 @@ function Notice({ state }: { state: FamilyActionResult }) {
   return null;
 }
 
-function RoleSelect({ name, defaultValue }: { name: string; defaultValue: FamilyRole }) {
+function RoleSelect({
+  id,
+  name,
+  defaultValue,
+}: {
+  id?: string;
+  name: string;
+  defaultValue: FamilyRole;
+}) {
   return (
-    <Select name={name} defaultValue={defaultValue} className="sm:w-auto">
+    <Select id={id} name={name} defaultValue={defaultValue} className="sm:w-auto">
       {(Object.keys(roleLabel) as FamilyRole[]).map((role) => (
         <option key={role} value={role}>
           {roleLabel[role]}
@@ -115,16 +138,16 @@ export function FamilyManager({
       ) : null}
 
       <div className="flex flex-col gap-3">
-        <h2 className="text-sm font-medium">Membri</h2>
+        <h2 className="text-base font-semibold">Membri</h2>
         {isAdmin ? (
           <p className="text-sm text-muted-foreground">
-            Administrator și editor pot modifica înregistrările persoanelor
-            bifate. „Doar vizualizare” permite doar citirea.
+            Editorul poate modifica persoanele bifate. „Doar vizualizare” poate
+            doar citi.
           </p>
         ) : null}
         <ul className="flex flex-col gap-2">
           {members.map((member) => (
-            <li key={member.user_id} className="rounded-lg border px-3 py-2">
+            <li key={member.user_id} className="rounded-xl border bg-card px-3 py-2">
               {isAdmin ? (
                 <MemberRow member={member} />
               ) : (
@@ -139,12 +162,10 @@ export function FamilyManager({
 
       {isAdmin ? (
         <div className="flex flex-col gap-3 border-t pt-4">
-          <h2 className="text-sm font-medium">Cine vede fiecare persoană</h2>
+          <h2 className="text-base font-semibold">Cine vede fiecare persoană</h2>
           <p className="text-sm text-muted-foreground">
-            Bifează soțul pe profilul soției și soția pe profilul soțului, ca să
-            vadă datele unul altuia. Pe profilul copilului bifează-i pe amândoi:
-            fiecare poate adăuga și modifica înregistrările copilului.
-            Fără bifă, persoana nu vede profilul. Doar administratorul vede tot dosarul.
+            Alege cine are acces la fiecare persoană. Fără bifă, profilul rămâne
+            ascuns. Administratorul vede tot dosarul.
           </p>
           {accessNote ? (
             <p role="alert" className="text-sm text-destructive">
@@ -171,7 +192,7 @@ export function FamilyManager({
 
       {isAdmin ? (
         <div className="flex flex-col gap-3 border-t pt-4">
-          <h2 className="text-sm font-medium">Invită</h2>
+          <h2 className="text-base font-semibold">Invită</h2>
           <p className="text-sm text-muted-foreground">
             Dacă persoana are deja cont, intră imediat. Altfel, invitația se
             aplică când contul este creat.
@@ -192,7 +213,7 @@ export function FamilyManager({
 
       {isAdmin && invites.length > 0 ? (
         <div className="flex flex-col gap-2">
-          <h2 className="text-sm font-medium">Invitații în așteptare</h2>
+          <h2 className="text-base font-semibold">Invitații în așteptare</h2>
           <ul className="flex flex-col gap-2">
             {invites.map((invite) => (
               <li key={invite.email}>
@@ -210,19 +231,15 @@ function RenameFamily({ name }: { name: string }) {
   const [open, setOpen] = useState(false);
   const [state, action, pending] = useActionState(renameFamily, initial);
 
-  useEffect(() => {
-    if (state.saved) {
-      setOpen(false);
-    }
-  }, [state.saved]);
+  useOnSaved(state, () => setOpen(false));
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm font-medium">{name}</p>
+    <div className={`${rowClass} rounded-xl border bg-card px-3 py-2`}>
+      <p className="min-w-0 truncate text-base font-medium">{name}</p>
       <Button
         type="button"
         variant="outline"
-        className="h-11 sm:w-fit"
+        className="shrink-0"
         onClick={() => setOpen(true)}
       >
         Modifică
@@ -259,7 +276,7 @@ function RenameFamily({ name }: { name: string }) {
           action={action}
           className="flex flex-col gap-3"
         >
-          <Label htmlFor="family-name">Nume</Label>
+          <Label htmlFor="family-name" required>Nume</Label>
           <Input
             id="family-name"
             name="name"
@@ -284,11 +301,7 @@ function InviteDialog({
 }) {
   const [state, action, pending] = useActionState(inviteMember, initial);
 
-  useEffect(() => {
-    if (state.saved) {
-      onClose();
-    }
-  }, [state.saved, onClose]);
+  useOnSaved(state, onClose);
 
   return (
     <FormDialog
@@ -330,7 +343,7 @@ function InviteDialog({
           </p>
           <Notice state={state} />
           <div className="flex flex-col gap-2">
-            <Label htmlFor="invite-email">Email</Label>
+            <Label htmlFor="invite-email" required>Email</Label>
             <Input
               id="invite-email"
               name="email"
@@ -339,7 +352,10 @@ function InviteDialog({
               className="h-11"
             />
           </div>
-          <RoleSelect name="role" defaultValue="viewer" />
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="invite-role">Rol</Label>
+            <RoleSelect id="invite-role" name="role" defaultValue="viewer" />
+          </div>
         </form>
       ) : null}
     </FormDialog>
@@ -359,11 +375,7 @@ function ProfileAccessForm({
   const [state, action, pending] = useActionState(setProfileAccess, initial);
   const grantedIds = new Set(granted);
 
-  useEffect(() => {
-    if (state.saved) {
-      setOpen(false);
-    }
-  }, [state.saved]);
+  useOnSaved(state, () => setOpen(false));
 
   const grantedLabel = members
     .filter((member) => grantedIds.has(member.user_id))
@@ -371,7 +383,7 @@ function ProfileAccessForm({
     .join(", ");
 
   return (
-    <div className="flex flex-col gap-2 rounded-lg border px-3 py-3 sm:flex-row sm:items-center sm:justify-between">
+    <div className={`${rowClass} rounded-xl border bg-card px-3 py-2`}>
       <div className="min-w-0">
         <p className="text-sm font-medium">{profile.display_name}</p>
         <p className="truncate text-xs text-muted-foreground">
@@ -381,7 +393,7 @@ function ProfileAccessForm({
       <Button
         type="button"
         variant="outline"
-        className="h-11 sm:w-fit"
+        className="shrink-0"
         onClick={() => setOpen(true)}
       >
         Modifică
@@ -452,28 +464,22 @@ function MemberRow({ member }: { member: FamilyMember }) {
   const [roleState, roleAction, rolePending] = useActionState(setMemberRole, initial);
   const [removeState, removeAction, removePending] = useActionState(removeMember, initial);
 
-  useEffect(() => {
-    if (roleState.saved) {
-      setOpen(false);
-    }
-  }, [roleState.saved]);
-
-  useEffect(() => {
-    if (removeState.saved) {
-      setConfirmRemove(false);
-      setOpen(false);
-    }
-  }, [removeState.saved]);
+  useOnSaved(roleState, () => setOpen(false));
+  useOnSaved(removeState, () => {
+    setConfirmRemove(false);
+    setOpen(false);
+  });
 
   return (
-    <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-      <p className="text-sm">
-        {member.email ?? "Membru"} · {roleLabel[member.role]}
-      </p>
+    <div className={rowClass}>
+      <div className="min-w-0">
+        <p className="truncate text-sm font-medium">{member.email ?? "Membru"}</p>
+        <p className="text-xs text-muted-foreground">{roleLabel[member.role]}</p>
+      </div>
       <Button
         type="button"
         variant="outline"
-        className="h-11 sm:w-fit"
+        className="shrink-0"
         onClick={() => setOpen(true)}
       >
         Modifică
@@ -513,8 +519,8 @@ function MemberRow({ member }: { member: FamilyMember }) {
             className="flex flex-col gap-3"
           >
             <input type="hidden" name="userId" value={member.user_id} />
-            <Label>Rol</Label>
-            <RoleSelect name="role" defaultValue={member.role} />
+            <Label htmlFor={`role-${member.user_id}`}>Rol</Label>
+            <RoleSelect id={`role-${member.user_id}`} name="role" defaultValue={member.role} />
             <Notice state={roleState} />
           </form>
           <div className="border-t pt-3">
@@ -571,12 +577,12 @@ function InviteRow({ invite }: { invite: FamilyInvite }) {
   const [state, action, pending] = useActionState(cancelInvite, initial);
 
   return (
-    <form action={action} className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
+    <form action={action} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card px-3 py-2">
       <input type="hidden" name="email" value={invite.email} />
       <p className="min-w-0 truncate text-sm">
         {invite.email} · {roleLabel[invite.role]}
       </p>
-      <Button type="submit" variant="outline" className="h-8 text-xs" loading={pending}>
+      <Button type="submit" variant="outline" loading={pending}>
         {pending ? "Se anulează…" : "Anulează"}
       </Button>
       <Notice state={state} />

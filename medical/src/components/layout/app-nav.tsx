@@ -1,7 +1,10 @@
 "use client";
 
+import { Plus } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+
+import { useAdd } from "@/components/layout/add-provider";
 
 const links = [
   {
@@ -21,14 +24,10 @@ const links = [
     match: (path: string) => path.startsWith("/assistant"),
   },
   {
-    href: "/family",
-    label: "Familie",
-    match: (path: string) => path.startsWith("/family"),
-  },
-  {
     href: "/profile",
     label: "Cont",
-    match: (path: string) => path === "/profile" || path.startsWith("/profile/"),
+    match: (path: string) =>
+      path === "/profile" || path.startsWith("/profile/") || path.startsWith("/family"),
   },
 ] as const;
 
@@ -63,17 +62,6 @@ function ChatIcon() {
   );
 }
 
-function PeopleIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden>
-      <circle cx="9" cy="8" r="3" />
-      <circle cx="17" cy="9" r="2.5" />
-      <path d="M3 19c.6-2.6 2.9-4.5 6-4.5s5.4 1.9 6 4.5" />
-      <path d="M14.5 14.6c1.7-.7 3.7-.6 5.5.6" />
-    </svg>
-  );
-}
-
 function UserIcon() {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="size-5" aria-hidden>
@@ -87,23 +75,23 @@ const icons = {
   "/": HomeIcon,
   "/records": ListIcon,
   "/assistant": ChatIcon,
-  "/family": PeopleIcon,
   "/profile": UserIcon,
 } as const;
 
 export function AppNav() {
   const pathname = usePathname();
+  const add = useAdd();
 
   return (
     <nav
       className="fixed inset-x-0 bottom-0 z-40 border-t bg-card/95 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur"
       aria-label="Pagini"
     >
-        <ul className="mx-auto grid max-w-3xl grid-cols-5">
+        <ul className={`mx-auto grid max-w-3xl ${add ? "grid-cols-5" : "grid-cols-4"}`}>
         {links.map((link) => {
           const active = link.match(pathname);
           const Icon = icons[link.href];
-          return (
+          return [
             <li key={link.href}>
               <Link
                 href={link.href}
@@ -111,15 +99,30 @@ export function AppNav() {
                 aria-current={active ? "page" : undefined}
                 className={
                   active
-                    ? "relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-2 text-[0.8125rem] font-semibold text-primary before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full before:bg-primary focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 focus-visible:outline-none"
-                    : "relative flex min-h-14 flex-col items-center justify-center gap-1 px-2 py-2 text-[0.8125rem] text-muted-foreground focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 focus-visible:outline-none"
+                    ? "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[0.8125rem] font-semibold text-primary before:absolute before:inset-x-5 before:top-0 before:h-0.5 before:rounded-full before:bg-primary focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 focus-visible:outline-none"
+                    : "relative flex min-h-14 flex-col items-center justify-center gap-1 px-1 py-2 text-[0.8125rem] text-muted-foreground focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 focus-visible:outline-none"
                 }
               >
                 <Icon />
                 {link.label}
               </Link>
-            </li>
-          );
+            </li>,
+            add && link.href === "/records" ? (
+              <li key="add">
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  className="flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 py-1 text-[0.8125rem] font-medium text-primary focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50 focus-visible:outline-none"
+                  onClick={() => add()}
+                >
+                  <span className="flex size-8 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-sm">
+                    <Plus className="size-5" aria-hidden />
+                  </span>
+                  Adaugă
+                </button>
+              </li>
+            ) : null,
+          ];
         })}
       </ul>
     </nav>

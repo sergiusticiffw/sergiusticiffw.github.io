@@ -82,7 +82,7 @@ export async function updateSession(request: NextRequest) {
   const isPasswordUpdate = pathname === "/login/parola-noua";
   if (user && pathname.startsWith("/login") && !isPasswordUpdate) {
     const url = request.nextUrl.clone();
-    url.pathname = "/profiles";
+    url.pathname = "/";
     url.search = "";
     return redirectWithSession(supabaseResponse, url);
   }

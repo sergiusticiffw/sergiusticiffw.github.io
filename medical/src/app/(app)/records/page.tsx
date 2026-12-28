@@ -13,13 +13,8 @@ export const instant = false;
 
 export default function RecordsPage() {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Dosar</h1>
-        <p className="text-sm text-muted-foreground">
-          Caută în tot dosarul. Filtrează după tip, persoană sau lună.
-        </p>
-      </div>
+    <div className="flex flex-col gap-3">
+      <h1 className="text-2xl font-semibold tracking-tight">Dosar</h1>
       <Suspense fallback={<PageFallback label="Se încarcă înregistrările…" />}>
         <RecordsSection />
       </Suspense>

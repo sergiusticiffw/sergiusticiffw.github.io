@@ -135,7 +135,7 @@ export async function updatePassword(
     return { error: "Conexiunea cu Supabase nu este configurată." };
   }
 
-  redirect("/profiles");
+  redirect("/");
 }
 
 export async function logout() {

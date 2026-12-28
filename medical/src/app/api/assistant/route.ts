@@ -65,6 +65,7 @@ export async function POST(request: Request) {
     messages?: unknown;
     preferModel?: unknown;
     profileScope?: unknown;
+    recordId?: unknown;
   } | null;
   if (!body) {
     return NextResponse.json(
@@ -78,6 +79,7 @@ export async function POST(request: Request) {
     typeof body.preferModel === "string" ? body.preferModel : undefined,
     typeof body.profileScope === "string" ? body.profileScope : null,
     request.signal,
+    typeof body.recordId === "string" ? body.recordId : null,
   );
   return NextResponse.json(result);
 }

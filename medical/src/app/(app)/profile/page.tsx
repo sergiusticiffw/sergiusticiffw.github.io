@@ -1,5 +1,9 @@
 import { Suspense } from "react";
+import { ChevronRight, Users } from "lucide-react";
 import Link from "next/link";
+
+import { AiConsentSettings } from "@/components/profile/ai-consent-settings";
+import { DisclosureChevron } from "@/components/ui/disclosure-chevron";
 
 import { LogoutButton } from "@/components/auth/logout-button";
 import { ChangePasswordForm } from "@/components/profile/change-password-form";
@@ -46,12 +50,7 @@ export default function ProfilePage({
 }) {
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Cont</h1>
-        <p className="text-sm text-muted-foreground">
-          Contul tău, Google Drive și utilizarea asistentului.
-        </p>
-      </div>
+      <h1 className="text-2xl font-semibold tracking-tight">Cont</h1>
       <Suspense fallback={<PageFallback label="Se încarcă profilul…" />}>
         <ProfileSection searchParams={searchParams} />
       </Suspense>
@@ -135,6 +134,22 @@ async function ProfileSection({
 
   return (
     <div className="flex flex-col gap-4">
+      <Link
+        href="/family"
+        prefetch
+        className="flex min-h-16 items-center gap-3 rounded-xl border bg-card px-4 py-3 hover:bg-muted/50 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+      >
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Users className="size-5" aria-hidden />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold">Familie și acces</span>
+          <span className="block text-sm text-muted-foreground">
+            {formatNumber(membersResult.count ?? 0)} membri · cine vede dosarul
+          </span>
+        </span>
+        <ChevronRight className="size-5 shrink-0 text-muted-foreground" aria-hidden />
+      </Link>
       <Card>
         <CardHeader>
           <CardTitle>Cont</CardTitle>
@@ -196,19 +211,26 @@ async function ProfileSection({
       <Card>
         <CardHeader>
           <CardTitle>Asistent AI</CardTitle>
-          <CardDescription>
-            Utilizarea de azi, după ora Pacific. Limita zilnică Gemini se
-            resetează la miezul nopții acolo.
-          </CardDescription>
+          <CardDescription>Acordul tău și utilizarea de azi.</CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
-          <p>
-            <span className="text-muted-foreground">Cheie Gemini: </span>
-            {geminiEnabled ? "configurată pe server" : "lipsă"}
-          </p>
+          {geminiEnabled ? <AiConsentSettings userId={user.id} /> : null}
           <p>
             <span className="text-muted-foreground">Întrebări azi: </span>
             {formatNumber(ai.usage.questions)}
+          </p>
+          <details className="group rounded-lg border">
+            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-3 font-medium [&::-webkit-details-marker]:hidden">
+              Detalii tehnice
+              <DisclosureChevron />
+            </summary>
+            <div className="flex flex-col gap-2 border-t p-3">
+          <p className="text-muted-foreground">
+            Limita zilnică Gemini se resetează la miezul nopții, ora Pacific.
+          </p>
+          <p>
+            <span className="text-muted-foreground">Cheie Gemini: </span>
+            {geminiEnabled ? "configurată pe server" : "lipsă"}
           </p>
           <p>
             <span className="text-muted-foreground">Cereri către Gemini: </span>
@@ -256,6 +278,8 @@ async function ProfileSection({
               Niciun model nu este în pauză acum.
             </p>
           )}
+            </div>
+          </details>
         </CardContent>
       </Card>
 
@@ -277,14 +301,9 @@ async function ProfileSection({
             <span className="text-muted-foreground">Membri familie: </span>
             {formatNumber(membersResult.count ?? 0)}
           </p>
-          <div className="flex flex-wrap gap-3 pt-1">
-            <Link href="/family" className="inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline">
-              Gestionează familia
-            </Link>
-            <Link href="/profiles" className="inline-flex min-h-11 items-center text-sm underline-offset-4 hover:underline">
-              Vezi persoanele
-            </Link>
-          </div>
+          <Link href="/" className="inline-flex min-h-11 w-fit items-center text-sm font-medium text-primary">
+            Vezi persoanele
+          </Link>
         </CardContent>
       </Card>
 

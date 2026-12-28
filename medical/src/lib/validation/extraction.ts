@@ -157,10 +157,6 @@ export function recordBody(extraction: Extraction) {
   const day = recordDate(extraction);
   const sections: string[] = [];
 
-  if (extraction.idnp) {
-    sections.push(`IDNP: ${extraction.idnp}`);
-  }
-
   if (consultationNarrative(consultation)) {
     const summary = consultation.summary.trim();
     const recommendations = consultation.recommendations.trim();

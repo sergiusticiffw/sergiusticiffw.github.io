@@ -8,9 +8,11 @@ import { shareRecordFiles, type ShareableFile } from "@/lib/share-files";
 export function ShareFilesButton({
   files,
   title,
+  iconOnly = false,
 }: {
   files: ShareableFile[];
   title?: string;
+  iconOnly?: boolean;
 }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -21,6 +23,34 @@ export function ShareFilesButton({
 
   const label =
     files.length === 1 ? "Distribuie" : `Distribuie toate (${files.length})`;
+
+  if (iconOnly) {
+    return (
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        aria-label={error ?? label}
+        title={error ?? label}
+        loading={pending}
+        className={error ? "text-destructive" : undefined}
+        onClick={() => {
+          setError(null);
+          setPending(true);
+          void shareRecordFiles(files, title)
+            .then((result) => {
+              if (!result.ok && !result.cancelled && result.error) {
+                setError(result.error);
+              }
+            })
+            .catch(() => setError("Fișierul nu a putut fi distribuit."))
+            .finally(() => setPending(false));
+        }}
+      >
+        {pending ? null : <ShareIcon />}
+      </Button>
+    );
+  }
 
   return (
     <div className="flex flex-col gap-1">

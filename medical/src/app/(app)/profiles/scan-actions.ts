@@ -258,7 +258,8 @@ export async function saveDetectedDocument(
       consultationDraft &&
       (consultationDraft.doctorName.trim() ||
         consultationDraft.clinicName.trim() ||
-        consultationDraft.specialty.trim())
+        consultationDraft.specialty.trim() ||
+        consultationDraft.recommendations.trim())
     ) {
       const { error: consultationError } = await supabase.from("consultations").insert({
         profile_id: person.id,

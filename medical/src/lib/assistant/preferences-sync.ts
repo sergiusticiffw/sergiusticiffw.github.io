@@ -3,7 +3,12 @@
  * Chat + profile scope only — AI usage stays in ai_usage_days (family quota).
  */
 import {
+  CONSENT_VERSION,
   getBoundChatUserId,
+  newerConsent,
+  readLocalConsent,
+  writeLocalConsent,
+  type AssistantConsent,
   hydrateChatsFromPrefs,
   hydrateScopeFromPrefs,
   loadChatSession,
@@ -38,6 +43,7 @@ function mergePreferences(
 ): AssistantPreferences {
   return {
     v: 2,
+    ...(base.consent ? { consent: base.consent } : {}),
     chatsByScope: {
       ...base.chatsByScope,
       ...(patch.chatsByScope ?? {}),
@@ -152,6 +158,11 @@ export async function flushPreferencesPush(): Promise<boolean> {
         },
       );
 
+      const consent = newerConsent(readLocalConsent(userId), remote?.consent);
+      if (consent) {
+        toWrite.consent = consent;
+      }
+
       const { error } = await supabase.from("user_preferences").upsert(
         {
           user_id: userId,
@@ -221,6 +232,11 @@ export async function pullPreferences(
       return readLocalPreferences();
     }
 
+    const consent = newerConsent(readLocalConsent(userId), remote.consent);
+    if (consent) {
+      writeLocalConsent(userId, consent);
+    }
+
     applyingRemote = true;
     try {
       hydrateScopeFromPrefs(remote.profileScope);
@@ -237,5 +253,65 @@ export async function pullPreferences(
       error instanceof Error ? error.name : "unknown",
     );
     return readLocalPreferences();
+  }
+}
+
+/** Reads the account's AI consent without touching the chat session. */
+export async function loadConsent(userId: string): Promise<AssistantConsent | undefined> {
+  const local = readLocalConsent(userId);
+  if (!isUuid(userId)) {
+    return local;
+  }
+  try {
+    const supabase = createClient();
+    const { data } = await supabase
+      .from("user_preferences")
+      .select("preferences")
+      .eq("user_id", userId)
+      .maybeSingle();
+    const remote = asRemotePreferences(
+      (data as { preferences?: unknown } | null)?.preferences,
+    );
+    const consent = newerConsent(local, remote?.consent);
+    if (consent) {
+      writeLocalConsent(userId, consent);
+    }
+    return consent;
+  } catch {
+    return local;
+  }
+}
+
+/** Saves the AI consent on the account so it follows the user across devices. */
+export async function saveConsent(userId: string | undefined, accepted: boolean) {
+  const consent: AssistantConsent = { version: CONSENT_VERSION, accepted, at: Date.now() };
+  writeLocalConsent(userId, consent);
+  if (!userId || !isUuid(userId)) {
+    return true;
+  }
+  try {
+    const supabase = createClient();
+    const { data, error: readError } = await supabase
+      .from("user_preferences")
+      .select("preferences")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (readError) {
+      return false;
+    }
+    const remote = asRemotePreferences(
+      (data as { preferences?: unknown } | null)?.preferences,
+    ) ?? { v: 2 as const, chatsByScope: {}, profileScope: null };
+    const { error } = await supabase.from("user_preferences").upsert(
+      {
+        user_id: userId,
+        preferences: { ...remote, consent },
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: "user_id" },
+    );
+    return !error;
+  } catch {
+    return false;
   }
 }

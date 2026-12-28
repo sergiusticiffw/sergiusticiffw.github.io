@@ -1,9 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useId, useMemo } from "react";
+import { useId, useMemo, useState, type PointerEvent } from "react";
 
-import { formatBirthDate } from "@/lib/format";
+import { DisclosureChevron } from "@/components/ui/disclosure-chevron";
+import { niceScale } from "@/lib/chart-scale";
+
+import { formatBirthDate, formatShortDate } from "@/lib/format";
 import {
   buildLabSeries,
   compareToReference,
@@ -33,16 +36,26 @@ function referenceLabel(point: LabPoint) {
   return "—";
 }
 
-const WIDTH = 320;
-const HEIGHT = 160;
-const PAD = { left: 40, right: 12, top: 12, bottom: 28 };
+const WIDTH = 340;
+const HEIGHT = 180;
+const PAD = { left: 40, right: 14, top: 12, bottom: 28 };
 
 /**
- * Plain SVG trend. Values keep their original unit, every point carries a
- * title, and the same data is available as a table below the chart.
+ * Plain SVG trend. Values keep their original unit and the same data is
+ * available as a table below the chart. Tapping picks the nearest point.
  */
-export function LabTrendChart({ series }: { series: LabSeries }) {
+export function LabTrendChart({
+  series,
+  secondary,
+  labels,
+}: {
+  series: LabSeries;
+  /** Second line on the same axis, matched by recordId (e.g. diastolic). */
+  secondary?: Map<string, number>;
+  labels?: [string, string];
+}) {
   const titleId = useId();
+  const [picked, setPicked] = useState<number | null>(null);
   const numeric = series.points
     .filter((point) => point.value !== null && point.date)
     .map((point) => ({ ...point, value: point.value as number }))
@@ -55,21 +68,16 @@ export function LabTrendChart({ series }: { series: LabSeries }) {
   const latest = numeric[numeric.length - 1];
   const bandMin = latest.referenceMin;
   const bandMax = latest.referenceMax;
-  const values = numeric.map((point) => point.value);
+  const second = numeric.map((point) => secondary?.get(point.recordId) ?? null);
   const domainValues = [
-    ...values,
+    ...numeric.map((point) => point.value),
+    ...second.filter((value): value is number => value !== null),
     ...(bandMin !== null ? [bandMin] : []),
     ...(bandMax !== null ? [bandMax] : []),
   ];
-  let low = Math.min(...domainValues);
-  let high = Math.max(...domainValues);
-  if (low === high) {
-    low -= 1;
-    high += 1;
-  }
-  const margin = (high - low) * 0.1;
-  low -= margin;
-  high += margin;
+  const scale = niceScale(Math.min(...domainValues), Math.max(...domainValues));
+  const low = scale.min;
+  const high = scale.max;
 
   const times = numeric.map((point) =>
     new Date(`${point.date}T00:00:00Z`).getTime(),
@@ -83,19 +91,51 @@ export function LabTrendChart({ series }: { series: LabSeries }) {
   const y = (value: number) =>
     PAD.top + (1 - (value - low) / (high - low)) * plotHeight;
 
-  const path = numeric
-    .map((point, index) => `${index === 0 ? "M" : "L"}${x(times[index]).toFixed(1)},${y(point.value).toFixed(1)}`)
-    .join(" ");
+  const line = (values: (number | null)[]) =>
+    values
+      .map((value, index) =>
+        value === null ? null : `${x(times[index]).toFixed(1)},${y(value).toFixed(1)}`,
+      )
+      .filter(Boolean)
+      .map((point, index) => `${index === 0 ? "M" : "L"}${point}`)
+      .join(" ");
   const first = numeric[0];
   const summary = `Evoluția ${series.name}${series.unit ? ` în ${series.unit}` : ""}: ${numeric.length} valori, de la ${first.value} la ${latest.value}, între ${formatBirthDate(first.date as string)} și ${formatBirthDate(latest.date as string)}.`;
+  const selected = Math.min(picked ?? numeric.length - 1, numeric.length - 1);
+  const point = numeric[selected];
+  const secondValue = second[selected];
+  const shownValue =
+    secondValue !== null
+      ? `${point.value}/${secondValue}${series.unit ? ` ${series.unit}` : ""}`
+      : valueLabel(point, series.unit);
+
+  function pick(event: PointerEvent<SVGSVGElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = ((event.clientX - box.left) / box.width) * WIDTH;
+    let best = 0;
+    for (let index = 1; index < times.length; index += 1) {
+      if (Math.abs(x(times[index]) - at) < Math.abs(x(times[best]) - at)) {
+        best = index;
+      }
+    }
+    setPicked(best);
+  }
 
   return (
-    <figure className="flex flex-col gap-1">
+    <figure className="flex flex-col gap-1.5">
+      <p aria-live="polite" className="flex items-baseline justify-between gap-2 rounded-lg bg-muted px-3 py-1.5 text-sm">
+        <span className="text-muted-foreground">{formatShortDate(point.date)}</span>
+        <span className="font-semibold">{shownValue}</span>
+      </p>
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         role="img"
         aria-labelledby={titleId}
-        className="h-auto w-full"
+        className="h-auto w-full cursor-pointer touch-pan-y select-none"
+        onPointerDown={pick}
+        onPointerMove={(event) => {
+          if (event.pointerType === "mouse" || event.buttons > 0) pick(event);
+        }}
       >
         <title id={titleId}>{summary}</title>
         {bandMin !== null || bandMax !== null ? (
@@ -103,53 +143,75 @@ export function LabTrendChart({ series }: { series: LabSeries }) {
             x={PAD.left}
             width={plotWidth}
             y={y(bandMax ?? high)}
-            height={Math.max(
-              0,
-              y(bandMin ?? low) - y(bandMax ?? high),
-            )}
+            height={Math.max(0, y(bandMin ?? low) - y(bandMax ?? high))}
             className="fill-success-soft"
           />
         ) : null}
-        <line
-          x1={PAD.left}
-          x2={PAD.left}
-          y1={PAD.top}
-          y2={HEIGHT - PAD.bottom}
-          className="stroke-border"
-        />
-        <line
-          x1={PAD.left}
-          x2={WIDTH - PAD.right}
-          y1={HEIGHT - PAD.bottom}
-          y2={HEIGHT - PAD.bottom}
-          className="stroke-border"
-        />
-        <text x={PAD.left - 4} y={PAD.top + 4} textAnchor="end" className="fill-muted-foreground text-[10px]">
-          {Number(high.toFixed(2))}
-        </text>
-        <text x={PAD.left - 4} y={HEIGHT - PAD.bottom} textAnchor="end" className="fill-muted-foreground text-[10px]">
-          {Number(low.toFixed(2))}
-        </text>
+        {scale.ticks.map((tick) => (
+          <g key={tick}>
+            <line
+              x1={PAD.left}
+              x2={WIDTH - PAD.right}
+              y1={y(tick)}
+              y2={y(tick)}
+              className="stroke-border"
+              strokeDasharray={tick === low ? undefined : "3 3"}
+            />
+            <text x={PAD.left - 6} y={y(tick) + 3} textAnchor="end" className="fill-muted-foreground text-[10px]">
+              {tick}
+            </text>
+          </g>
+        ))}
         <text x={PAD.left} y={HEIGHT - 8} textAnchor="start" className="fill-muted-foreground text-[10px]">
-          {formatBirthDate(first.date as string)}
+          {formatShortDate(first.date)}
         </text>
         <text x={WIDTH - PAD.right} y={HEIGHT - 8} textAnchor="end" className="fill-muted-foreground text-[10px]">
-          {formatBirthDate(latest.date as string)}
+          {formatShortDate(latest.date)}
         </text>
-        <path d={path} fill="none" strokeWidth={2} className="stroke-primary" />
-        {numeric.map((point, index) => (
-          <circle
-            key={`${point.recordId}-${index}`}
-            cx={x(times[index])}
-            cy={y(point.value)}
-            r={4}
-            className="fill-primary stroke-background"
-            strokeWidth={1.5}
-          >
-            <title>{`${formatBirthDate(point.date as string)}: ${valueLabel(point, series.unit)}`}</title>
-          </circle>
+        <line
+          x1={x(times[selected])}
+          x2={x(times[selected])}
+          y1={PAD.top}
+          y2={HEIGHT - PAD.bottom}
+          className="stroke-muted-foreground/50"
+        />
+        <path d={line(numeric.map((item) => item.value))} fill="none" strokeWidth={2} className="stroke-primary" />
+        {secondary ? (
+          <path d={line(second)} fill="none" strokeWidth={2} className="stroke-sky-600" />
+        ) : null}
+        {numeric.map((item, index) => (
+          <g key={`${item.recordId}-${index}`}>
+            <circle
+              cx={x(times[index])}
+              cy={y(item.value)}
+              r={index === selected ? 6 : 3.5}
+              className="fill-primary stroke-background"
+              strokeWidth={1.5}
+            />
+            {second[index] !== null ? (
+              <circle
+                cx={x(times[index])}
+                cy={y(second[index] as number)}
+                r={index === selected ? 6 : 3.5}
+                className="fill-sky-600 stroke-background"
+                strokeWidth={1.5}
+              />
+            ) : null}
+          </g>
         ))}
       </svg>
+      {labels ? (
+        <div className="flex gap-4 text-xs text-muted-foreground">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-primary" aria-hidden />
+            {labels[0]}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2.5 rounded-full bg-sky-600" aria-hidden />
+            {labels[1]}
+          </span>
+        </div>
+      ) : null}
       {bandMin !== null || bandMax !== null ? (
         <figcaption className="text-xs text-muted-foreground">
           Banda verde este intervalul de referință tipărit pe ultimul rezultat.
@@ -167,12 +229,12 @@ function SeriesCard({ series }: { series: LabSeries }) {
     <li className="rounded-xl border bg-card">
       <details className="group">
         <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3 py-2 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none">
-          <span className="min-w-0">
+          <span className="min-w-0 flex-1">
             <span className="block truncate text-base font-medium">
               {series.name}
             </span>
             <span className="block text-sm text-muted-foreground">
-              {latest.date ? formatBirthDate(latest.date) : "Fără dată"}
+              {latest.date ? formatShortDate(latest.date) : "Fără dată"}
               {series.points.length > 1
                 ? ` · ${series.points.length} valori`
                 : ""}
@@ -188,6 +250,7 @@ function SeriesCard({ series }: { series: LabSeries }) {
               </span>
             ) : null}
           </span>
+          <DisclosureChevron />
         </summary>
         <div className="flex flex-col gap-3 border-t px-3 py-3">
           <LabTrendChart series={series} />
@@ -254,7 +317,7 @@ export function LabHistory({ rows }: { rows: LabResultRow[] }) {
   return (
     <section
       aria-labelledby="lab-history-title"
-      className="flex flex-col gap-3 border-t pt-4"
+      className="flex flex-col gap-3"
     >
       <div className="flex items-baseline justify-between gap-3">
         <h2 id="lab-history-title" className="text-base font-semibold">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 
 export type PreviewFile = {
   id: string;
@@ -71,10 +71,12 @@ function PdfGlyph({ className }: { className?: string }) {
 function FileThumb({
   file,
   compact,
+  nativePdf,
   onOpen,
 }: {
   file: PreviewFile;
   compact: boolean;
+  nativePdf: boolean;
   onOpen: () => void;
 }) {
   const kind = previewKind(file.filename, file.mimeType);
@@ -105,12 +107,22 @@ function FileThumb({
             )}
           </span>
         )}
-        <button
-          type="button"
-          className="absolute inset-0 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none"
-          aria-label={`Vezi ${file.filename}`}
-          onClick={onOpen}
-        />
+        {kind === "pdf" && nativePdf ? (
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="absolute inset-0 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none"
+            aria-label={`Deschide ${file.filename}`}
+          />
+        ) : (
+          <button
+            type="button"
+            className="absolute inset-0 focus-visible:ring-3 focus-visible:ring-ring focus-visible:outline-none"
+            aria-label={`Vezi ${file.filename}`}
+            onClick={onOpen}
+          />
+        )}
       </div>
       {compact ? null : (
         <span className="truncate text-xs text-muted-foreground">{file.filename}</span>
@@ -197,12 +209,114 @@ function FileView({
   );
 }
 
+function FileRow({
+  file,
+  nativePdf,
+  onOpen,
+  action,
+}: {
+  file: PreviewFile;
+  nativePdf: boolean;
+  onOpen: () => void;
+  action?: ReactNode;
+}) {
+  const kind = previewKind(file.filename, file.mimeType);
+  const url = viewUrl(file.id);
+  const content = (
+    <>
+      <span className="flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground">
+        {kind === "image" ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={url} alt="" loading="lazy" decoding="async" className="size-full object-cover" />
+        ) : (
+          <PdfGlyph className="size-6" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium">{file.filename}</span>
+        <span className="block text-xs text-primary">
+          Deschide{kind === "image" ? " imaginea" : ` ${kindLabel[kind] ?? "fișierul"}`}
+        </span>
+      </span>
+    </>
+  );
+  const className =
+    "flex min-h-14 min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-1 text-left hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+  return (
+    <div className="flex items-center gap-1 rounded-xl border bg-card p-1.5">
+      {kind === "pdf" && nativePdf ? (
+        <a href={url} target="_blank" rel="noopener noreferrer" className={className}>
+          {content}
+        </a>
+      ) : (
+        <button type="button" className={className} onClick={onOpen}>
+          {content}
+        </button>
+      )}
+      {action}
+    </div>
+  );
+}
+
+export type PreviewTile = {
+  icon: ReactNode;
+  label: string;
+  title: string;
+  detail?: ReactNode;
+};
+
+function FileTile({
+  file,
+  tile,
+  nativePdf,
+  onOpen,
+}: {
+  file: PreviewFile;
+  tile: PreviewTile;
+  nativePdf: boolean;
+  onOpen: () => void;
+}) {
+  const kind = previewKind(file.filename, file.mimeType);
+  const content = (
+    <>
+      <span className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+        <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary [&_svg]:size-4">
+          {tile.icon}
+        </span>
+        <span className="min-w-0 truncate">{tile.label}</span>
+      </span>
+      <span className="block truncate text-sm font-semibold">{tile.title}</span>
+      {tile.detail ? <span className="block truncate text-xs">{tile.detail}</span> : null}
+    </>
+  );
+  const className =
+    "flex h-full min-h-24 w-full min-w-0 flex-col justify-between gap-1 rounded-xl border bg-card p-3 text-left hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none";
+  const aria = `Deschide ${tile.label}: ${tile.title}`;
+  return kind === "pdf" && nativePdf ? (
+    <a href={viewUrl(file.id)} target="_blank" rel="noopener noreferrer" className={className} aria-label={aria}>
+      {content}
+    </a>
+  ) : (
+    <button type="button" className={className} aria-label={aria} onClick={onOpen}>
+      {content}
+    </button>
+  );
+}
+
 export function DocumentGallery({
   files,
   compact = false,
+  layout = "grid",
+  renderAction,
+  renderTile,
+  trailing,
 }: {
   files: PreviewFile[];
   compact?: boolean;
+  layout?: "grid" | "rows" | "tiles";
+  renderAction?: (file: PreviewFile) => ReactNode;
+  renderTile?: (file: PreviewFile) => PreviewTile;
+  trailing?: ReactNode;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
@@ -215,25 +329,7 @@ export function DocumentGallery({
   const many = files.length > 1;
 
   function show(next: number) {
-    const file = files[next];
     setIndex(next);
-    if (
-      preferNativePdf &&
-      file &&
-      previewKind(file.filename, file.mimeType) === "pdf"
-    ) {
-      const opened = window.open(
-        viewUrl(file.id),
-        "_blank",
-        "noopener,noreferrer",
-      );
-      // Native viewer opened: never leave the interstitial behind.
-      if (opened) {
-        leftForNativePdf.current = true;
-        setOpen(false);
-        return;
-      }
-    }
     leftForNativePdf.current = false;
     setOpen(true);
   }
@@ -319,16 +415,42 @@ export function DocumentGallery({
 
   return (
     <>
-      <ul className="flex flex-wrap gap-1">
+      <ul
+        className={
+          layout === "tiles"
+            ? "grid grid-cols-2 gap-2"
+            : layout === "rows"
+              ? "flex flex-col gap-2"
+              : "flex flex-wrap gap-1"
+        }
+      >
         {files.map((file, fileIndex) => (
-          <li key={file.id}>
-            <FileThumb
-              file={file}
-              compact={compact}
-              onOpen={() => show(fileIndex)}
-            />
+          <li key={file.id} className={layout === "tiles" ? "min-w-0" : undefined}>
+            {layout === "tiles" && renderTile ? (
+              <FileTile
+                file={file}
+                tile={renderTile(file)}
+                nativePdf={preferNativePdf}
+                onOpen={() => show(fileIndex)}
+              />
+            ) : layout === "rows" ? (
+              <FileRow
+                file={file}
+                nativePdf={preferNativePdf}
+                onOpen={() => show(fileIndex)}
+                action={renderAction?.(file)}
+              />
+            ) : (
+              <FileThumb
+                file={file}
+                compact={compact}
+                nativePdf={preferNativePdf}
+                onOpen={() => show(fileIndex)}
+              />
+            )}
           </li>
         ))}
+        {trailing}
       </ul>
       <dialog
         ref={dialogRef}

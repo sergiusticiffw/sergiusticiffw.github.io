@@ -1,10 +1,11 @@
 import { Suspense } from "react";
-import Link from "next/link";
 import { notFound } from "next/navigation";
 
+import { BackLink } from "@/components/layout/back-link";
 import { PageFallback } from "@/components/layout/page-fallback";
 import { ProfileDetail } from "@/components/profiles/profile-list";
 import { canWrite, getPageFamilyAccess, requireProfileWriter } from "@/lib/auth";
+import { EMERGENCY_EXTRA_COLUMNS, type EmergencyExtras } from "@/lib/emergency";
 import { loadHealth } from "@/lib/health";
 import { loadProfileDocsCard } from "@/lib/profile-docs-card";
 import { createClient } from "@/lib/supabase/server";
@@ -24,13 +25,7 @@ export default function ProfilePage({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      <Link
-        href="/profiles"
-        prefetch
-        className="-my-2 inline-flex min-h-11 items-center text-sm text-muted-foreground hover:underline"
-      >
-        Toate persoanele
-      </Link>
+      <BackLink href="/" label="Acasă" />
       <Suspense fallback={<PageFallback label="Se încarcă persoana…" />}>
         <ProfileSection params={params} />
       </Suspense>
@@ -67,11 +62,13 @@ async function ProfileSection({
     connectionResult,
     writer,
     health,
+    extrasResult,
+    noteMetaResult,
   ] = await Promise.all([
       supabase
         .from("profiles")
         .select(
-          "id, display_name, birth_date, idnp, notes, allergies, chronic_conditions, current_medications, blood_type, emergency_notes",
+          "id, display_name, birth_date, idnp, notes, allergies, chronic_conditions, blood_type, emergency_notes",
         )
         .eq("family_id", family.familyId)
         .eq("id", id)
@@ -105,6 +102,17 @@ async function ProfileSection({
         .maybeSingle(),
       requireProfileWriter(id),
       loadHealth(id),
+      supabase
+        .from("profiles")
+        .select(EMERGENCY_EXTRA_COLUMNS)
+        .eq("family_id", family.familyId)
+        .eq("id", id)
+        .maybeSingle(),
+      supabase
+        .from("consultations")
+        .select("id, title, category")
+        .eq("profile_id", id)
+        .is("source_document_id", null),
     ]);
 
   let documentsError = documentsResult.error;
@@ -154,7 +162,6 @@ async function ProfileSection({
     notes: string | null;
     allergies?: string | null;
     chronic_conditions?: string | null;
-    current_medications?: string | null;
     blood_type?: string | null;
     emergency_notes?: string | null;
   } | null;
@@ -179,7 +186,6 @@ async function ProfileSection({
           }),
           allergies: null,
           chronic_conditions: null,
-          current_medications: null,
           blood_type: null,
           emergency_notes: null,
         }
@@ -232,9 +238,9 @@ async function ProfileSection({
         notes: profileRow.notes,
         allergies: profileRow.allergies ?? null,
         chronic_conditions: profileRow.chronic_conditions ?? null,
-        current_medications: profileRow.current_medications ?? null,
         blood_type: profileRow.blood_type ?? null,
         emergency_notes: profileRow.emergency_notes ?? null,
+        ...((extrasResult.error ? null : extrasResult.data) as EmergencyExtras | null),
       }
     : null;
   if (!profile) {
@@ -252,11 +258,18 @@ async function ProfileSection({
     mime_type: string | null;
   }[];
 
+  const noteMeta = new Map(
+    (noteMetaResult.error ? [] : (noteMetaResult.data ?? [])).map((row) => {
+      const meta = row as { id: string; title: string | null; category: string | null };
+      return [meta.id, { title: meta.title, category: meta.category }] as const;
+    }),
+  );
+
   return (
     <ProfileDetail
       profile={profile}
       documents={documents}
-      consultations={(consultationsData ?? []) as {
+      consultations={((consultationsData ?? []) as {
         id: string;
         profile_id: string;
         source_document_id: string | null;
@@ -264,7 +277,7 @@ async function ProfileSection({
         doctor_name: string | null;
         specialty: string | null;
         summary: string | null;
-      }[]}
+      }[]).map((row) => ({ ...row, ...noteMeta.get(row.id) }))}
       labTests={(labsResult.data ?? []) as {
         id: string;
         profile_id: string;

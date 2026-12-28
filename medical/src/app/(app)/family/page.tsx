@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { BackLink } from "@/components/layout/back-link";
 import { PageFallback } from "@/components/layout/page-fallback";
 import {
   FamilyManager,
@@ -26,7 +27,8 @@ function asRole(value: string): FamilyRole {
 export default function FamilyPage() {
   return (
     <div className="flex flex-col gap-4">
-      <h1 className="text-2xl font-semibold tracking-tight">Familie</h1>
+      <BackLink href="/profile" label="Cont" />
+      <h1 className="text-2xl font-semibold tracking-tight">Familie și acces</h1>
       <Suspense fallback={<PageFallback label="Se încarcă familia…" />}>
         <FamilySection />
       </Suspense>

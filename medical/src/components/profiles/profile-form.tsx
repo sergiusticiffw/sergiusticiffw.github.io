@@ -1,8 +1,9 @@
 "use client";
 
 import { zodResolver } from "@hookform/resolvers/zod";
+import { UserPlus } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
 import {
   createProfile,
@@ -34,9 +35,13 @@ const emptyValues: ProfileInput = {
   notes: "",
   allergies: "",
   chronicConditions: "",
-  currentMedications: "",
   bloodType: "",
   emergencyNotes: "",
+  noKnownAllergies: false,
+  emergencyContactName: "",
+  emergencyContactPhone: "",
+  familyDoctor: "",
+  familyDoctorPhone: "",
 };
 
 export function ProfileForm({
@@ -69,6 +74,7 @@ export function ProfileForm({
     resolver: zodResolver(profileSchema),
     defaultValues,
   });
+  const noKnownAllergies = useWatch({ control: form.control, name: "noKnownAllergies" });
   const idPrefix = profileId ?? formId ?? "profile";
   const activeIdentityDoc = identityCleared ? null : identityDoc;
 
@@ -90,12 +96,15 @@ export function ProfileForm({
         setFormError("Profilul a fost salvat, dar actul nu a putut fi legat.");
         return;
       }
-      const identityResult = await saveIdentityDraft({
-        profileId: savedProfileId,
-        existing: activeIdentityDoc,
-        draft: identityDraft,
-        driveConnected,
-      });
+      // Existing people manage identity documents from the Acte tab.
+      const identityResult = profileId
+        ? {}
+        : await saveIdentityDraft({
+            profileId: savedProfileId,
+            existing: activeIdentityDoc,
+            draft: identityDraft,
+            driveConnected,
+          });
       if (identityResult.error) {
         setFormError(identityResult.error);
         return;
@@ -126,7 +135,7 @@ export function ProfileForm({
         </p>
       ) : null}
       <div className="flex flex-col gap-2">
-        <Label htmlFor={profileId ? `name-${profileId}` : "name"}>Nume</Label>
+        <Label htmlFor={profileId ? `name-${profileId}` : "name"} required>Nume</Label>
         <Input
           id={profileId ? `name-${profileId}` : "name"}
           autoComplete="name"
@@ -196,8 +205,8 @@ export function ProfileForm({
       <fieldset className="flex flex-col gap-4 rounded-lg border p-3">
         <legend className="px-1 text-sm font-medium">Fișă de urgență</legend>
         <p className="text-sm text-muted-foreground">
-          Completat de familie, nu verificat de un medic. Apare în fruntea
-          paginii persoanei, ca să fie la îndemână la doctor sau la urgență.
+          Completat de familie, nu verificat de un medic. Apare în Sumar,
+          ca să fie la îndemână la doctor sau la urgență.
         </p>
         <div className="flex flex-col gap-2">
           <Label htmlFor={`blood-${idPrefix}`}>Grupa de sânge</Label>
@@ -223,19 +232,30 @@ export function ProfileForm({
           [
             ["allergies", "Alergii", "Ex: penicilină, arahide"],
             ["chronicConditions", "Afecțiuni cronice", "Ex: astm, diabet"],
-            [
-              "currentMedications",
-              "Medicamente curente",
-              "Nume și doză, cum le-a scris medicul",
-            ],
             ["emergencyNotes", "Note de urgență", "Ce trebuie să știe un medic imediat"],
           ] as const
         ).map(([field, label, placeholder]) => (
           <div key={field} className="flex flex-col gap-2">
             <Label htmlFor={`${field}-${idPrefix}`}>{label}</Label>
+            {field === "allergies" ? (
+              <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  className="size-5 accent-primary"
+                  {...form.register("noKnownAllergies", {
+                    onChange: (event) => {
+                      if (event.target.checked) form.setValue("allergies", "");
+                    },
+                  })}
+                />
+                Fără alergii cunoscute
+              </label>
+            ) : null}
             <Textarea
               id={`${field}-${idPrefix}`}
-              className="min-h-20"
+              className={
+                field === "allergies" && noKnownAllergies ? "hidden" : "min-h-20"
+              }
               placeholder={placeholder}
               aria-invalid={Boolean(form.formState.errors[field])}
               aria-describedby={
@@ -253,8 +273,32 @@ export function ProfileForm({
             ) : null}
           </div>
         ))}
+        {(
+          [
+            ["emergencyContactName", "Contact de urgență", 160, "text"],
+            ["emergencyContactPhone", "Telefon contact de urgență", 40, "tel"],
+            ["familyDoctor", "Medic de familie", 160, "text"],
+            ["familyDoctorPhone", "Telefon medic de familie", 40, "tel"],
+          ] as const
+        ).map(([field, label, max, type]) => (
+          <div key={field} className="flex flex-col gap-2">
+            <Label htmlFor={`${field}-${idPrefix}`}>{label}</Label>
+            <Input
+              id={`${field}-${idPrefix}`}
+              type={type}
+              maxLength={max}
+              autoComplete="off"
+              aria-invalid={Boolean(form.formState.errors[field])}
+              {...form.register(field)}
+            />
+            {form.formState.errors[field] ? (
+              <p className="text-sm text-destructive">{form.formState.errors[field]?.message}</p>
+            ) : null}
+          </div>
+        ))}
       </fieldset>
 
+      {profileId ? null : (
       <ProfileIdentityFields
         idPrefix={idPrefix}
         doc={activeIdentityDoc}
@@ -263,6 +307,7 @@ export function ProfileForm({
         driveConnected={driveConnected}
         onDeleted={() => setIdentityCleared(true)}
       />
+      )}
       {hideActions ? null : (
         <div className="flex flex-col gap-2 sm:flex-row">
           <Button
@@ -290,8 +335,10 @@ export function ProfileForm({
 
 export function AddProfileButton({
   driveConnected = false,
+  compact = false,
 }: {
   driveConnected?: boolean;
+  compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -299,7 +346,13 @@ export function AddProfileButton({
 
   return (
     <>
-      <Button type="button" className="h-11 sm:w-fit" onClick={() => setOpen(true)}>
+      <Button
+        type="button"
+        variant={compact ? "ghost" : "default"}
+        className={compact ? "text-primary" : "h-11 sm:w-fit"}
+        onClick={() => setOpen(true)}
+      >
+        <UserPlus aria-hidden />
         Adaugă persoană
       </Button>
       <FormDialog

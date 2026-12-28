@@ -1,20 +1,23 @@
 "use client";
 
+import { Search, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import { CategoryIcon } from "@/components/records/category-icon";
 import { RecordRow } from "@/components/records/record-row";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
+import { Sheet } from "@/components/ui/sheet";
 import {
   parseRecordCategory,
   RECORD_CATEGORIES,
   type RecordCategory,
 } from "@/lib/record-category";
-import { foldText, groupByMonth } from "@/lib/timeline";
+import { foldText, groupByMonth, monthLabel } from "@/lib/timeline";
 
 export type RecordListItem = {
   id: string;
@@ -70,6 +73,7 @@ export function RecordsList({
   const requestedPage = Math.max(1, Number(searchParams.get("page")) || 1) - 1;
 
   const [query, setQuery] = useState(urlQuery);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const pushedQuery = useRef(urlQuery);
 
   const update = useCallback(
@@ -153,6 +157,18 @@ export function RecordsList({
     });
   }, [records, urlQuery, personId, category, month]);
 
+  const months = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const record of records) {
+      if (!record.date || (personId && record.profileId !== personId)) continue;
+      const key = record.date.slice(0, 7);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    if (month && !counts.has(month)) counts.set(month, 0);
+    return [...counts.entries()].sort(([left], [right]) => right.localeCompare(left));
+  }, [records, personId, month]);
+  const sheetCount = (category ? 1 : 0) + (month ? 1 : 0);
+
   const filtered = Boolean(urlQuery.trim() || personId || category || month);
   const pageCount = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
   const current = Math.min(requestedPage, pageCount - 1);
@@ -175,75 +191,138 @@ export function RecordsList({
 
   return (
     <div className="flex flex-col gap-4">
-      <div role="search" className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1">
-          <Label htmlFor="records-search">Caută</Label>
-          <Input
-            id="records-search"
-            type="search"
-            enterKeyHint="search"
-            autoComplete="off"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Doctor, analiză, diagnostic, text…"
-          />
-        </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="records-person">Persoană</Label>
-            <Select
-              id="records-person"
-              value={personId}
-              onChange={(event) =>
-                update({ person: event.target.value, page: "" })
-              }
-            >
-              <option value="">Toate persoanele</option>
-              {peopleOptions.map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.display_name}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="records-category">Tip</Label>
-            <Select
-              id="records-category"
-              value={category}
-              onChange={(event) =>
-                update({ type: event.target.value, page: "" })
-              }
-            >
-              <option value="">Toate tipurile</option>
-              {RECORD_CATEGORIES.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </Select>
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label htmlFor="records-month">Lună</Label>
+      <div role="search" className="flex flex-col gap-2">
+        <div className="flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Label htmlFor="records-search" className="sr-only">
+              Caută în dosar
+            </Label>
+            <Search
+              className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
             <Input
-              id="records-month"
-              type="month"
-              value={month}
-              onChange={(event) =>
-                update({ month: event.target.value, page: "" })
-              }
+              id="records-search"
+              type="search"
+              enterKeyHint="search"
+              autoComplete="off"
+              className="pl-9"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Doctor, analiză, text…"
             />
           </div>
+          <Button
+            type="button"
+            variant="outline"
+            aria-haspopup="dialog"
+            className={sheetCount > 0 ? "border-primary text-primary" : undefined}
+            onClick={() => setFiltersOpen(true)}
+          >
+            <SlidersHorizontal aria-hidden />
+            Filtre{sheetCount > 0 ? ` (${sheetCount})` : ""}
+          </Button>
         </div>
+        {peopleOptions.length > 1 ? (
+          <div
+            role="group"
+            aria-label="Persoană"
+            className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+          >
+            {[{ id: "", display_name: "Toți" }, ...peopleOptions].map((person) => {
+              const active = personId === person.id;
+              return (
+                <button
+                  key={person.id || "all"}
+                  type="button"
+                  aria-pressed={active}
+                  className={`min-h-11 shrink-0 rounded-full px-3.5 text-sm whitespace-nowrap ${
+                    active
+                      ? "border-2 border-primary bg-primary/10 font-semibold"
+                      : "border bg-card text-muted-foreground hover:bg-muted"
+                  }`}
+                  onClick={() => update({ person: person.id, page: "" })}
+                >
+                  {person.display_name}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
+        {sheetCount > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {category ? (
+              <FilterChip label={category} onClear={() => update({ type: "", page: "" })} />
+            ) : null}
+            {month ? (
+              <FilterChip label={monthLabel(month)} onClear={() => update({ month: "", page: "" })} />
+            ) : null}
+          </div>
+        ) : null}
       </div>
-      <div className="flex items-center justify-between gap-3" aria-live="polite">
+      <Sheet open={filtersOpen} title="Filtre" onClose={() => setFiltersOpen(false)}>
+        <div className="flex flex-col gap-2">
+          <p id="records-category-label" className="text-sm font-medium">
+            Tip
+          </p>
+          <div role="group" aria-labelledby="records-category-label" className="grid grid-cols-2 gap-2">
+            {(["", ...RECORD_CATEGORIES] as const).map((item) => {
+              const active = category === item;
+              return (
+                <button
+                  key={item || "all"}
+                  type="button"
+                  aria-pressed={active}
+                  className={`flex min-h-11 items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${
+                    active ? "border-2 border-primary bg-primary/10 font-semibold" : "border hover:bg-muted"
+                  }`}
+                  onClick={() => update({ type: item, page: "" })}
+                >
+                  {item ? <CategoryIcon category={item} small /> : null}
+                  {item || "Toate tipurile"}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="records-month">Lună</Label>
+          <Select
+            id="records-month"
+            value={month}
+            onChange={(event) => update({ month: event.target.value, page: "" })}
+          >
+            <option value="">Toate lunile</option>
+            {months.map(([key, count]) => (
+              <option key={key} value={key}>
+                {monthLabel(key)} ({count})
+              </option>
+            ))}
+          </Select>
+        </div>
+        <div className="flex gap-2 pt-1">
+          <Button
+            type="button"
+            variant="outline"
+            className="flex-1"
+            disabled={sheetCount === 0}
+            onClick={() => update({ type: "", month: "", page: "" })}
+          >
+            Resetează
+          </Button>
+          <Button type="button" className="flex-1" onClick={() => setFiltersOpen(false)}>
+            Arată {matched.length}
+          </Button>
+        </div>
+      </Sheet>
+      <div className="flex min-h-6 items-center justify-between gap-3" aria-live="polite">
         <p className="text-sm text-muted-foreground">
           {matched.length === records.length
             ? `${records.length} înregistrări`
             : `${matched.length} din ${records.length} înregistrări`}
         </p>
         {filtered ? (
-          <Button type="button" variant="outline" onClick={clearFilters}>
+          <Button type="button" variant="ghost" className="-my-2 text-primary" onClick={clearFilters}>
             Șterge filtrele
           </Button>
         ) : null}
@@ -253,8 +332,8 @@ export function RecordsList({
           {records.length === 0 ? (
             <>
               <p className="text-base text-muted-foreground">
-                Nicio înregistrare încă. Deschide o persoană și încarcă un
-                document sau adaugă o notă.
+                Nicio înregistrare încă. Folosește butonul Adaugă pentru un
+                document sau o notă.
               </p>
               <Link
                 href="/"
@@ -297,7 +376,7 @@ export function RecordsList({
                 {group.items.map((record) => (
                   <li key={record.id}>
                     <RecordRow
-                      showPerson
+                      showPerson={!personId}
                       record={{
                         id: record.id,
                         title: record.title,
@@ -346,5 +425,19 @@ export function RecordsList({
         </nav>
       ) : null}
     </div>
+  );
+}
+
+function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
+  return (
+    <button
+      type="button"
+      aria-label={`Elimină filtrul ${label}`}
+      className="inline-flex min-h-11 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-sm font-medium text-primary"
+      onClick={onClear}
+    >
+      {label}
+      <X className="size-4" aria-hidden />
+    </button>
   );
 }

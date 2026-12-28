@@ -66,7 +66,7 @@ const declarations = [
         category: {
           type: "STRING",
           description:
-            "Categorie opțională: Analiză, Consultație, Investigație, Urgență",
+            "Categorie opțională: Analiză, Consultație, Investigație, Rețetă, Internare / Externare, Trimitere, Urgență",
         },
         from: {
           type: "STRING",
@@ -118,7 +118,7 @@ const declarations = [
   {
     name: "read_health_card",
     description:
-      "Citește cardul de urgență (alergii, boli cronice, medicamente, grup sanguin). Folosește pentru întrebări despre alergii/medicație/urgență.",
+      "Citește cardul de urgență (alergii, boli cronice, grup sanguin). Folosește pentru întrebări despre alergii/urgență.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -131,7 +131,12 @@ const declarations = [
   },
 ];
 
-function systemInstruction(count: number, people: CatalogPerson[]) {
+function systemInstruction(
+  count: number,
+  people: CatalogPerson[],
+  omitted: number,
+  focus?: CatalogRecord,
+) {
   const names = people.map((person) => person.display_name).filter(Boolean);
   return [
     "Ești asistentul medical al dosarului de familie.",
@@ -142,16 +147,22 @@ function systemInstruction(count: number, people: CatalogPerson[]) {
     "Nu inventa analize, valori, medici, clinici sau date. Dacă nu găsești nimic, spune asta.",
     "Caută mai întâi cu search_records. Dacă sunt rezultate, citește-le cu read_record.",
     "Pentru evoluția unei analize folosește compare_labs.",
-    "Pentru alergii, medicamente curente, boli cronice sau grup sanguin folosește read_health_card.",
+    "Pentru alergii, boli cronice sau grup sanguin folosește read_health_card.",
     "Pentru întrebări pe lună/an (ex. octombrie 2024), folosește from/to ca YYYY-MM-DD și lasă query gol sau fără numele lunii — datele din dosar sunt ISO, nu „octombrie”.",
     "„Rapoarte/documente/înregistrări” înseamnă tot dosarul din interval, nu un cuvânt de căutat în text.",
-    "Poți filtra cu category: Analiză, Consultație, Investigație.",
+    "Poți filtra cu category: Analiză, Consultație, Investigație, Rețetă, Internare / Externare, Trimitere.",
     "Dacă un tool întoarce ambiguous/candidates, întreabă clar despre cine e vorba — nu amesteca persoanele.",
     "Ai câmpurile din dosar (persoană, dată, titlu, categorie, medic, clinică, rezumat, analize), cardul de urgență și textul scanat salvat pe înregistrare. Nu ai fișierul original.",
     "Când citezi, menționează persoana, data și titlul. Nu adăuga secțiune Surse — aplicația o atașează automat.",
     "Nu pui diagnostice și nu înlocuiești un medic.",
     names.length > 0 ? `Persoane în dosar: ${names.join(", ")}.` : "",
-    `Dosarul are ${count} înregistrări.`,
+    `Ai acces acum la ${count} înregistrări.`,
+    omitted > 0
+      ? `Alte ${omitted} înregistrări mai vechi nu au fost încărcate pentru această întrebare. Dacă răspunsul ar putea depinde de ele, spune utilizatorului să precizeze anul sau un termen mai exact.`
+      : "",
+    focus
+      ? `Utilizatorul întreabă despre documentul cu id ${focus.id} („${focus.title}”). Citește-l primul cu read_record și răspunde în principal despre el.`
+      : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -566,16 +577,26 @@ export async function answerMedicalQuestion(input: {
   messages: ChatTurn[];
   records: CatalogRecord[];
   people: CatalogPerson[];
+  omitted?: number;
+  focus?: CatalogRecord;
   preferModel?: string;
   signal?: AbortSignal;
 }): Promise<{ answer: string; sources: AssistantSource[]; model?: string }> {
   await recordAiQuestion(input.familyId);
-  const instruction = systemInstruction(input.records.length, input.people);
+  const instruction = systemInstruction(
+    input.records.length,
+    input.people,
+    input.omitted ?? 0,
+    input.focus,
+  );
   const contents: Content[] = input.messages.slice(-6).map((message) => ({
     role: message.role === "assistant" ? "model" : "user",
     parts: [{ text: message.text.slice(0, 2000) }],
   }));
   const cited = new Map<string, AssistantSource>();
+  if (input.focus) {
+    cited.set(input.focus.id, asSource(input.focus));
+  }
 
   let model: string | undefined = input.preferModel;
 
