@@ -19,6 +19,7 @@ import { useApiClient } from '@shared/hooks/useApiClient';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import { DeleteConfirmDrawer } from '@shared/components/Common';
 import VaulDrawer from '@shared/components/VaulDrawer';
+import { Switch } from '@shared/ui';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
 import { BTN_SUBMIT_CLASS } from '@shared/utils/layoutClasses';
 import { getDataProviderKind, type Household } from '../../data';
@@ -876,21 +877,26 @@ const FamilySettings: React.FC = () => {
         }
       >
         {isManager ? (
-          <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-            {categoryOptions.map((cat) => (
-              <label
-                key={cat.value}
-                className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-app-secondary hover:bg-white/[0.03]"
-              >
-                <input
-                  type="checkbox"
-                  checked={selectedCats.includes(cat.value)}
-                  onChange={() => toggleCat(cat.value)}
-                  className="accent-[var(--color-app-accent)]"
-                />
-                {cat.label}
-              </label>
-            ))}
+          <div className="flex flex-col gap-2 py-2">
+            {categoryOptions.map((cat) => {
+              const checked = selectedCats.includes(cat.value);
+              return (
+                <label
+                  key={cat.value}
+                  className="flex w-full cursor-pointer items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-3.5 py-3"
+                >
+                  <span className="min-w-0 text-sm text-white/90">
+                    {cat.label}
+                  </span>
+                  <Switch
+                    checked={checked}
+                    disabled={busy}
+                    aria-label={cat.label}
+                    onCheckedChange={() => toggleCat(cat.value)}
+                  />
+                </label>
+              );
+            })}
           </div>
         ) : (
           <div className="flex flex-col gap-3">
