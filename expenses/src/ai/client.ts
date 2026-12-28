@@ -167,7 +167,7 @@ export async function streamGenerate({
       'invalid_key',
       hasAnyProviderKey(keys)
         ? 'No enabled AI provider with a key. Check Profile → AI assistant.'
-        : 'No AI provider configured. Add a Gemini or OpenRouter key.'
+        : 'No AI provider configured. Add a Gemini key.'
     );
   }
 
@@ -419,10 +419,8 @@ export const nextRetryTarget = (
   return null;
 };
 
-/** True when any configured provider key is available. */
+/** True when a Gemini key is available. OpenRouter is hidden from Profile. */
 export const hasAiAccess = (
   geminiKey?: string,
-  openrouterKey?: string
-): boolean =>
-  Boolean((geminiKey || '').trim()) ||
-  Boolean((openrouterKey || getStoredOpenrouterApiKey()).trim());
+  _openrouterKey?: string
+): boolean => Boolean((geminiKey || '').trim());

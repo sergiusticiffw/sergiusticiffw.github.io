@@ -346,6 +346,7 @@ const ProvidersSection = ({
   >;
 }) => {
   const { t } = useLocalization();
+  const visibleOrder = settings.order.filter((id) => id !== 'openrouter');
 
   const moveProvider = (id: AiProviderId, direction: -1 | 1) => {
     const order = [...settings.order];
@@ -360,13 +361,17 @@ const ProvidersSection = ({
 
   return (
     <div>
-      <p className="mb-3 text-xs leading-relaxed text-app-muted">
-        {t('profile.aiCascadeKeys')}
-      </p>
+      {visibleOrder.length > 1 ? (
+        <>
+          <p className="mb-3 text-xs leading-relaxed text-app-muted">
+            {t('profile.aiCascadeKeys')}
+          </p>
 
-      <p className="mb-2 text-xs text-app-muted">{t('profile.aiProviderOrder')}</p>
+          <p className="mb-2 text-xs text-app-muted">{t('profile.aiProviderOrder')}</p>
+        </>
+      ) : null}
       <ul className="mb-4 flex flex-col gap-2">
-        {settings.order.map((id, index) => {
+        {visibleOrder.map((id, index) => {
           const entry = settings.providers[id];
           const meta = PROVIDER_META[id];
           return (
@@ -375,29 +380,31 @@ const ProvidersSection = ({
               className="rounded-lg border border-white/[0.08] bg-white/[0.02] p-3"
             >
               <div className="mb-3 flex items-center gap-2">
-                <div className="flex shrink-0 flex-col">
-                  <button
-                    type="button"
-                    className="rounded p-1 text-app-muted hover:bg-white/5 hover:text-app-primary disabled:opacity-30"
-                    aria-label={t('profile.aiMoveUp')}
-                    disabled={index === 0}
-                    onClick={() => moveProvider(id, -1)}
-                  >
-                    <FiChevronUp aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded p-1 text-app-muted hover:bg-white/5 hover:text-app-primary disabled:opacity-30"
-                    aria-label={t('profile.aiMoveDown')}
-                    disabled={index === settings.order.length - 1}
-                    onClick={() => moveProvider(id, 1)}
-                  >
-                    <FiChevronDown aria-hidden />
-                  </button>
-                </div>
+                {visibleOrder.length > 1 ? (
+                  <div className="flex shrink-0 flex-col">
+                    <button
+                      type="button"
+                      className="rounded p-1 text-app-muted hover:bg-white/5 hover:text-app-primary disabled:opacity-30"
+                      aria-label={t('profile.aiMoveUp')}
+                      disabled={index === 0}
+                      onClick={() => moveProvider(id, -1)}
+                    >
+                      <FiChevronUp aria-hidden />
+                    </button>
+                    <button
+                      type="button"
+                      className="rounded p-1 text-app-muted hover:bg-white/5 hover:text-app-primary disabled:opacity-30"
+                      aria-label={t('profile.aiMoveDown')}
+                      disabled={index === visibleOrder.length - 1}
+                      onClick={() => moveProvider(id, 1)}
+                    >
+                      <FiChevronDown aria-hidden />
+                    </button>
+                  </div>
+                ) : null}
                 <span className="flex-1 text-sm font-medium text-app-primary">
                   {providerLabel(id)}
-                  {index === 0 ? (
+                  {visibleOrder.length > 1 && index === 0 ? (
                     <span className="ml-2 text-xs font-normal text-app-muted">
                       ({t('profile.aiPrimary')})
                     </span>

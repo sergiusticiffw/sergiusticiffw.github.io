@@ -76,12 +76,12 @@ export function useAiAccess() {
     [uid, token]
   );
 
-  const hasProvider = Boolean(gemini.apiKey) || Boolean(openrouterApiKey);
+  const hasProvider = Boolean(gemini.apiKey);
 
   let status: AiAccessStatus;
   if (hasProvider) {
     status = 'ready';
-  } else if (gemini.status === 'loading' || openrouterStatus === 'loading') {
+  } else if (gemini.status === 'loading') {
     status = 'loading';
   } else {
     status = 'missing';

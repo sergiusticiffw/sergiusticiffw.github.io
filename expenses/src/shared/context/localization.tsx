@@ -930,7 +930,7 @@ const translations = {
     'assistant.debugDisclaimer':
       'Debug is on. Each reply includes the request trail.',
     'assistant.needKey':
-      'Add a Gemini or OpenRouter Free API key in your profile to use the assistant.',
+      'Add a Gemini API key in your profile to use the assistant.',
     'assistant.openProfile': 'Open profile',
     'assistant.thinking': 'Thinking',
     'assistant.working': 'Working',
@@ -2400,7 +2400,7 @@ const translations = {
     'assistant.debugDisclaimer':
       'Debug e activ. Fiecare răspuns include traseul request-urilor.',
     'assistant.needKey':
-      'Adaugă o cheie Gemini sau OpenRouter Free în profil ca să folosești asistentul.',
+      'Adaugă o cheie Gemini în profil ca să folosești asistentul.',
     'assistant.openProfile': 'Deschide profilul',
     'assistant.thinking': 'Mă gândesc',
     'assistant.working': 'Lucrez',

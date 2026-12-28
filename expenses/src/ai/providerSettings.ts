@@ -119,6 +119,12 @@ export const cleanProviderSettings = (raw: unknown): AiProviderSettings => {
     );
   }
 
+  // OpenRouter is hidden from Profile UI; keep it off so it cannot run unseen.
+  providers.openrouter = {
+    ...providers.openrouter,
+    enabled: false,
+  };
+
   // Fallback flags are fixed on (no UI).
   return {
     order,
