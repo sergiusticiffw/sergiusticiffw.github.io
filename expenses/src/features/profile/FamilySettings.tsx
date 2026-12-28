@@ -9,8 +9,6 @@ import {
   FiUserPlus,
   FiGrid,
   FiShield,
-  FiTarget,
-  FiActivity,
 } from 'react-icons/fi';
 import { useLocalization } from '@shared/context/localization';
 import { useNotification } from '@shared/context/notification';
@@ -37,15 +35,6 @@ type ConfirmAction =
 
 const NAME_SWIPE_ID = 'family-name';
 
-const activityLabel = (
-  t: (key: string) => string,
-  eventType: string
-): string => {
-  const key = `family.activity.${eventType}`;
-  const translated = t(key);
-  return translated === key ? t('family.activity.unknown') : translated;
-};
-
 const FamilySettings: React.FC = () => {
   const { t } = useLocalization();
   const showNotification = useNotification();
@@ -65,9 +54,6 @@ const FamilySettings: React.FC = () => {
   const [inviteOpen, setInviteOpen] = useState(false);
   const [renameOpen, setRenameOpen] = useState(false);
   const [categoriesOpen, setCategoriesOpen] = useState(false);
-  const [goalsOpen, setGoalsOpen] = useState(false);
-  const [goalCategory, setGoalCategory] = useState('');
-  const [goalLimit, setGoalLimit] = useState('');
   const [selectedCats, setSelectedCats] = useState<string[]>([]);
   const [confirm, setConfirm] = useState<ConfirmAction>(null);
   const [open, setOpen] = useState(false);
@@ -322,45 +308,6 @@ const FamilySettings: React.FC = () => {
       clearFamilySharedTotalsCache();
       setHousehold(result.data!);
       showNotification(t('family.roleUpdated'), notificationType.SUCCESS);
-    });
-
-  const onSaveGoal = () =>
-    run(async () => {
-      if (!api || !goalCategory.trim()) return;
-      const limit = Number(goalLimit);
-      if (!Number.isFinite(limit) || limit <= 0) {
-        showNotification(t('family.goalInvalid'), notificationType.ERROR);
-        return;
-      }
-      const result = await api.upsertCategoryGoal(goalCategory, limit);
-      if (!result.success) {
-        showNotification(
-          result.error?.message || t('family.error'),
-          notificationType.ERROR
-        );
-        return;
-      }
-      clearFamilySharedTotalsCache();
-      setHousehold(result.data!);
-      setGoalCategory('');
-      setGoalLimit('');
-      showNotification(t('family.goalSaved'), notificationType.SUCCESS);
-    });
-
-  const onDeleteGoal = (categoryId: string) =>
-    run(async () => {
-      if (!api) return;
-      const result = await api.deleteCategoryGoal(categoryId);
-      if (!result.success) {
-        showNotification(
-          result.error?.message || t('family.error'),
-          notificationType.ERROR
-        );
-        return;
-      }
-      clearFamilySharedTotalsCache();
-      setHousehold(result.data!);
-      showNotification(t('family.goalDeleted'), notificationType.SUCCESS);
     });
 
   const onConfirmAction = () => {
@@ -751,47 +698,6 @@ const FamilySettings: React.FC = () => {
                   </span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setGoalCategory(household.shared_categories[0] || '');
-                    setGoalsOpen(true);
-                  }}
-                  className="flex w-full items-center justify-between gap-2 rounded-lg border border-white/10 bg-white/[0.03] px-3 py-2.5 text-sm font-medium text-app-secondary hover:bg-white/[0.05]"
-                >
-                  <span className="flex items-center gap-2">
-                    <FiTarget className="text-[var(--color-app-accent)]" />
-                    {t('family.goals')}
-                  </span>
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-xs text-app-muted">
-                    {(household.goals || []).length}
-                  </span>
-                </button>
-
-                {(household.activity || []).length > 0 && (
-                  <div>
-                    <h4 className="m-0 mb-2 flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-app-muted">
-                      <FiActivity size={12} />
-                      {t('family.activityTitle')}
-                    </h4>
-                    <ul className="m-0 flex max-h-40 list-none flex-col gap-1.5 overflow-y-auto p-0">
-                      {(household.activity || []).slice(0, 12).map((item) => (
-                        <li
-                          key={item.id}
-                          className="rounded-lg bg-white/[0.03] px-3 py-2 text-xs text-app-muted"
-                        >
-                          <span className="text-app-secondary">
-                            {activityLabel(t, String(item.event_type))}
-                          </span>
-                          <span className="ml-2 opacity-70">
-                            {new Date(item.created_at).toLocaleString()}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
-
                 {household.my_role !== 'owner' && isDesktop && (
                   <button
                     type="button"
@@ -925,89 +831,6 @@ const FamilySettings: React.FC = () => {
             )}
           </div>
         )}
-      </VaulDrawer>
-
-      <VaulDrawer
-        show={goalsOpen}
-        onClose={(e) => {
-          e.preventDefault();
-          if (busy) return;
-          setGoalsOpen(false);
-        }}
-        title={t('family.goals')}
-        footer={
-          isManager ? (
-            <button
-              type="button"
-              disabled={busy || !goalCategory || !goalLimit.trim()}
-              onClick={onSaveGoal}
-              className={BTN_SUBMIT_CLASS}
-            >
-              {t('family.goalSave')}
-            </button>
-          ) : undefined
-        }
-      >
-        <div className="flex flex-col gap-4">
-          <p className="m-0 text-sm text-app-muted">{t('family.goalsHint')}</p>
-          <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-            {(household?.goals || []).length === 0 ? (
-              <li className="text-sm text-app-muted">{t('family.goalsEmpty')}</li>
-            ) : (
-              (household?.goals || []).map((g) => {
-                const label =
-                  categoryOptions.find((c) => c.value === g.category_id)
-                    ?.label || g.category_id;
-                return (
-                  <li
-                    key={g.category_id}
-                    className="flex items-center justify-between gap-2 rounded-lg bg-white/[0.03] px-3 py-2 text-sm"
-                  >
-                    <span className="text-app-primary">
-                      {label}: {g.monthly_limit}
-                    </span>
-                    {isManager && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => onDeleteGoal(g.category_id)}
-                        className="p-1 text-red-400"
-                        aria-label={t('family.goalDelete')}
-                      >
-                        <FiTrash2 />
-                      </button>
-                    )}
-                  </li>
-                );
-              })
-            )}
-          </ul>
-          {isManager && (
-            <div className="flex flex-col gap-2">
-              <select
-                value={goalCategory}
-                onChange={(e) => setGoalCategory(e.target.value)}
-                className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-app-primary outline-none"
-              >
-                <option value="">{t('family.goalPickCategory')}</option>
-                {(household?.shared_categories || []).map((id) => (
-                  <option key={id} value={id}>
-                    {categoryOptions.find((c) => c.value === id)?.label || id}
-                  </option>
-                ))}
-              </select>
-              <input
-                type="number"
-                min="1"
-                step="1"
-                value={goalLimit}
-                onChange={(e) => setGoalLimit(e.target.value)}
-                placeholder={t('family.goalLimitPlaceholder')}
-                className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm text-app-primary outline-none focus:border-[var(--color-app-accent)]"
-              />
-            </div>
-          )}
-        </div>
       </VaulDrawer>
 
       <VaulDrawer
