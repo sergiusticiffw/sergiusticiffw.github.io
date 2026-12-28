@@ -13,7 +13,8 @@ import {
   FiArrowUp,
   FiArrowDown,
 } from 'react-icons/fi';
-import { formatNumber, getLocale } from '@shared/utils/utils';
+import { formatMoney, getLocale } from '@shared/utils/utils';
+import { localTodayString } from '@shared/utils/localDate';
 import { TransactionOrIncomeItem } from '@shared/type/types';
 import TagDisplay from '@shared/components/Common/TagDisplay';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
@@ -196,6 +197,7 @@ const IncomeTable: React.FC<IncomeTableProps> = ({
       <div className="flex flex-col gap-2">
         {sortedItems.map((income) => {
           const changeType = changedItems[income.id]?.type;
+          const scheduled = String(income.dt ?? '').slice(0, 10) > localTodayString();
           const date = new Date(income.dt);
           const day = date.getDate();
           const year = date.getFullYear();
@@ -278,10 +280,15 @@ const IncomeTable: React.FC<IncomeTableProps> = ({
                       translationKey="income.tags"
                     />
                   </div>
+                  {scheduled && (
+                    <span className="mt-1.5 inline-flex items-center rounded-full border border-[var(--color-border-accent)] bg-[color-mix(in_srgb,var(--color-app-accent)_14%,transparent)] px-2 py-0.5 text-[0.68rem] font-semibold text-[var(--color-app-accent)]">
+                      {t('income.scheduled')}
+                    </span>
+                  )}
                 </div>
 
                 <div className="text-lg font-bold text-white whitespace-nowrap pr-2 shrink-0 flex items-center gap-1">
-                  {formatNumber(income.sum)}
+                  {formatMoney(income.sum)}
                   <ItemSyncIndicator
                     status={isPending ? 'pending' : undefined}
                   />

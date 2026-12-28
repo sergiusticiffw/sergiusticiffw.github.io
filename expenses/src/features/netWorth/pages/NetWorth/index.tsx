@@ -1,3 +1,4 @@
+import PageSkeleton from '@shared/components/Common/Skeleton';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import {
@@ -9,6 +10,7 @@ import {
   FiPieChart,
   FiPlus,
   FiShield,
+  FiChevronRight,
   FiTrash2,
   FiTruck,
 } from 'react-icons/fi';
@@ -29,7 +31,6 @@ import {
   DeleteConfirmDrawer,
   FormField,
   Loader,
-  LoadingSpinner,
 } from '@shared/components/Common';
 import VaulDrawer from '@shared/components/VaulDrawer';
 import {
@@ -51,7 +52,10 @@ import {
   removeNetWorthAsset,
   updateNetWorthAsset,
   useNetWorthAssets,
+  setIncludeFutureInterest,
+  useIncludeFutureInterest,
 } from '../../assetsStore';
+import { Switch } from '@shared/ui/Switch';
 import { persistNetWorthToSupabase } from '../../../profile/preferencesSync';
 import { getDataProviderKind } from '../../../../data';
 
@@ -82,6 +86,7 @@ const NetWorth = () => {
   const loansEnabled = useLoansEnabled();
   const fund = useEmergencyFund();
   const assetsState = useNetWorthAssets();
+  const includeFutureInterest = useIncludeFutureInterest();
   const { data, dataDispatch } = useLoan();
   const apiClient = useApiClient();
   const [assetOpen, setAssetOpen] = useState(false);
@@ -113,8 +118,15 @@ const NetWorth = () => {
         cash: 0,
         customAssets: assetsState.items,
         loans: computeLoanLiabilities(data.loans, data.payments),
+        includeFutureInterest,
       }),
-    [fund.balance, assetsState.items, data.loans, data.payments]
+    [
+      fund.balance,
+      assetsState.items,
+      data.loans,
+      data.payments,
+      includeFutureInterest,
+    ]
   );
 
   const kindLabel = (kind: NetWorthAssetKind) => {
@@ -244,7 +256,7 @@ const NetWorth = () => {
       </div>
 
       {loading ? (
-        <LoadingSpinner />
+        <PageSkeleton />
       ) : (
         <div className="flex flex-col gap-4 pb-8 w-full">
           <div className="rounded-2xl border border-white/10 bg-gradient-to-br from-white/[0.07] to-white/[0.03] p-6 pb-5 shadow-lg">
@@ -301,7 +313,13 @@ const NetWorth = () => {
                 />
               </div>
             )}
-            <p className="m-0 text-sm text-white/55">{t('netWorth.formula')}</p>
+            <p className="m-0 text-sm text-white/55">
+              {t(
+                includeFutureInterest
+                  ? 'netWorth.formulaWithInterest'
+                  : 'netWorth.formula'
+              )}
+            </p>
           </div>
 
           <section className="rounded-2xl border border-white/10 bg-white/[0.03] overflow-hidden">
@@ -319,36 +337,60 @@ const NetWorth = () => {
               className="m-0 p-0 list-none overflow-x-hidden"
             >
               <li
-                className={`flex items-center justify-between gap-3 px-4 py-3 ${
+                className={
                   snapshot.customAssets.length > 0
                     ? 'border-b border-white/[0.04]'
                     : ''
-                }`}
+                }
               >
-                <div className="min-w-0">
-                  <p className="m-0 text-sm text-app-primary">
-                    {t('netWorth.emergencyFund')}
-                  </p>
-                  {!goalsEnabled && (
-                    <p className="m-0 mt-0.5 text-caption text-app-muted">
-                      {t('netWorth.goalsDisabledHint')}
-                    </p>
-                  )}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-sm font-semibold tabular-nums text-app-secondary">
-                    {formatNumber(snapshot.emergencyFund)}
-                  </span>
-                  {goalsEnabled && (
-                    <Link
-                      to="/expenses/goals"
-                      className="p-1.5 text-app-muted hover:text-app-primary"
-                      aria-label={t('netWorth.openGoals')}
-                    >
-                      <FiShield size={15} />
-                    </Link>
-                  )}
-                </div>
+                {goalsEnabled ? (
+                  <Link
+                    to="/expenses/goals"
+                    className="flex items-center justify-between gap-3 px-4 py-3 no-underline transition-colors hover:bg-white/[0.04]"
+                  >
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      <FiShield
+                        className="mt-0.5 shrink-0 text-app-muted"
+                        size={15}
+                        aria-hidden
+                      />
+                      <p className="m-0 text-sm text-app-primary">
+                        {t('netWorth.emergencyFund')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-semibold tabular-nums text-app-secondary">
+                        {formatNumber(snapshot.emergencyFund)}
+                      </span>
+                      <FiChevronRight
+                        size={15}
+                        className="text-app-muted"
+                        aria-hidden
+                      />
+                    </div>
+                  </Link>
+                ) : (
+                  <div className="flex items-center justify-between gap-3 px-4 py-3">
+                    <div className="min-w-0 flex items-start gap-2.5">
+                      <FiShield
+                        className="mt-0.5 shrink-0 text-app-muted"
+                        size={15}
+                        aria-hidden
+                      />
+                      <div className="min-w-0">
+                        <p className="m-0 text-sm text-app-primary">
+                          {t('netWorth.emergencyFund')}
+                        </p>
+                        <p className="m-0 mt-0.5 text-caption text-app-muted">
+                          {t('netWorth.goalsDisabledHint')}
+                        </p>
+                      </div>
+                    </div>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-app-secondary">
+                      {formatNumber(snapshot.emergencyFund)}
+                    </span>
+                  </div>
+                )}
               </li>
               {snapshot.customAssets.map((asset, index, list) => {
                 const Icon = kindIcon(asset.kind);
@@ -467,6 +509,17 @@ const NetWorth = () => {
                 {formatNumber(snapshot.liabilities)} {currency}
               </span>
             </div>
+            {snapshot.loans.some((loan) => loan.remaining > 0) && (
+              <label className="flex cursor-pointer items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-2.5">
+                <span className="text-sm text-app-secondary">
+                  {t('netWorth.includeFutureInterest')}
+                </span>
+                <Switch
+                  checked={includeFutureInterest}
+                  onCheckedChange={setIncludeFutureInterest}
+                />
+              </label>
+            )}
             {snapshot.loans.filter((loan) => loan.remaining > 0).length ===
             0 ? (
               <p className="m-0 px-4 py-3 text-sm text-app-muted">
@@ -476,42 +529,65 @@ const NetWorth = () => {
               <ul className="m-0 p-0 list-none">
                 {snapshot.loans
                   .filter((loan) => loan.remaining > 0)
-                  .map((loan, index, list) => (
-                    <li
-                      key={loan.id}
-                      className={`flex items-center justify-between gap-3 px-4 py-3 ${
-                        index < list.length - 1
-                          ? 'border-b border-white/[0.04]'
-                          : ''
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="m-0 text-sm text-app-primary truncate">
-                          {loan.name}
-                        </p>
-                        <p className="m-0 mt-0.5 text-caption text-app-muted">
-                          {loan.status === 'pending'
-                            ? `${t('netWorth.loanPending')} · ${t('netWorth.loanPrincipal')} ${formatNumber(loan.principal)} · ${t('netWorth.loanInterest')} ${formatNumber(loan.interest)}`
-                            : `${t('netWorth.loanPrincipal')} ${formatNumber(loan.principal)} · ${t('netWorth.loanInterest')} ${formatNumber(loan.interest)}`}
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <span className="text-sm font-semibold tabular-nums text-app-secondary">
-                          {formatNumber(loan.remaining)}
-                        </span>
-                        {loansEnabled && (
+                  .map((loan, index, list) => {
+                    const content = (
+                      <>
+                        <div className="min-w-0 flex items-start gap-2.5">
+                          <FiPieChart
+                            className="mt-0.5 shrink-0 text-app-muted"
+                            size={15}
+                            aria-hidden
+                          />
+                          <div className="min-w-0">
+                            <p className="m-0 text-sm text-app-primary truncate">
+                              {loan.name}
+                            </p>
+                            <p className="m-0 mt-0.5 text-caption text-app-muted">
+                              {loan.status === 'pending'
+                                ? `${t('netWorth.loanPending')} · ${t('netWorth.loanPrincipal')} ${formatNumber(loan.principal)} · ${t('netWorth.loanInterest')} ${formatNumber(loan.interest)}`
+                                : `${t('netWorth.loanPrincipal')} ${formatNumber(loan.principal)} · ${t('netWorth.loanInterest')} ${formatNumber(loan.interest)}`}
+                            </p>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-sm font-semibold tabular-nums text-app-secondary">
+                            {formatNumber(loan.remaining)}
+                          </span>
+                          {loansEnabled && (
+                            <FiChevronRight
+                              size={15}
+                              className="text-app-muted"
+                              aria-hidden
+                            />
+                          )}
+                        </div>
+                      </>
+                    );
+                    return (
+                      <li
+                        key={loan.id}
+                        className={
+                          index < list.length - 1
+                            ? 'border-b border-white/[0.04]'
+                            : ''
+                        }
+                      >
+                        {loansEnabled ? (
                           <Link
                             to="/expenses/loan/$id"
                             params={{ id: String(loan.id) }}
-                            className="p-1.5 text-app-muted hover:text-app-primary"
-                            aria-label={t('netWorth.openLoan')}
+                            className="flex items-center justify-between gap-3 px-4 py-3 no-underline transition-colors hover:bg-white/[0.04]"
                           >
-                            <FiPieChart size={15} />
+                            {content}
                           </Link>
+                        ) : (
+                          <div className="flex items-center justify-between gap-3 px-4 py-3">
+                            {content}
+                          </div>
                         )}
-                      </div>
-                    </li>
-                  ))}
+                      </li>
+                    );
+                  })}
               </ul>
             )}
             {loansEnabled && (

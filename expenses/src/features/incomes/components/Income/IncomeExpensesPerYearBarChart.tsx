@@ -5,7 +5,7 @@ import { useExpenseData } from '@stores/expenseStore';
 import { useSettingsCurrency } from '@stores/settingsStore';
 import { useLocalization } from '@shared/context/localization';
 import type { TransactionOrIncomeItem } from '@shared/type/types';
-import { formatNumber } from '@shared/utils/utils';
+import { formatNumber, formatMoney } from '@shared/utils/utils';
 
 type DateRange = { start: string; end: string } | null;
 
@@ -153,7 +153,7 @@ export default function IncomeExpensesPerYearBarChart({
           return `
             <div style="min-width:140px">
               <div style="margin-bottom:4px"><b>${yearLabel}</b></div>
-              <div>${t('income.savings')}: <b>${formatNumber(amount)} ${currency}</b></div>
+              <div>${t('income.savings')}: <b>${formatMoney(amount, { whole: true })} ${currency}</b></div>
               ${rateRow}
             </div>
           `;

@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from '@tanstack/react-router';
+import { Skeleton } from '@shared/components/Common/Skeleton';
 import {
   FiEdit2,
   FiLoader,
@@ -77,7 +78,7 @@ const Goals = () => {
   const fund = useEmergencyFund();
   const { data, dataDispatch } = useExpenseData();
   const apiClient = useApiClient();
-  const noData = data.groupedData === null;
+  const expensesLoading = Boolean(data.loading);
 
   const [contributionInput, setContributionInput] = useState(
     fund.monthlyContribution != null ? String(fund.monthlyContribution) : ''
@@ -100,10 +101,10 @@ const Goals = () => {
   const monthNames = getMonthNames();
 
   useEffect(() => {
-    if (noData && apiClient) {
+    if (expensesLoading && apiClient) {
       fetchExpensesService(apiClient, dataDispatch);
     }
-  }, [noData, apiClient, dataDispatch]);
+  }, [expensesLoading, apiClient, dataDispatch]);
 
   const syncSettingsFromFund = () => {
     setContributionInput(
@@ -393,39 +394,63 @@ const Goals = () => {
               {currency}
             </span>
           </div>
-          <span className="mb-1 shrink-0 text-2xl font-bold tabular-nums text-white/70 sm:text-xl">
-            {formatNumber(Number(progressPct.toFixed(0)))}%
-          </span>
+          {expensesLoading ? (
+            <Skeleton className="mb-1 h-7 w-14" />
+          ) : (
+            <span className="mb-1 shrink-0 text-2xl font-bold tabular-nums text-white/70 sm:text-xl">
+              {formatNumber(Number(progressPct.toFixed(0)))}%
+            </span>
+          )}
         </div>
-        <div
-          role="progressbar"
-          aria-label={t('goals.progress')}
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progressPct)}
-          className="h-3 w-full overflow-hidden rounded-md bg-black/20 shadow-inner"
-        >
-          <div
-            className="h-full rounded-md bg-gradient-to-r from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] transition-[width] duration-500"
-            style={{ width: `${progressPct}%` }}
-          />
-        </div>
-        <p className="m-0 mt-3 text-sm text-white/55">{coverageLabel}</p>
-        {target > 0 && (
-          <p className="m-0 mt-2 text-caption text-white/45">
-            {t('goals.ofTarget')
-              .replace('{left}', formatNumber(left))
-              .replace('{target}', formatNumber(target))}
-          </p>
+        {expensesLoading ? (
+          <div aria-busy="true" className="flex flex-col gap-3">
+            <Skeleton className="h-3 w-full rounded-md" />
+            <Skeleton className="h-4 w-40" />
+          </div>
+        ) : (
+          <>
+            <div
+              role="progressbar"
+              aria-label={t('goals.progress')}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={Math.round(progressPct)}
+              className="h-3 w-full overflow-hidden rounded-md bg-black/20 shadow-inner"
+            >
+              <div
+                className="h-full rounded-md bg-gradient-to-r from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)] transition-[width] duration-500"
+                style={{ width: `${progressPct}%` }}
+              />
+            </div>
+            <p className="m-0 mt-3 text-sm text-white/55">{coverageLabel}</p>
+            {target > 0 && (
+              <p className="m-0 mt-2 text-caption text-white/45">
+                {t('goals.ofTarget')
+                  .replace('{left}', formatNumber(left))
+                  .replace('{target}', formatNumber(target))}
+              </p>
+            )}
+          </>
         )}
       </div>
 
       <StatsGrid columns={2} className="mb-4 gap-2 sm:gap-2">
-        <StatCard
-          value={avgSpend > 0 ? formatNumber(Number(avgSpend.toFixed(0))) : '—'}
-          label={t('goals.avgMonthlySpend')}
-        />
-        <StatCard value={etaLabel} label={t('goals.eta')} />
+        {expensesLoading ? (
+          <>
+            <Skeleton className="h-[3.75rem] rounded-xl" />
+            <Skeleton className="h-[3.75rem] rounded-xl" />
+          </>
+        ) : (
+          <>
+            <StatCard
+              value={
+                avgSpend > 0 ? formatNumber(Number(avgSpend.toFixed(0))) : '—'
+              }
+              label={t('goals.avgMonthlySpend')}
+            />
+            <StatCard value={etaLabel} label={t('goals.eta')} />
+          </>
+        )}
       </StatsGrid>
       <p className="m-0 mb-5 text-caption leading-relaxed text-app-muted">
         {t('goals.excludedCategories').replace(
@@ -502,12 +527,13 @@ const Goals = () => {
             id="goals-add-amount"
             name="addAmount"
             type="number"
+            className="amount-hero"
             label={`${t('goals.addSavingAmount')} (${currency})`}
             value={addAmountInput}
             onChange={(e) => setAddAmountInput(e.target.value)}
             step={0.01}
             inputMode="decimal"
-            placeholder="0"
+            placeholder={t('form.amountPlaceholder')}
             ariaLabel={t('goals.addSavingAmount')}
           />
           <p className="m-0 -mt-2 mb-4 text-caption text-app-muted">
@@ -648,12 +674,13 @@ const Goals = () => {
             id="goals-edit-amount"
             name="editAmount"
             type="number"
+            className="amount-hero"
             label={`${t('goals.addSavingAmount')} (${currency})`}
             value={editAmountInput}
             onChange={(e) => setEditAmountInput(e.target.value)}
             step={0.01}
             inputMode="decimal"
-            placeholder="0"
+            placeholder={t('form.amountPlaceholder')}
             ariaLabel={t('goals.addSavingAmount')}
           />
           <p className="m-0 -mt-2 mb-4 text-caption text-app-muted">

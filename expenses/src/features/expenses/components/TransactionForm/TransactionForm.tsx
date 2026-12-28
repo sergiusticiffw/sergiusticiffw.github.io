@@ -174,6 +174,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         <FormField
           name="field_amount"
           type="number"
+          className="amount-hero"
           label={t('transactionForm.amount')}
           value={formState.field_amount}
           onChange={handleChange}

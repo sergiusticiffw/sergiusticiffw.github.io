@@ -14,7 +14,10 @@ import {
 import { useEmergencyFund } from '@features/goals/store';
 import { computeLoanLiabilities } from '@features/netWorth/loanLiabilities';
 import { buildNetWorth } from '@features/netWorth/model';
-import { useNetWorthAssets } from '@features/netWorth/assetsStore';
+import {
+  useIncludeFutureInterest,
+  useNetWorthAssets,
+} from '@features/netWorth/assetsStore';
 import {
   AiError,
   GeminiContent,
@@ -185,6 +188,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
   const emergencyFund = useEmergencyFund();
   const netWorthEnabled = useNetWorthEnabled();
   const netWorthAssets = useNetWorthAssets();
+  const includeFutureInterest = useIncludeFutureInterest();
   const [messages, setMessages] = useState<ChatMessage[]>(chatSession.messages);
   const [busy, setBusy] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
@@ -218,6 +222,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
             emergencyFund: goalsEnabled ? emergencyFund.balance : 0,
             cash: 0,
             customAssets: netWorthAssets.items,
+            includeFutureInterest,
             loans: loansEnabled
               ? computeLoanLiabilities(loans, loanPayments)
               : [],
@@ -229,6 +234,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
       loansEnabled,
       emergencyFund.balance,
       netWorthAssets.items,
+      includeFutureInterest,
       loans,
       loanPayments,
     ]

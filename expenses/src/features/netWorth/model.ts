@@ -5,7 +5,7 @@ export type LoanLiability = {
   principal: number;
   /** Remaining interest still to pay (scheduled + accrued unpaid). */
   interest: number;
-  /** principal + interest (what still costs you). */
+  /** Amount counted as a liability: principal, plus interest when included. */
   remaining: number;
   status: 'active' | 'pending' | 'completed';
 };
@@ -34,8 +34,9 @@ export type NetWorthSnapshot = {
   cash: number;
   customAssets: NetWorthAsset[];
   customAssetsTotal: number;
-  /** Sum of remaining loan principal + interest still to pay. */
+  /** Sum of loan liabilities (principal only unless future interest is included). */
   liabilities: number;
+  includeFutureInterest: boolean;
   loans: LoanLiability[];
   /** assets − liabilities */
   netWorth: number;
@@ -126,7 +127,9 @@ export const buildNetWorth = (input: {
   cash: number;
   customAssets?: NetWorthAsset[];
   loans: LoanLiability[];
+  includeFutureInterest?: boolean;
 }): NetWorthSnapshot => {
+  const includeFutureInterest = input.includeFutureInterest === true;
   const emergencyFund = roundWhole(
     Math.max(0, Number(input.emergencyFund) || 0)
   );
@@ -148,7 +151,9 @@ export const buildNetWorth = (input: {
         ...loan,
         principal,
         interest,
-        remaining: roundWhole(principal + interest),
+        remaining: roundWhole(
+          includeFutureInterest ? principal + interest : principal
+        ),
       };
     })
     .filter((loan) => loan.status !== 'completed' || loan.remaining > 0);
@@ -163,6 +168,7 @@ export const buildNetWorth = (input: {
     customAssets,
     customAssetsTotal,
     liabilities,
+    includeFutureInterest,
     loans,
     netWorth: roundWhole(assets - liabilities),
   };

@@ -206,6 +206,41 @@ export function useNetWorthAssets(): NetWorthAssetsState {
   );
 }
 
+const INTEREST_KEY = 'netWorthIncludeFutureInterest';
+const interestListeners = new Set<Listener>();
+
+export const getIncludeFutureInterest = (): boolean => {
+  try {
+    return localStorage.getItem(INTEREST_KEY) === 'true';
+  } catch {
+    return false;
+  }
+};
+
+export const setIncludeFutureInterest = (value: boolean): void => {
+  try {
+    localStorage.setItem(INTEREST_KEY, String(value));
+  } catch {
+    // ignore
+  }
+  interestListeners.forEach((listener) => listener());
+};
+
+const subscribeIncludeFutureInterest = (listener: Listener) => {
+  interestListeners.add(listener);
+  return () => {
+    interestListeners.delete(listener);
+  };
+};
+
+export function useIncludeFutureInterest(): boolean {
+  return useSyncExternalStore(
+    subscribeIncludeFutureInterest,
+    getIncludeFutureInterest,
+    () => false
+  );
+}
+
 export function useNetWorthCash(): number {
   return useNetWorthAssets().cash;
 }

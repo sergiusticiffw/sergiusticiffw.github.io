@@ -161,18 +161,20 @@
   }
 
   /* Restore native date picker UI on desktop (Chrome/Safari) */
-  input[type="date"] {
+  input[type="date"],
+  input[type="month"] {
     -webkit-appearance: auto;
     appearance: auto;
     /* Ensure native picker UI matches dark app theme (Chrome/Edge/Safari) */
     color-scheme: dark;
   }
-  input[type="date"]::-webkit-calendar-picker-indicator {
+  input[type="date"]::-webkit-calendar-picker-indicator,
+  input[type="month"]::-webkit-calendar-picker-indicator {
     opacity: 1;
     display: block;
     cursor: pointer;
-    /* Chrome often renders the icon dark; invert for dark backgrounds */
-    filter: invert(1);
+    /* color-scheme: dark already renders a light icon */
+    filter: none;
   }
 
   /* Prevent Safari auto-zoom: do not allow inputs/textarea/select to shrink below 16px (Tailwind overrides) */
@@ -180,6 +182,21 @@
   textarea,
   select {
     font-size: 1rem !important;
+  }
+
+  .amount-hero input.form-input {
+    font-size: 2.5rem !important;
+    font-weight: 700;
+    line-height: 1.2;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    min-height: 4.5rem;
+    -moz-appearance: textfield;
+  }
+  .amount-hero input.form-input::-webkit-outer-spin-button,
+  .amount-hero input.form-input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
   }
 
   button {

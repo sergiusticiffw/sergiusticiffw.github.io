@@ -1,6 +1,6 @@
 import React from 'react';
 import { StatCard, StatsGrid } from '@shared/components/Common';
-import { formatNumber } from '@shared/utils/utils';
+import { formatNumber, formatMoney } from '@shared/utils/utils';
 import { useLocalization } from '@shared/context/localization';
 import { FiCreditCard, FiCheck, FiClock, FiPieChart } from 'react-icons/fi';
 
@@ -22,7 +22,7 @@ const LoanKpiCards: React.FC<LoanKpiCardsProps> = ({
   const { t } = useLocalization();
 
   const paidDisplay =
-    loanStatus === 'pending' ? t('loan.notStarted') : formatNumber(paidAmount);
+    loanStatus === 'pending' ? t('loan.notStarted') : formatMoney(paidAmount, { whole: true });
 
   const ratioDisplay =
     loanStatus === 'pending'
@@ -33,7 +33,7 @@ const LoanKpiCards: React.FC<LoanKpiCardsProps> = ({
     <StatsGrid columns={4}>
       <StatCard
         icon={<FiCreditCard />}
-        value={formatNumber(principal)}
+        value={formatMoney(principal, { whole: true })}
         label={t('loan.principal')}
       />
       <StatCard

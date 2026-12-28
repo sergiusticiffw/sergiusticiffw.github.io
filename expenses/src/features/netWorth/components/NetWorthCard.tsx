@@ -10,13 +10,14 @@ import { useLocalization } from '@shared/context/localization';
 import { formatNumber } from '@shared/utils/utils';
 import { computeLoanLiabilities } from '../loanLiabilities';
 import { buildNetWorth } from '../model';
-import { useNetWorthAssets } from '../assetsStore';
+import { useIncludeFutureInterest, useNetWorthAssets } from '../assetsStore';
 
 const NetWorthCard = () => {
   const { t } = useLocalization();
   const currency = useSettingsCurrency();
   const fund = useEmergencyFund();
   const assetsState = useNetWorthAssets();
+  const includeFutureInterest = useIncludeFutureInterest();
   const { data, dataDispatch } = useLoan();
   const apiClient = useApiClient();
 
@@ -33,8 +34,9 @@ const NetWorthCard = () => {
         cash: 0,
         customAssets: assetsState.items,
         loans: computeLoanLiabilities(data.loans, data.payments),
+        includeFutureInterest,
       }),
-    [fund.balance, assetsState.items, data.loans, data.payments]
+    [fund.balance, assetsState.items, data.loans, data.payments, includeFutureInterest]
   );
 
   return (

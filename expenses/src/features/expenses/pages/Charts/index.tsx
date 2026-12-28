@@ -7,7 +7,8 @@ import TransactionFilters, { DateRangeValue } from '@features/expenses/component
 import VoiceEntryButton from '@features/expenses/components/Home/VoiceEntryButton';
 import VaulDrawer from '@shared/components/VaulDrawer';
 import TransactionForm from '@features/expenses/components/TransactionForm';
-import LoadingSpinner from '@shared/components/Common/LoadingSpinner';
+import PageSkeleton from '@shared/components/Common/Skeleton';
+import PageHeader from '@shared/components/Common/PageHeader';
 import NoData from '@shared/components/Common/NoData';
 import { FiPlus, FiBarChart2 } from 'react-icons/fi';
 import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
@@ -104,11 +105,7 @@ const Charts = () => {
   return (
     <div className={PAGE_CONTAINER_CLASS}>
       {/* Header */}
-      <div className="text-center mb-6 pt-6">
-        <h1 className="text-2xl font-bold m-0 text-white md:text-2xl max-sm:text-xl">
-          {t('charts.title')}
-        </h1>
-      </div>
+      <PageHeader title={t('charts.title')} />
 
       {/* Filters */}
       <div className="mb-6">
@@ -133,7 +130,7 @@ const Charts = () => {
       </div>
 
       {/* Loading State */}
-      {loading && <LoadingSpinner />}
+      {loading && <PageSkeleton />}
 
       {/* No Data State */}
       {!loading && noEntries && (

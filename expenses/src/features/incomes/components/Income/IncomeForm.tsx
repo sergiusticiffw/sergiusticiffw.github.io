@@ -133,6 +133,7 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
         <FormField
           name="field_amount"
           type="number"
+          className="amount-hero"
           label={t('incomeForm.amount')}
           value={formState.field_amount}
           onChange={handleChange}
@@ -140,6 +141,7 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
           step="0.01"
           min="0"
           inputMode="decimal"
+          placeholder={t('form.amountPlaceholder')}
           isValid={getFieldValidation('field_amount', formState)}
           ariaLabel={t('incomeForm.amount')}
         />
@@ -161,6 +163,7 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
           label={t('incomeForm.description')}
           value={formState.field_description}
           onChange={handleChange}
+          placeholder={t('incomeForm.enterDescription')}
           required
           isValid={getFieldValidation('field_description', formState)}
           ariaLabel={t('incomeForm.description')}

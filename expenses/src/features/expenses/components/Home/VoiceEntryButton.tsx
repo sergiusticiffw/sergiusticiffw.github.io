@@ -42,8 +42,8 @@ const RETRY_BUTTON_CLASS =
 
 const buttonPosition = (stacked: boolean) =>
   [
-    'fixed z-[1000] flex cursor-pointer select-none items-center justify-center rounded-full border-0',
-    'text-[var(--color-btn-on-accent)] shadow-[0_4px_16px_var(--color-app-accent-shadow),0_0_32px_var(--color-app-glow)]',
+    'fixed z-[1000] flex cursor-pointer select-none items-center justify-center rounded-full border',
+    'shadow-[0_4px_14px_rgba(0,0,0,0.4)]',
     'right-5 h-14 w-14 md:right-4 md:h-[52px] md:w-[52px]',
     'max-[480px]:right-3 max-[480px]:h-12 max-[480px]:w-12',
     'min-[1024px]:right-[calc(50%-550px+1rem)]',
@@ -264,8 +264,8 @@ const VoiceEntryButton = ({
         type="button"
         className={`${buttonPosition(stacked)} ${
           listening
-            ? 'animate-pulse bg-red-500'
-            : 'bg-gradient-to-br from-[var(--color-app-accent)] to-[var(--color-app-accent-hover)]'
+            ? 'animate-pulse border-red-500 bg-red-500 text-white'
+            : 'border-[var(--color-app-accent)] bg-[color-mix(in_srgb,var(--color-app-accent)_14%,var(--color-app-bg))] text-[var(--color-app-accent)]'
         }`}
         onClick={() => (phase === 'closed' ? open() : close())}
         aria-pressed={phase !== 'closed'}

@@ -9,7 +9,7 @@ import { FiChevronDown } from 'react-icons/fi';
 import { useExpenseData } from '@stores/expenseStore';
 import { useLocalization } from '@shared/context/localization';
 import { Card, cn } from '@shared/ui';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import { getAiItems, localToday } from '../../../../ai/data';
 import { getDataProviderKind } from '../../../../data';
 import {
@@ -157,7 +157,7 @@ const Ring: React.FC<{
       type="button"
       data-ring-id={ring.id}
       className="relative flex flex-col items-center gap-1.5 border-0 bg-transparent p-1 cursor-pointer text-app-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-app-accent)]"
-      aria-label={`${ring.label}: ${ofText(formatNumber(ring.spent), formatNumber(ring.budget))}, ${percent}%, ${leftText}`}
+      aria-label={`${ring.label}: ${ofText(formatMoney(ring.spent, { whole: true }), formatMoney(ring.budget, { whole: true }))}, ${percent}%, ${leftText}`}
       onPointerDown={(event) => {
         if (event.pointerType === 'mouse') onShowTip(ring.id, false);
       }}
@@ -225,7 +225,7 @@ const Ring: React.FC<{
           >
             <strong className="block text-app-primary">{ring.label}</strong>
             <span className="block text-app-muted">
-              {ofText(formatNumber(ring.spent), formatNumber(ring.budget))}
+              {ofText(formatMoney(ring.spent, { whole: true }), formatMoney(ring.budget, { whole: true }))}
             </span>
             <span
               className={cn(
@@ -445,8 +445,8 @@ const BudgetRings: React.FC<BudgetRingsProps> = ({
   const unbudgeted = baseline?.unbudgeted || [];
   const remainingText = (left: number) =>
     left >= 0
-      ? t('budgetRings.left').replace('{amount}', formatNumber(left))
-      : t('budgetRings.overAmount').replace('{amount}', formatNumber(-left));
+      ? t('budgetRings.left').replace('{amount}', formatMoney(left, { whole: true }))
+      : t('budgetRings.overAmount').replace('{amount}', formatMoney(-left, { whole: true }));
   const ofText = (spent: string, budget: string) =>
     t('budgetRings.of').replace('{spent}', spent).replace('{budget}', budget);
 
@@ -476,11 +476,11 @@ const BudgetRings: React.FC<BudgetRingsProps> = ({
               <span className="mt-0.5 flex flex-wrap items-center gap-2 text-sm text-app-muted">
                 <span>
                   <strong className="font-semibold text-app-primary tabular-nums">
-                    {formatNumber(summary.spent)}
+                    {formatMoney(summary.spent, { whole: true })}
                   </strong>{' '}
                   {t('budgetRings.ofBudget').replace(
                     '{budget}',
-                    formatNumber(summary.budget)
+                    formatMoney(summary.budget, { whole: true })
                   )}
                 </span>
                 {summary.over > 0 && (
@@ -646,7 +646,7 @@ const BudgetRings: React.FC<BudgetRingsProps> = ({
                       {unbudgeted
                         .map(
                           (entry) =>
-                            `${entry.label} ${formatNumber(entry.spent)}`
+                            `${entry.label} ${formatMoney(entry.spent, { whole: true })}`
                         )
                         .join(', ')}
                     </p>

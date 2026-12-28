@@ -703,6 +703,63 @@ export const formatNumber = (value: unknown): string => {
   return '-';
 };
 
+/**
+ * Money display: whole amounts have no decimals, fractional ones exactly two.
+ * `whole` rounds to an integer for KPI and summary cards.
+ */
+export const formatMoney = (
+  value: unknown,
+  options: { whole?: boolean } = {}
+): string => {
+  const parsed =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string'
+        ? parseFloat(value)
+        : NaN;
+  if (!Number.isFinite(parsed)) return '-';
+  const language = localStorage.getItem('language') || 'en';
+  const locale = language === 'ro' ? 'ro-RO' : 'en-US';
+  const rounded = options.whole
+    ? Math.round(parsed)
+    : Math.round(parsed * 100) / 100;
+  const digits = Number.isInteger(rounded) ? 0 : 2;
+  return (rounded === 0 ? 0 : rounded).toLocaleString(locale, {
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  });
+};
+
+/** Short localized date, e.g. "20 Dec 2026". Accepts ISO, DD.MM.YYYY or Date. */
+export const formatDate = (
+  value: string | number | Date | null | undefined,
+  options: { weekday?: boolean; year?: boolean } = {}
+): string => {
+  if (value == null || value === '') return '';
+  let date: Date;
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value === 'string') {
+    const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    const dotted = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value);
+    if (iso) date = new Date(+iso[1], +iso[2] - 1, +iso[3]);
+    else if (dotted) date = new Date(+dotted[3], +dotted[2] - 1, +dotted[1]);
+    else date = new Date(value);
+  } else {
+    date = new Date(value);
+  }
+  if (Number.isNaN(date.getTime())) return String(value);
+  const language = localStorage.getItem('language') || 'en';
+  const locale = language === 'ro' ? 'ro-RO' : 'en-GB';
+  const text = date.toLocaleDateString(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(options.year === false ? {} : { year: 'numeric' }),
+  });
+  if (!options.weekday) return text;
+  return `${date.toLocaleDateString(locale, { weekday: 'short' })}, ${text}`;
+};
+
 export const getCategory: Record<string, string> = categories.reduce<
   Record<string, string>
 >((acc, item) => {

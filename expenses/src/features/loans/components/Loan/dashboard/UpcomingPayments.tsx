@@ -1,6 +1,6 @@
 import React from 'react';
 import { useLocalization } from '@shared/context/localization';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney, formatDate } from '@shared/utils/utils';
 import type { UpcomingPayment } from '@features/loans/utils/loanSimulation';
 import { FiCalendar, FiList, FiPlus } from 'react-icons/fi';
 
@@ -52,7 +52,7 @@ const UpcomingPayments: React.FC<UpcomingPaymentsProps> = ({
 
       <div className="mb-5">
         <div className="text-3xl font-bold text-white tabular-nums tracking-tight">
-          {formatNumber(payment.installment)}
+          {formatMoney(payment.installment)}
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <div className="rounded-xl bg-white/[0.04] border border-white/5 px-3 py-2.5">
@@ -60,7 +60,7 @@ const UpcomingPayments: React.FC<UpcomingPaymentsProps> = ({
               {t('loan.upcoming.principal')}
             </div>
             <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
-              {formatNumber(payment.principal)}
+              {formatMoney(payment.principal)}
             </div>
           </div>
           <div className="rounded-xl bg-white/[0.04] border border-white/5 px-3 py-2.5">
@@ -68,13 +68,13 @@ const UpcomingPayments: React.FC<UpcomingPaymentsProps> = ({
               {t('loan.upcoming.interest')}
             </div>
             <div className="mt-0.5 text-sm font-semibold text-white tabular-nums">
-              {formatNumber(payment.interest)}
+              {formatMoney(payment.interest)}
             </div>
           </div>
         </div>
         <div className="mt-2.5 inline-flex items-center gap-1.5 text-sm text-white/45">
           <FiCalendar className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">{payment.date}</span>
+          <span className="tabular-nums">{formatDate(payment.date)}</span>
         </div>
         {remainingCount > 0 && (
           <div className="mt-2 inline-flex items-center gap-1.5 text-sm text-white/55">

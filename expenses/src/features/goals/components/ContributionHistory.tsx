@@ -3,7 +3,7 @@ import { FiChevronDown, FiEdit2, FiTrash2 } from 'react-icons/fi';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import { useLocalization } from '@shared/context/localization';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
-import { formatNumber } from '@shared/utils/utils';
+import { formatDate, formatNumber } from '@shared/utils/utils';
 import {
   Contribution,
   MonthContributionGroup,
@@ -81,6 +81,12 @@ const ContributionHistory = ({
           <ul className="m-0 list-none p-0">
             {group.entries.map((entry: Contribution, entryIndex, list) => {
               const isThisItemSwiped = swipedItemId === entry.id;
+              const recorded = new Date(entry.createdAt);
+              const recordedMonth = `${recorded.getFullYear()}-${String(recorded.getMonth() + 1).padStart(2, '0')}`;
+              const recordedLabel =
+                recordedMonth === group.month
+                  ? formatDate(recorded)
+                  : t('goals.recordedOn').replace('{date}', formatDate(recorded));
               const isLastEntry =
                 entryIndex === list.length - 1 &&
                 groupIndex === visible.length - 1;
@@ -138,7 +144,7 @@ const ContributionHistory = ({
                     }
                   >
                     <span className="tabular-nums text-app-muted">
-                      {new Date(entry.createdAt).toLocaleDateString()}
+                      {recordedLabel}
                     </span>
                     <div className="flex items-center gap-2">
                       <span

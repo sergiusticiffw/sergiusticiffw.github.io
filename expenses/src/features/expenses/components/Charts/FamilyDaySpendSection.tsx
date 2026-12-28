@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useLocalization } from '@shared/context/localization';
 import { useSettingsCurrency } from '@stores/settingsStore';
 import { getCategoryColor } from '@shared/ui/CategoryIcon';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import { getCategories } from '@shared/utils/constants';
 import type { FamilyCategoryDailyTotal, HouseholdMember } from '../../../../data';
 import {
@@ -127,7 +127,7 @@ const FamilyDaySpendSection: React.FC<FamilyDaySpendSectionProps> = ({
         </h4>
         {total > 0 && (
           <span className="text-sm font-semibold tabular-nums text-white">
-            {formatNumber(total)} {currency}
+            {formatMoney(total)} {currency}
           </span>
         )}
       </div>
@@ -157,7 +157,7 @@ const FamilyDaySpendSection: React.FC<FamilyDaySpendSectionProps> = ({
                     <span className="truncate">{row.label}</span>
                   </span>
                   <span className="shrink-0 text-[0.95rem] font-medium tabular-nums text-white">
-                    {formatNumber(row.amount)}
+                    {formatMoney(row.amount)}
                   </span>
                 </div>
                 <div

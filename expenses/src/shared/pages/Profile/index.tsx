@@ -35,6 +35,7 @@ import {
   FiLoader,
   FiRefreshCw,
   FiChevronDown,
+  FiChevronRight,
   FiChevronUp,
 } from 'react-icons/fi';
 import { notificationType, currencies } from '@shared/utils/constants';
@@ -583,8 +584,8 @@ const Profile = () => {
 
   const sectionLabelClass =
     'm-0 mb-2 px-0.5 text-xs font-semibold uppercase tracking-wider text-white/40';
-  const featureOpenClass =
-    'mt-2.5 w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2.5 text-sm font-medium text-app-secondary hover:bg-white/[0.07] hover:text-app-primary cursor-pointer';
+  const featureRowClass =
+    'group min-w-0 flex-1 flex items-center gap-2.5 border-0 bg-transparent p-0 text-left';
   const cardClass =
     'bg-white/[0.02] border border-white/[0.06] rounded-xl py-5 px-5 md:py-4 md:px-4 md:rounded-[10px] transition-colors active:border-white/10';
 
@@ -635,12 +636,6 @@ const Profile = () => {
                   {accountEmail}
                 </div>
               ) : null}
-              <div className="mt-0.5 text-xs text-app-muted">
-                {t('profile.dataProvider')}:{' '}
-                {getDataProviderKind() === 'supabase'
-                  ? t('profile.providerSupabase')
-                  : t('profile.providerDrupal')}
-              </div>
             </div>
           </div>
         </div>
@@ -947,24 +942,37 @@ const Profile = () => {
 
           <div className="pb-4 border-b border-white/[0.06]">
             <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex items-start gap-2.5">
+              <button
+                type="button"
+                disabled={!loansEnabled}
+                onClick={() => navigate({ to: '/expenses/loans' })}
+                title={loansEnabled ? t('profile.loansOpen') : undefined}
+                className={`${featureRowClass} ${loansEnabled ? 'cursor-pointer' : 'cursor-default'}`}
+              >
                 <FiCreditCard
-                  className="mt-0.5 shrink-0 text-app-muted"
+                  className="self-start mt-0.5 shrink-0 text-app-muted"
                   size={15}
                   aria-hidden
                 />
-                <div className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span
                     id="loans-enabled-label"
                     className="block text-body text-app-secondary"
                   >
                     {t('profile.loansEnable')}
                   </span>
-                  <p className="m-0 mt-1 text-xs text-app-muted">
+                  <span className="block mt-1 text-xs text-app-muted">
                     {t('profile.loansEnableHint')}
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+                {loansEnabled && (
+                  <FiChevronRight
+                    className="shrink-0 text-app-muted group-hover:text-app-primary"
+                    size={16}
+                    aria-hidden
+                  />
+                )}
+              </button>
               <Switch
                 checked={loansEnabled}
                 onCheckedChange={handleLoansEnabledChange}
@@ -972,37 +980,41 @@ const Profile = () => {
                 aria-labelledby="loans-enabled-label"
               />
             </div>
-            {loansEnabled && (
-              <button
-                type="button"
-                className={featureOpenClass}
-                onClick={() => navigate({ to: '/expenses/loans' })}
-              >
-                {t('profile.loansOpen')}
-              </button>
-            )}
           </div>
 
           <div className="py-4 border-b border-white/[0.06]">
             <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex items-start gap-2.5">
+              <button
+                type="button"
+                disabled={!netWorthEnabled}
+                onClick={() => navigate({ to: '/expenses/net-worth' })}
+                title={netWorthEnabled ? t('profile.netWorthOpen') : undefined}
+                className={`${featureRowClass} ${netWorthEnabled ? 'cursor-pointer' : 'cursor-default'}`}
+              >
                 <FiPieChart
-                  className="mt-0.5 shrink-0 text-app-muted"
+                  className="self-start mt-0.5 shrink-0 text-app-muted"
                   size={15}
                   aria-hidden
                 />
-                <div className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span
                     id="net-worth-enabled-label"
                     className="block text-body text-app-secondary"
                   >
                     {t('profile.netWorthEnable')}
                   </span>
-                  <p className="m-0 mt-1 text-xs text-app-muted">
+                  <span className="block mt-1 text-xs text-app-muted">
                     {t('profile.netWorthEnableHint')}
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+                {netWorthEnabled && (
+                  <FiChevronRight
+                    className="shrink-0 text-app-muted group-hover:text-app-primary"
+                    size={16}
+                    aria-hidden
+                  />
+                )}
+              </button>
               <Switch
                 checked={netWorthEnabled}
                 onCheckedChange={handleNetWorthEnabledChange}
@@ -1010,37 +1022,41 @@ const Profile = () => {
                 aria-labelledby="net-worth-enabled-label"
               />
             </div>
-            {netWorthEnabled && (
-              <button
-                type="button"
-                className={featureOpenClass}
-                onClick={() => navigate({ to: '/expenses/net-worth' })}
-              >
-                {t('profile.netWorthOpen')}
-              </button>
-            )}
           </div>
 
           <div className="pt-4">
             <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0 flex items-start gap-2.5">
+              <button
+                type="button"
+                disabled={!goalsEnabled}
+                onClick={() => navigate({ to: '/expenses/goals' })}
+                title={goalsEnabled ? t('profile.goalsOpen') : undefined}
+                className={`${featureRowClass} ${goalsEnabled ? 'cursor-pointer' : 'cursor-default'}`}
+              >
                 <FiShield
-                  className="mt-0.5 shrink-0 text-app-muted"
+                  className="self-start mt-0.5 shrink-0 text-app-muted"
                   size={15}
                   aria-hidden
                 />
-                <div className="min-w-0">
+                <span className="min-w-0 flex-1">
                   <span
                     id="goals-enabled-label"
                     className="block text-body text-app-secondary"
                   >
                     {t('profile.goalsEnable')}
                   </span>
-                  <p className="m-0 mt-1 text-xs text-app-muted">
+                  <span className="block mt-1 text-xs text-app-muted">
                     {t('profile.goalsEnableHint')}
-                  </p>
-                </div>
-              </div>
+                  </span>
+                </span>
+                {goalsEnabled && (
+                  <FiChevronRight
+                    className="shrink-0 text-app-muted group-hover:text-app-primary"
+                    size={16}
+                    aria-hidden
+                  />
+                )}
+              </button>
               <Switch
                 checked={goalsEnabled}
                 onCheckedChange={handleGoalsEnabledChange}
@@ -1048,15 +1064,6 @@ const Profile = () => {
                 aria-labelledby="goals-enabled-label"
               />
             </div>
-            {goalsEnabled && (
-              <button
-                type="button"
-                className={featureOpenClass}
-                onClick={() => navigate({ to: '/expenses/goals' })}
-              >
-                {t('profile.goalsOpen')}
-              </button>
-            )}
           </div>
         </div>
         </section>
@@ -1081,6 +1088,12 @@ const Profile = () => {
           <FiLogOut />
           {t('profile.signOut')}
         </button>
+        <p className="m-0 text-center text-xs text-app-muted/70">
+          {t('profile.dataProvider')}:{' '}
+          {getDataProviderKind() === 'supabase'
+            ? t('profile.providerSupabase')
+            : t('profile.providerDrupal')}
+        </p>
         </section>
       </div>
 

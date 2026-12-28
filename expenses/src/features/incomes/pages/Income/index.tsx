@@ -1,3 +1,4 @@
+import PageSkeleton from '@shared/components/Common/Skeleton';
 import React, {
   useCallback,
   useEffect,
@@ -9,7 +10,7 @@ import IncomeForm from '@features/incomes/components/Income/IncomeForm';
 import VoiceEntryButton from '@features/expenses/components/Home/VoiceEntryButton';
 import {
   deleteNode,
-  formatNumber,
+  formatMoney,
   getMonthsInRange,
   getMonthsPassed,
   hasTag,
@@ -32,7 +33,6 @@ import { useDebouncedValue } from '@shared/hooks/useDebouncedValue';
 import {
   PageHeader,
   Loader,
-  LoadingSpinner,
   StatCard,
   StatsGrid,
   DeleteConfirmDrawer,
@@ -450,7 +450,7 @@ const Income = () => {
   if (loading) {
     return (
       <div className={PAGE_CONTAINER_CLASS}>
-        <LoadingSpinner />
+        <PageSkeleton />
       </div>
     );
   }
@@ -476,6 +476,35 @@ const Income = () => {
           return `${count} ${count === 1 ? t('income.incomeRecord') : t('income.incomeRecords')}`;
         })()}
       />
+
+      {/* Income Stats Cards — calendar: month + previous month; list: all-time */}
+      <StatsGrid columns={2} filtered={false} className="gap-2 mb-4 sm:gap-2">
+        <StatCard
+          value={formatMoney(
+            activeView === 'calendar' ? currentMonthTotal : totalIncome,
+            { whole: true }
+          )}
+          label={
+            activeView === 'calendar'
+              ? t('income.monthlyIncome')
+              : t('income.totalIncome')
+          }
+        />
+        <StatCard
+          value={
+            activeView === 'calendar'
+              ? previousMonthTotal != null
+                ? formatMoney(previousMonthTotal, { whole: true })
+                : '—'
+              : formatMoney(averageIncome, { whole: true })
+          }
+          label={
+            activeView === 'calendar'
+              ? t('income.previousMonthIncome')
+              : t('income.averageIncome')
+          }
+        />
+      </StatsGrid>
 
       {/* Filters */}
       <IncomeFilters
@@ -506,34 +535,6 @@ const Income = () => {
           if (idx >= 0) setCurrentMonthIndex(idx);
         }}
       />
-
-      {/* Income Stats Cards — calendar: month + previous month; list: all-time */}
-      <StatsGrid columns={2} filtered={false} className="gap-2 mb-4 sm:gap-2">
-        <StatCard
-          value={formatNumber(
-            activeView === 'calendar' ? currentMonthTotal : totalIncome
-          )}
-          label={
-            activeView === 'calendar'
-              ? t('income.monthlyIncome')
-              : t('income.totalIncome')
-          }
-        />
-        <StatCard
-          value={
-            activeView === 'calendar'
-              ? previousMonthTotal != null
-                ? formatNumber(previousMonthTotal)
-                : '—'
-              : formatNumber(averageIncome)
-          }
-          label={
-            activeView === 'calendar'
-              ? t('income.previousMonthIncome')
-              : t('income.averageIncome')
-          }
-        />
-      </StatsGrid>
 
       {/* Income List / Calendar — list stays above charts */}
       <div className="mb-8" {...monthSwipeHandlers}>

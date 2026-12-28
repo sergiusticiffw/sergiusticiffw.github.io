@@ -1,7 +1,7 @@
 import React from 'react';
 import { useLocalization } from '@shared/context/localization';
 import { cn } from '@shared/ui';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import type { MemberCategorySpend } from './familyTotals';
 
 export type FamilyMemberContributionListProps = {
@@ -36,7 +36,7 @@ const FamilyMemberContributionList: React.FC<
           <span className="truncate">{t('charts.familySharedTotal')}</span>
         </span>
         <span className="shrink-0 text-[0.95rem] font-medium tabular-nums text-white">
-          {formatNumber(total)}
+          {formatMoney(total)}
         </span>
       </div>
       <div
@@ -73,7 +73,7 @@ const FamilyMemberContributionList: React.FC<
                     {member.label}
                   </span>
                   <span className="shrink-0 text-xs font-semibold tabular-nums text-white">
-                    {formatNumber(member.amount)}
+                    {formatMoney(member.amount)}
                     <span className="text-white/40 font-normal">
                       {` · ${Math.round(memberPct)}%`}
                     </span>

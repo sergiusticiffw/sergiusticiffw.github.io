@@ -4,7 +4,7 @@ import { useSettingsCurrency } from '@stores/settingsStore';
 import { useLocalization } from '@shared/context/localization';
 import Highcharts from 'highcharts';
 import HighchartsReact from 'highcharts-react-official';
-import { formatDataForChart, formatNumber } from '@shared/utils/utils';
+import { formatDataForChart, formatNumber, formatMoney } from '@shared/utils/utils';
 import { getMonthNames } from '@shared/utils/constants';
 import { TransactionOrIncomeItem } from '@shared/type/types';
 import { getFinancialStabilityIcon } from '@shared/utils/helper';
@@ -379,7 +379,7 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                     className={`${cellRight} cursor-pointer select-none`}
                     onClick={() => toggleCell(incomeCellId)}
                   >
-                    {formatNumber(income)}
+                    {formatMoney(income, { whole: true })}
                     {!isFiltered &&
                       showIncomeChange &&
                       formatPercentageChange(incomeChange, false)}
@@ -390,7 +390,7 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                         className={`${cellRight} cursor-pointer select-none`}
                         onClick={() => toggleCell(spentCellId)}
                       >
-                        {formatNumber(spent)}
+                        {formatMoney(spent, { whole: true })}
                         {showSpentChange &&
                           formatPercentageChange(spentChange, true)}
                       </td>
@@ -401,7 +401,7 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                               diff < 0 ? 'text-red-400 font-semibold' : ''
                             }
                           >
-                            {formatNumber(diff)}
+                            {formatMoney(diff, { whole: true })}
                           </span>
                           {isFinite(savingsPercent) && (
                             <span
@@ -432,10 +432,10 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                   </div>
                 </td>
                 <td className="py-3 px-4 text-right text-white font-semibold text-[0.95rem] tabular-nums align-middle">
-                  {formatNumber(sumIncome)}
+                  {formatMoney(sumIncome, { whole: true })}
                 </td>
                 <td className="py-3 px-4 text-right text-white font-semibold text-[0.95rem] tabular-nums align-middle">
-                  {formatNumber(totalSpent)}
+                  {formatMoney(totalSpent, { whole: true })}
                 </td>
                 <td className="py-3 px-4 text-right align-middle">
                   <div className="flex flex-col items-end">
@@ -446,7 +446,7 @@ const YearIncomeAverageTrend: React.FC<YearIncomeAverageTrendProps> = ({
                           : 'text-white font-semibold text-[0.95rem]'
                       }
                     >
-                      {formatNumber(sumDiff)}
+                      {formatMoney(sumDiff, { whole: true })}
                     </span>
                     <span
                       className={

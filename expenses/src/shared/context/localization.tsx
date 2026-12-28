@@ -241,7 +241,9 @@ const translations = {
     'netWorth.subtitle': 'One number for your overall money situation.',
     'netWorth.openCharts': 'Charts',
     'netWorth.netWorth': 'Net worth',
-    'netWorth.formula': 'Assets − remaining principal & interest',
+    'netWorth.formula': 'Assets − remaining loan principal',
+    'netWorth.formulaWithInterest': 'Assets − remaining principal & interest',
+    'netWorth.includeFutureInterest': 'Include future interest',
     'netWorth.assets': 'Assets',
     'netWorth.liabilities': 'Liabilities',
     'netWorth.emergencyFund': 'Emergency fund',
@@ -345,6 +347,7 @@ const translations = {
     'goals.addWithdrawalDone': 'Withdrawal recorded',
     'goals.invalidAddAmount': 'Enter a non-zero amount (use minus to withdraw)',
     'goals.historyTitle': 'Contribution history',
+    'goals.recordedOn': 'Recorded {date}',
     'goals.historyEmpty':
       'No contributions yet. Add to fund to get started.',
     'goals.historyMonthTotal': 'Total',
@@ -381,6 +384,7 @@ const translations = {
     'home.title': 'Expenses',
     'home.spentThisMonth': 'Spent this month',
     'home.daysLeft': 'days left in month',
+    'home.saved': 'saved',
     'home.noData': 'No transaction records found.',
     'home.noDataDesc':
       'Start tracking your expenses by adding your first transaction.',
@@ -446,7 +450,8 @@ const translations = {
     'budgetRings.of': '{spent} of {budget}',
 
     // Income Page
-    'income.title': 'Income Management',
+    'income.title': 'Income',
+    'income.scheduled': 'Scheduled',
     'income.subtitle': 'Track and manage your income sources',
     'income.addIncome': 'Add New Income',
     'income.deleteIncome': 'Delete Income',
@@ -904,7 +909,7 @@ const translations = {
     'assistant.offline': 'Offline: the assistant needs a connection',
     'assistant.loadingData': 'Loading your data…',
     'assistant.listening': 'Listening…',
-    'assistant.placeholder': 'Ask about money or categories…',
+    'assistant.placeholder': 'Ask a question…',
     'assistant.moreIdeas': 'More ideas',
     'assistant.showQuestions': 'Suggested questions',
     'assistant.backToChat': 'Back to chat',
@@ -1229,6 +1234,10 @@ const translations = {
     'loan.debugInfo': 'Debug info',
     'loan.monthsPassed': 'Months Passed',
     'loan.daysRemaining': 'Days Remaining',
+    'loan.timeRemaining': 'Time remaining',
+    'loan.yearShort': 'y',
+    'loan.monthShort': 'm',
+    'loan.daysUnit': 'days',
     'loan.notStarted': 'Not started',
     'loan.currentInterest': 'Interest Paid',
     'loan.dailyInterest': 'Daily Interest (current)',
@@ -1278,6 +1287,9 @@ const translations = {
     'loans.loans': 'loans',
     'loans.paid': 'Paid',
     'loans.remaining': 'Remaining',
+    'loans.totalRemaining': 'Remaining debt',
+    'loans.monthlyInstallment': 'Monthly installment',
+    'loans.nextDue': 'Next due',
     'loans.paidOff': 'Paid off',
     'loans.completedSection': 'Completed ({count})',
     // Amortization
@@ -1452,6 +1464,8 @@ const translations = {
     'calendar.today': 'Today',
     'calendar.noEvents': 'No events for this day',
     'calendar.addEvent': 'Add Event',
+    'calendar.legend': 'Daily spending levels',
+    'calendar.partner': 'Partner',
 
     // Suggestions Component
     'suggestions.title': 'Suggestions',
@@ -1694,7 +1708,9 @@ const translations = {
     'netWorth.subtitle': 'O singură cifră pentru situația ta financiară.',
     'netWorth.openCharts': 'Grafice',
     'netWorth.netWorth': 'Avere netă',
-    'netWorth.formula': 'Active − principal & dobândă rămase',
+    'netWorth.formula': 'Active − principal rămas',
+    'netWorth.formulaWithInterest': 'Active − principal & dobândă rămase',
+    'netWorth.includeFutureInterest': 'Include dobânda viitoare',
     'netWorth.assets': 'Active',
     'netWorth.liabilities': 'Datorii',
     'netWorth.emergencyFund': 'Fond de urgență',
@@ -1802,6 +1818,7 @@ const translations = {
     'goals.invalidAddAmount':
       'Introdu o sumă diferită de zero (minus pentru retragere)',
     'goals.historyTitle': 'Istoric contribuții',
+    'goals.recordedOn': 'Înregistrat {date}',
     'goals.historyEmpty':
       'Nicio contribuție încă. Adaugă în fond ca să începi.',
     'goals.historyMonthTotal': 'Total',
@@ -1840,6 +1857,7 @@ const translations = {
     'home.title': 'Cheltuieli',
     'home.spentThisMonth': 'Cheltuit luna aceasta',
     'home.daysLeft': 'zile rămase în lună',
+    'home.saved': 'economisit',
     'home.noData': 'Nu s-au găsit înregistrări de tranzacții.',
     'home.noDataDesc':
       'Începe să îți urmărești cheltuielile adăugând prima ta tranzacție.',
@@ -1907,7 +1925,8 @@ const translations = {
     'budgetRings.of': '{spent} din {budget}',
 
     // Income Page
-    'income.title': 'Gestionarea Veniturilor',
+    'income.title': 'Venituri',
+    'income.scheduled': 'Programat',
     'income.subtitle': 'Urmărește și gestionează sursele tale de venit',
     'income.addIncome': 'Adaugă Venit Nou',
     'income.deleteIncome': 'Șterge Venitul',
@@ -2373,7 +2392,7 @@ const translations = {
     'assistant.offline': 'Offline: asistentul are nevoie de conexiune',
     'assistant.loadingData': 'Se încarcă datele…',
     'assistant.listening': 'Ascult…',
-    'assistant.placeholder': 'Întreabă despre bani sau categorii…',
+    'assistant.placeholder': 'Pune o întrebare…',
     'assistant.moreIdeas': 'Alte idei',
     'assistant.showQuestions': 'Întrebări sugerate',
     'assistant.backToChat': 'Înapoi la conversație',
@@ -2702,6 +2721,10 @@ const translations = {
     'loan.debugInfo': 'Informații de debug',
     'loan.monthsPassed': 'Luni Trecute',
     'loan.daysRemaining': 'Zile Rămase',
+    'loan.timeRemaining': 'Timp rămas',
+    'loan.yearShort': 'a',
+    'loan.monthShort': 'l',
+    'loan.daysUnit': 'zile',
     'loan.notStarted': 'Nu a început',
     'loan.currentInterest': 'Dobândă Achitată',
     'loan.dailyInterest': 'Dobândă zilnică (curent)',
@@ -2751,6 +2774,9 @@ const translations = {
     'loans.loans': 'împrumuturi',
     'loans.paid': 'Plătit',
     'loans.remaining': 'Rămas',
+    'loans.totalRemaining': 'Datorie rămasă',
+    'loans.monthlyInstallment': 'Rată lunară',
+    'loans.nextDue': 'Următoarea rată',
     'loans.paidOff': 'Achitat integral',
     'loans.completedSection': 'Finalizate ({count})',
     // Amortization
@@ -2927,6 +2953,8 @@ const translations = {
     'calendar.today': 'Astăzi',
     'calendar.noEvents': 'Nu sunt evenimente pentru această zi',
     'calendar.addEvent': 'Adaugă Eveniment',
+    'calendar.legend': 'Niveluri de cheltuieli zilnice',
+    'calendar.partner': 'Partener',
 
     // Suggestions Component
     'suggestions.title': 'Sugestii',

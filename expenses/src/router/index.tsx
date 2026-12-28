@@ -7,7 +7,9 @@ import {
   redirect,
   useLocation,
 } from '@tanstack/react-router';
-import { ErrorBoundary, LoadingSpinner } from '@shared/components/Common';
+import { ErrorBoundary } from '@shared/components/Common';
+import PageSkeleton from '@shared/components/Common/Skeleton';
+import { PAGE_CONTAINER_CLASS } from '@shared/utils/layoutClasses';
 import Navbar from '@shared/components/Navbar';
 import SyncStatusIndicator from '@shared/components/Common/SyncStatusIndicator';
 import Income from '@features/incomes/pages/Income';
@@ -33,6 +35,14 @@ import {
 import KeyNeededScreen from '../features/privacy/KeyNeededScreen';
 import MigrationProgress from '../features/privacy/MigrationProgress';
 import BiometricLockGate from '../features/privacy/BiometricLockGate';
+
+function RouteFallback() {
+  return (
+    <div className={PAGE_CONTAINER_CLASS}>
+      <PageSkeleton />
+    </div>
+  );
+}
 
 function requireAuth() {
   if (!getStoredToken()) throw redirect({ to: '/expenses/login' });
@@ -77,7 +87,7 @@ function RootComponent() {
         {lockedOut ? (
           <KeyNeededScreen />
         ) : (
-          <Suspense fallback={<LoadingSpinner />}>
+          <Suspense fallback={<RouteFallback />}>
             <ErrorBoundary
               resetKey={pathname}
               onError={(error, errorInfo) => {
@@ -125,7 +135,7 @@ const chartsRoute = createRoute({
   path: '/expenses/charts',
   beforeLoad: requireAuth,
   component: LazyCharts,
-  pendingComponent: LoadingSpinner,
+  pendingComponent: RouteFallback,
 });
 
 const incomeRoute = createRoute({
@@ -168,7 +178,7 @@ const assistantRoute = createRoute({
   path: '/expenses/assistant',
   beforeLoad: requireAuth,
   component: LazyAssistant,
-  pendingComponent: LoadingSpinner,
+  pendingComponent: RouteFallback,
 });
 
 const userRoute = createRoute({
@@ -183,7 +193,7 @@ const oauthConsentRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/expenses/oauth/consent',
   component: LazyOAuthConsent,
-  pendingComponent: LoadingSpinner,
+  pendingComponent: RouteFallback,
 });
 
 const routeTree = rootRoute.addChildren([

@@ -15,7 +15,7 @@ import {
   FiShuffle,
   FiSquare,
 } from 'react-icons/fi';
-import LoadingSpinner from '@shared/components/Common/LoadingSpinner';
+import PageSkeleton from '@shared/components/Common/Skeleton';
 import { useLocalization } from '@shared/context/localization';
 import { fetchExpenses } from '@features/expenses/api/expenses';
 import { fetchLoans } from '@features/loans/api/loans';
@@ -304,6 +304,20 @@ const AssistantMessage: React.FC<{
   );
 };
 
+const AssistantHeader: React.FC<{ action?: React.ReactNode }> = ({
+  action,
+}) => {
+  const { t } = useLocalization();
+  return (
+    <header className="relative z-10 flex min-h-[3.75rem] shrink-0 items-center justify-between gap-3 border-b border-white/[0.08] bg-[var(--color-app-bg)] px-4 py-3 md:px-6 lg:px-8">
+      <h1 className="m-0 truncate text-2xl font-bold tracking-tight text-white">
+        {t('assistant.title')}
+      </h1>
+      {action}
+    </header>
+  );
+};
+
 const Chat: React.FC<{
   apiKey: string;
   openrouterApiKey?: string;
@@ -491,9 +505,25 @@ const Chat: React.FC<{
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
+      <AssistantHeader
+        action={
+          messages.length > 0 ? (
+            <button
+              type="button"
+              onClick={reset}
+              aria-label={t('assistant.newChat')}
+              title={t('assistant.newChat')}
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.04] px-3 text-sm text-app-secondary hover:bg-white/[0.08] hover:text-app-primary"
+            >
+              <FiRotateCcw aria-hidden />
+              <span>{t('assistant.newChat')}</span>
+            </button>
+          ) : null
+        }
+      />
       {messages.length === 0 ? (
         <div className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto px-4 pb-3 md:px-6 lg:px-8">
-          <p className="pt-1 text-sm leading-relaxed text-app-muted">
+          <p className="pt-4 text-sm leading-relaxed text-app-muted">
             {t('assistant.empty')}
           </p>
           <div className="mt-4">{suggestionList}</div>
@@ -583,17 +613,6 @@ const Chat: React.FC<{
             submit();
           }}
         >
-          {messages.length > 0 && (
-            <button
-              type="button"
-              onClick={reset}
-              aria-label={t('assistant.newChat')}
-              title={t('assistant.newChat')}
-              className="mb-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-app-muted hover:bg-white/5 hover:text-app-secondary"
-            >
-              <FiRotateCcw />
-            </button>
-          )}
           <textarea
             ref={inputRef}
             rows={1}
@@ -608,7 +627,9 @@ const Chat: React.FC<{
               }
             }}
             aria-label={t('assistant.message')}
-            className="max-h-[140px] min-h-9 flex-1 resize-none bg-transparent py-2 text-sm text-app-primary outline-none placeholder:text-app-muted disabled:opacity-60"
+            className={`max-h-[140px] min-h-9 min-w-0 flex-1 resize-none bg-transparent py-2 text-sm text-app-primary outline-none placeholder:truncate placeholder:text-app-muted disabled:opacity-60 ${
+              input ? '' : 'truncate'
+            }`}
           />
           {speech.supported && (
             <button
@@ -692,10 +713,8 @@ const Assistant = () => {
 
   return (
     <div className="absolute inset-0 flex w-full flex-col pb-[calc(64px+env(safe-area-inset-bottom,0))] min-[1024px]:right-auto min-[1024px]:left-1/2 min-[1024px]:w-full min-[1024px]:max-w-[1100px] min-[1024px]:-translate-x-1/2">
-      <h1 className="shrink-0 px-4 pt-4 text-2xl font-semibold tracking-tight text-app-primary md:px-6 lg:px-8">
-        {t('assistant.title')}
-      </h1>
-      {status === 'loading' && <LoadingSpinner />}
+      {status !== 'ready' && <AssistantHeader />}
+      {status === 'loading' && <PageSkeleton className="px-4 md:px-6 lg:px-8" />}
       {status === 'missing' && (
         <div className="grid w-full min-h-0 flex-1 place-items-center px-6 py-8">
           <div

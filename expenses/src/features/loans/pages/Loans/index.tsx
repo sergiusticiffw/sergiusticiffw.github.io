@@ -2,7 +2,7 @@ import { useEffect, useState, useMemo, FC, useRef } from 'react';
 import { useAuthDispatch, useAuthState } from '@shared/context/context';
 import { useLoan } from '@shared/context/loan';
 import { useLocalization } from '@shared/context/localization';
-import { deleteLoan, getLoanStatus } from '@shared/utils/utils';
+import { deleteLoan, formatMoney, getLoanStatus } from '@shared/utils/utils';
 import { fetchLoans as fetchLoansService } from '@features/loans/api/loans';
 import { useApiClient } from '@shared/hooks/useApiClient';
 import { useNotification } from '@shared/context/notification';
@@ -11,13 +11,15 @@ import { usePendingSyncIds } from '@shared/hooks/usePendingSyncIds';
 import {
   buildLoanDataFromApiLoan,
   buildEventsFromApiPayments,
+  calculateAmortization,
   calculatePaydownOnly,
 } from '@features/loans/utils/amortization';
+import { getUpcomingPayments } from '@features/loans/utils/loanSimulation';
+import PageSkeleton, { Skeleton } from '@shared/components/Common/Skeleton';
 import type { ApiLoan, ApiPaymentItem, LoanPaymentsEntry } from '@shared/type/types';
 import { Card } from '@shared/ui';
 import {
   Loader,
-  LoadingSpinner,
   DeleteConfirmDrawer,
   NoData,
 } from '@shared/components/Common';
@@ -27,6 +29,7 @@ import VaulDrawer from '@shared/components/VaulDrawer';
 import LoanForm from '@features/loans/components/Loan/LoanForm';
 import LoansList, {
   type LoanAmounts,
+  type NextInstallment,
 } from '@features/loans/components/Loan/LoansList';
 
 const LOAN_STATUS_COLORS = {
@@ -47,6 +50,9 @@ type LoanAmortizationEntry = {
   totalPaidAmount: number;
   installmentsPaidAmount?: number;
 };
+
+/** Full amortization is costly, so next installments survive page revisits. */
+const nextInstallmentCache = new Map<string, NextInstallment | null>();
 
 const Loans: FC = () => {
   const { data, dataDispatch } = useLoan();
@@ -278,14 +284,91 @@ const Loans: FC = () => {
   };
 
   const totalLoans = loans?.length ?? 0;
-  const statusCounts = useMemo(() => {
-    const counts = { active: 0, pending: 0, completed: 0 };
-    for (const loan of (loans ?? []) as ApiLoan[]) {
-      counts[getLoanStatusForLoan(loan)]++;
-    }
-    return counts;
+  const activeLoans = useMemo(
+    () =>
+      ((loans ?? []) as ApiLoan[]).filter(
+        (loan) => getLoanStatusForLoan(loan) === 'active'
+      ),
+    [loans]
+  );
+
+  const [nextByLoanId, setNextByLoanId] = useState<
+    Record<string, NextInstallment | null>
+  >({});
+
+  useEffect(() => {
+    if (loading) return;
+    const paymentsList = (payments ?? []) as LoanPaymentsEntry[];
+    const today = new Date().toDateString();
+    const queue = activeLoans.map((loan) => {
+      const items = (paymentsList.find((item) => item?.loanId === loan.id)
+        ?.data ?? []) as ApiPaymentItem[];
+      const key = `${today}:${hashString(JSON.stringify([loan, items]))}`;
+      return { loan, items, key };
+    });
+
+    const ready: Record<string, NextInstallment | null> = {};
+    const pending = queue.filter(({ loan, key }) => {
+      if (!nextInstallmentCache.has(key)) return true;
+      ready[loan.id] = nextInstallmentCache.get(key) ?? null;
+      return false;
+    });
+    setNextByLoanId(ready);
+    if (!pending.length) return;
+
+    let cancelled = false;
+    let timer = 0;
+    const step = () => {
+      if (cancelled) return;
+      const job = pending.shift();
+      if (!job) return;
+      let next: NextInstallment | null = null;
+      const loanData = buildLoanDataFromApiLoan(job.loan);
+      if (loanData) {
+        try {
+          const { schedule } = calculateAmortization(
+            loanData,
+            buildEventsFromApiPayments(job.items)
+          );
+          const upcoming = getUpcomingPayments(schedule, 1)[0];
+          if (upcoming) {
+            next = {
+              date: upcoming.date,
+              installment: upcoming.installment,
+              isOverdue: upcoming.isOverdue,
+            };
+          }
+        } catch {
+          next = null;
+        }
+      }
+      nextInstallmentCache.set(job.key, next);
+      setNextByLoanId((prev) => ({ ...prev, [job.loan.id]: next }));
+      if (pending.length) timer = window.setTimeout(step, 0);
+    };
+    // Wait for the list to paint before running full schedules.
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(step, 0);
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loans]);
+  }, [activeLoans, payments, loading]);
+
+  const totalRemaining = activeLoans.reduce(
+    (sum, loan) => sum + getLoanAmounts(loan).remaining,
+    0
+  );
+  const installmentsPending = activeLoans.some(
+    (loan) => !(loan.id in nextByLoanId)
+  );
+  const monthlyInstallment = activeLoans.reduce(
+    (sum, loan) => sum + (nextByLoanId[loan.id]?.installment ?? 0),
+    0
+  );
 
   const deleteItem = useMemo(() => {
     if (!showDeleteModal || !('id' in focusedItem)) return null;
@@ -316,7 +399,7 @@ const Loans: FC = () => {
   if (loading) {
     return (
       <div className={PAGE_CONTAINER_CLASS}>
-        <LoadingSpinner />
+        <PageSkeleton />
       </div>
     );
   }
@@ -337,24 +420,28 @@ const Loans: FC = () => {
               {totalLoans} {totalLoans === 1 ? t('loans.loan') : t('loans.loans')}
             </span>
           </div>
-          <div className="grid grid-cols-3 gap-2">
-            {(['active', 'pending', 'completed'] as const).map((status) => (
-              <div
-                key={status}
-                className="rounded-xl border border-white/[0.06] bg-white/[0.03] px-3 py-2.5"
-              >
-                <div
-                  className="text-2xl font-bold tabular-nums leading-tight"
-                  style={{ color: LOAN_STATUS_COLORS[status] }}
-                >
-                  {statusCounts[status]}
-                </div>
-                <div className="text-micro uppercase tracking-wider text-app-muted truncate">
-                  {getStatusText(status)}
-                </div>
-              </div>
-            ))}
-          </div>
+          <dl className="m-0 grid grid-cols-2 gap-3">
+            <div className="min-w-0">
+              <dt className="text-micro uppercase tracking-wider text-app-muted">
+                {t('loans.totalRemaining')}
+              </dt>
+              <dd className="m-0 mt-1 break-words text-xl font-bold leading-tight tabular-nums text-app-primary">
+                {formatMoney(totalRemaining, { whole: true })}
+              </dd>
+            </div>
+            <div className="min-w-0 border-l border-white/[0.08] pl-3">
+              <dt className="text-micro uppercase tracking-wider text-app-muted">
+                {t('loans.monthlyInstallment')}
+              </dt>
+              <dd className="m-0 mt-1 break-words text-xl font-bold leading-tight tabular-nums text-[var(--color-app-accent)]">
+                {installmentsPending ? (
+                  <Skeleton className="h-6 w-20" />
+                ) : (
+                  formatMoney(monthlyInstallment, { whole: true })
+                )}
+              </dd>
+            </div>
+          </dl>
         </Card>
       </div>
 
@@ -375,6 +462,7 @@ const Loans: FC = () => {
             getStatusText={getStatusText}
             getProgress={calculateLoanProgress}
             getAmounts={getLoanAmounts}
+            nextInstallments={nextByLoanId}
             pendingSyncIds={pendingLoanIds}
           />
         )}

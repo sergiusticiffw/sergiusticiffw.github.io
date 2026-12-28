@@ -7,11 +7,14 @@ import VaulDrawer from '@shared/components/VaulDrawer';
 import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import PaymentDetails from '@features/loans/components/Loan/PaymentDetails';
 import PaymentForm from '@features/loans/components/Loan/PaymentForm';
-import { Loader, LoadingSpinner } from '@shared/components/Common';
+import { Loader } from '@shared/components/Common';
+import PageSkeleton from '@shared/components/Common/Skeleton';
 import { BTN_SUBMIT_CLASS, FAB_CLASS } from '@shared/utils/layoutClasses';
 import { useLoan } from '@shared/context/loan';
 import {
   calculateDaysFrom,
+  formatDate,
+  formatMoney,
   formatNumber,
   transformDateFormat,
   transformToNumber,
@@ -355,7 +358,7 @@ const Loan: React.FC = () => {
     if (loans == null) {
       return (
         <div className={PAGE_CONTAINER_CLASS}>
-          <LoadingSpinner />
+          <PageSkeleton />
         </div>
       );
     }
@@ -451,7 +454,7 @@ const Loan: React.FC = () => {
       ? loanStatus === 'completed'
         ? t('common.completed')
         : t('loan.notStarted')
-      : formatNumber(remainingAmount);
+      : formatMoney(remainingAmount, { whole: true });
 
   const daysCalculated = paydown?.days_calculated || 0;
 
@@ -475,9 +478,21 @@ const Loan: React.FC = () => {
         ? `${totalMonths} / ${totalMonths}`
         : t('loan.notStarted');
 
+  const remainingMonths = Math.round(daysRemaining / 30.4375);
+  const remainingYears = Math.floor(remainingMonths / 12);
+  const remainingDuration = [
+    remainingYears > 0 ? `${remainingYears}${t('loan.yearShort')}` : '',
+    remainingMonths % 12 > 0 || remainingYears === 0
+      ? `${remainingMonths % 12}${t('loan.monthShort')}`
+      : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
   const daysRemainingDisplay =
     loanStatus === 'active'
-      ? daysRemaining
+      ? remainingMonths > 0
+        ? `${remainingDuration} (${formatNumber(daysRemaining)} ${t('loan.daysUnit')})`
+        : `${formatNumber(daysRemaining)} ${t('loan.daysUnit')}`
       : loanStatus === 'completed'
         ? t('common.completed')
         : t('loan.notStarted');
@@ -488,7 +503,7 @@ const Loan: React.FC = () => {
   const interestPaidDisplay =
     loanStatus === 'pending'
       ? t('loan.notStarted')
-      : formatNumber(interestPaid);
+      : formatMoney(interestPaid, { whole: true });
 
   // Fees paid from actual (non-simulated) payments only
   const feesPaidActual =
@@ -505,8 +520,8 @@ const Loan: React.FC = () => {
     loanStatus === 'pending'
       ? t('loan.notStarted')
       : interestSavingsValue > 0
-        ? formatNumber(interestSavingsValue)
-        : formatNumber(0);
+        ? formatMoney(interestSavingsValue, { whole: true })
+        : formatMoney(0, { whole: true });
 
   // Principal paid from actual payments only (not simulated future)
   const principalPaid =
@@ -516,7 +531,7 @@ const Loan: React.FC = () => {
   const principalPaidDisplay =
     loanStatus === 'pending'
       ? t('loan.notStarted')
-      : formatNumber(principalPaid);
+      : formatMoney(principalPaid, { whole: true });
 
   const milestones = calculateMilestones(
     amortizationSchedule,
@@ -536,7 +551,7 @@ const Loan: React.FC = () => {
       ? t('loan.notStarted')
       : loanStatus === 'completed'
         ? t('common.completed')
-        : formatNumber(remainingInterest);
+        : formatMoney(remainingInterest, { whole: true });
 
   // Remaining principal after last actual payment (not simulated future)
   const remainingPrincipal =
@@ -548,7 +563,7 @@ const Loan: React.FC = () => {
       ? loanStatus === 'completed'
         ? t('common.completed')
         : t('loan.notStarted')
-      : formatNumber(remainingPrincipal);
+      : formatMoney(remainingPrincipal, { whole: true });
 
   const currentRate =
     loanStatus === 'pending' || !paydown
@@ -567,7 +582,7 @@ const Loan: React.FC = () => {
       ? t('loan.notStarted')
       : loanStatus === 'completed'
         ? t('common.completed')
-        : formatNumber(dailyInterest);
+        : formatMoney(dailyInterest);
 
   const iconTw = 'w-4 h-4 shrink-0 text-[var(--color-app-accent)]';
 
@@ -590,18 +605,15 @@ const Loan: React.FC = () => {
           </button>
         </div>
         {loan && (
-          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => setShowSimulate(true)}
-              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-white/55 hover:text-[var(--color-app-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-app-accent)]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-3.5 text-sm font-medium text-app-secondary transition-colors hover:border-[var(--color-border-accent)] hover:bg-white/[0.08] hover:text-[var(--color-app-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-app-accent)]"
             >
               <FiTrendingDown className="size-3.5 shrink-0" aria-hidden />
               <span>{t('simulate.openShort')}</span>
             </button>
-            <span className="text-white/20" aria-hidden>
-              ·
-            </span>
             <button
               type="button"
               onClick={() => {
@@ -613,7 +625,7 @@ const Loan: React.FC = () => {
                   },
                 });
               }}
-              className="inline-flex min-h-9 items-center gap-1.5 text-sm font-medium text-white/55 hover:text-[var(--color-app-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-app-accent)]"
+              className="inline-flex min-h-9 items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.05] px-3.5 text-sm font-medium text-app-secondary transition-colors hover:border-[var(--color-border-accent)] hover:bg-white/[0.08] hover:text-[var(--color-app-accent)] focus-visible:outline-2 focus-visible:outline-[var(--color-app-accent)]"
             >
               <FiZap className="size-3.5 shrink-0" aria-hidden />
               <span>{t('loan.askAiShort')}</span>
@@ -671,8 +683,8 @@ const Loan: React.FC = () => {
                 >
                   {m.percent}%
                 </div>
-                <div className="mt-0.5 text-[0.7rem] text-white/35 tabular-nums truncate">
-                  {m.date ?? t('loan.milestones.estimated')}
+                <div className="mt-0.5 text-[0.7rem] leading-tight text-white/45 tabular-nums">
+                  {m.date ? formatDate(m.date) : t('loan.milestones.estimated')}
                 </div>
               </div>
             ))}
@@ -685,7 +697,7 @@ const Loan: React.FC = () => {
           </span>
           <span className="inline-flex items-center gap-2">
             <FiClock className={iconTw} />
-            <span>{t('loan.daysRemaining')}: <strong className="text-white font-semibold">{daysRemainingDisplay}</strong></span>
+            <span>{t('loan.timeRemaining')}: <strong className="text-white font-semibold">{daysRemainingDisplay}</strong></span>
           </span>
         </div>
       </div>
@@ -733,7 +745,7 @@ const Loan: React.FC = () => {
                 {t('common.total')}
               </span>
               <span className="text-sm font-semibold text-white tabular-nums text-right">
-                {formatNumber(totalInstallments)}
+                {formatMoney(totalInstallments, { whole: true })}
               </span>
             </div>
             <div className="flex items-center justify-between py-3 px-4 border-b border-white/5">
@@ -788,7 +800,7 @@ const Loan: React.FC = () => {
                   {t('loan.currentLoanInterestPaid')}
                 </span>
                 <span className="text-sm font-semibold text-white tabular-nums text-right">
-                  {formatNumber(currentLoanInterestPaid)}
+                  {formatMoney(currentLoanInterestPaid, { whole: true })}
                 </span>
               </div>
             )}
@@ -799,7 +811,7 @@ const Loan: React.FC = () => {
                   {t('loan.currentLoanPrincipalPaid')}
                 </span>
                 <span className="text-sm font-semibold text-white tabular-nums text-right">
-                  {formatNumber(currentLoanPrincipalPaid)}
+                  {formatMoney(currentLoanPrincipalPaid, { whole: true })}
                 </span>
               </div>
             )}

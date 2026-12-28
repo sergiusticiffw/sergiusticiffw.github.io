@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { formatNumber, getLocale } from '@shared/utils/utils';
+import { formatMoney, getLocale } from '@shared/utils/utils';
 import { useLocalization } from '@shared/context/localization';
 import { useAuthState } from '@shared/context/context';
 import VaulDrawer from '@shared/components/VaulDrawer';
@@ -64,7 +64,7 @@ interface CalendarViewProps {
 
 const WEEKDAY_KEYS = [1, 2, 3, 4, 5, 6, 0] as const; // Monday-first
 
-/** Compact amount for tight calendar cells; drawer keeps full formatNumber. */
+/** Compact amount for tight calendar cells; drawer keeps full formatMoney. */
 function formatCalendarAmount(value: number): string {
   const abs = Math.abs(value);
   if (abs >= 1_000_000) {
@@ -75,7 +75,7 @@ function formatCalendarAmount(value: number): string {
     const n = value / 1000;
     return `${n.toFixed(n >= 100 ? 0 : 1).replace(/\.0$/, '')}k`;
   }
-  return formatNumber(value);
+  return formatMoney(value, { whole: true });
 }
 
 function toDateKey(year: number, monthIndex: number, day: number): string {
@@ -351,8 +351,8 @@ const CalendarView: React.FC<CalendarViewProps> = ({
               : t('common.transactions');
           const ariaLabel = agg
             ? agg.partnerOnly || agg.count <= 0
-              ? `${dateLabel}, ${formatNumber(agg.total)}`
-              : `${dateLabel}, ${formatNumber(agg.total)}, ${agg.count} ${txWord}`
+              ? `${dateLabel}, ${formatMoney(agg.total)}`
+              : `${dateLabel}, ${formatMoney(agg.total)}, ${agg.count} ${txWord}`
             : dateLabel;
 
           const classNames = [
@@ -385,6 +385,9 @@ const CalendarView: React.FC<CalendarViewProps> = ({
                 if (interactive) openDay(cell.key);
               }}
             >
+              {agg && partnerDays.has(cell.key) && (
+                <span className="calendar-partner-dot" aria-hidden />
+              )}
               <span className="calendar-day-number" aria-hidden>
                 {cell.day}
               </span>
@@ -404,6 +407,42 @@ const CalendarView: React.FC<CalendarViewProps> = ({
           );
         })}
       </div>
+
+      {variant === 'expense' && dayAggs.size > 0 && (
+        <div className="calendar-legend" aria-label={t('calendar.legend')}>
+          <span className="calendar-legend-item">
+            <span
+              className="calendar-legend-swatch"
+              style={{ background: 'var(--cal-low)' }}
+              aria-hidden
+            />
+            &lt;{formatCalendarAmount(tierThresholds.low)}
+          </span>
+          <span className="calendar-legend-item">
+            <span
+              className="calendar-legend-swatch"
+              style={{ background: 'var(--cal-medium)' }}
+              aria-hidden
+            />
+            {formatCalendarAmount(tierThresholds.low)}–
+            {formatCalendarAmount(tierThresholds.high)}
+          </span>
+          <span className="calendar-legend-item">
+            <span
+              className="calendar-legend-swatch"
+              style={{ background: 'var(--cal-high)' }}
+              aria-hidden
+            />
+            ≥{formatCalendarAmount(tierThresholds.high)}
+          </span>
+          {partnerDays.size > 0 && (
+            <span className="calendar-legend-item">
+              <span className="calendar-partner-dot" aria-hidden />
+              {t('calendar.partner')}
+            </span>
+          )}
+        </div>
+      )}
 
       {variant === 'expense' && (
         <div className="month-chart-wrapper mt-6 p-0">
@@ -441,7 +480,7 @@ const CalendarView: React.FC<CalendarViewProps> = ({
             <>
               {t('common.total')}:{' '}
               <strong>
-                {formatNumber(
+                {formatMoney(
                   selectedDayTotal ||
                     dayAggs.get(selectedDate!)?.total ||
                     0

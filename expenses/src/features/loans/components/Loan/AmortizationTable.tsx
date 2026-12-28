@@ -15,7 +15,7 @@ const tableFeaturesSet = tableFeatures({
   columnVisibilityFeature,
 });
 import { useLocalization } from '@shared/context/localization';
-import { formatNumber } from '@shared/utils/utils';
+import { formatNumber, formatMoney } from '@shared/utils/utils';
 
 interface PaymentLog {
   date: string;
@@ -228,9 +228,9 @@ const AmortizationTable: React.FC<AmortizationTableProps> = ({
         cell: (info) => {
           const row = info.row.original;
           if ('type' in row && row.type === 'annual_summary') {
-            return formatNumber(row.totalPaid);
+            return formatMoney(row.totalPaid);
           }
-          return formatNumber((row as PaymentLog).installment);
+          return formatMoney((row as PaymentLog).installment);
         },
       },
       {
@@ -241,9 +241,9 @@ const AmortizationTable: React.FC<AmortizationTableProps> = ({
         cell: (info) => {
           const row = info.row.original;
           if ('type' in row && row.type === 'annual_summary') {
-            return formatNumber(row.totalPrincipal);
+            return formatMoney(row.totalPrincipal);
           }
-          return formatNumber((row as PaymentLog).reduction);
+          return formatMoney((row as PaymentLog).reduction);
         },
       },
       {
@@ -254,9 +254,9 @@ const AmortizationTable: React.FC<AmortizationTableProps> = ({
         cell: (info) => {
           const row = info.row.original;
           if ('type' in row && row.type === 'annual_summary') {
-            return formatNumber(row.totalInterest);
+            return formatMoney(row.totalInterest);
           }
-          return formatNumber((row as PaymentLog).interest);
+          return formatMoney((row as PaymentLog).interest);
         },
       },
       {
@@ -267,7 +267,7 @@ const AmortizationTable: React.FC<AmortizationTableProps> = ({
         cell: (info) => {
           const row = info.row.original;
           if ('type' in row && row.type === 'annual_summary') return '-';
-          return formatNumber((row as PaymentLog).principal);
+          return formatMoney((row as PaymentLog).principal);
         },
       },
       {
@@ -278,9 +278,9 @@ const AmortizationTable: React.FC<AmortizationTableProps> = ({
         cell: (info) => {
           const row = info.row.original;
           if ('type' in row && row.type === 'annual_summary') {
-            return formatNumber(row.totalFees);
+            return formatMoney(row.totalFees);
           }
-          return formatNumber((row as PaymentLog).fee);
+          return formatMoney((row as PaymentLog).fee);
         },
       },
     ],

@@ -59,7 +59,14 @@ const MonthlyTotals = () => {
       }
     });
 
-  const seriesData = allMonths.map((month) => monthlyTotals[month] || 0);
+  const currentMonth = formatMonth(new Date());
+  const seriesData = allMonths.map((month) => ({
+    y: monthlyTotals[month] || 0,
+    color:
+      month === currentMonth
+        ? 'var(--color-app-accent)'
+        : 'color-mix(in srgb, var(--color-app-accent) 45%, transparent)',
+  }));
   const firstDayStr = raw[raw.length - 1]?.dt ?? '';
 
   const allTimeOptions: Highcharts.Options = useMemo(() => {
@@ -100,7 +107,7 @@ const MonthlyTotals = () => {
             ? categories.find((c) => c.value === category)?.label
             : t('charts.monthlyTotals'),
           data: seriesData,
-          colorByPoint: true,
+          color: 'var(--color-app-accent)',
           pointIntervalUnit: 'month',
           pointStart: Date.UTC(fd.getUTCFullYear(), fd.getMonth(), 1),
         },

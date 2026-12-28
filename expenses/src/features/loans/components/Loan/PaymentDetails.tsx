@@ -13,12 +13,7 @@ import {
   FiArrowUp,
   FiArrowDown,
 } from 'react-icons/fi';
-import {
-  deleteNode,
-  formatNumber,
-  getLocale,
-  processPayments,
-} from '@shared/utils/utils';
+import { deleteNode, getLocale, processPayments, formatMoney } from '@shared/utils/utils';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
 import { Loader } from '@shared/components/Common';
 import DeleteConfirmDrawer from '@shared/components/VaulDrawer/DeleteConfirmDrawer';
@@ -385,7 +380,7 @@ const PaymentDetails = (props) => {
                     </div>
 
                     <div className="text-lg font-bold text-white whitespace-nowrap pr-2 shrink-0 flex items-center gap-1">
-                      {formatNumber(payment.fpi)}
+                      {formatMoney(payment.fpi)}
                       <ItemSyncIndicator
                         status={isPending ? 'pending' : undefined}
                       />

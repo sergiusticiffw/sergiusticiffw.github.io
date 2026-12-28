@@ -3,7 +3,7 @@ import VaulDrawer from '@shared/components/VaulDrawer';
 import { useLocalization } from '@shared/context/localization';
 import { useLoan } from '@stores/loanStore';
 import { Switch } from '@shared/ui';
-import { formatNumber, getLocale, getLoanStatus } from '@shared/utils/utils';
+import { getLocale, getLoanStatus, formatMoney, formatDate } from '@shared/utils/utils';
 import type { ApiLoan, ApiPaymentItem, LoanPaymentsEntry } from '@shared/type/types';
 import {
   getLoanSimulator,
@@ -33,15 +33,11 @@ type LoanSimulateDrawerProps = {
 
 const EVERY_OPTIONS = [1, 3, 12] as const;
 
-const formatIsoDate = (iso: string | null | undefined, locale: string) => {
+const formatIsoDate = (iso: string | null | undefined, _locale: string) => {
   if (!iso) return '-';
   const date = new Date(`${iso}T00:00:00`);
   if (Number.isNaN(date.getTime())) return '-';
-  return date.toLocaleDateString(locale, {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
+  return formatDate(date);
 };
 
 const parseAmount = (raw: string) => {
@@ -745,13 +741,13 @@ const LoanSimulateDrawer = ({
                 : t('simulate.requiredOneTime')}
             </p>
             <p className="m-0 mt-1 text-lg font-semibold tabular-nums text-[var(--color-app-accent)]">
-              {formatNumber(finish.requiredAmount)}
+              {formatMoney(finish.requiredAmount)}
             </p>
             {finish.totalExtraPaid != null && finish.method === 'monthly_extra' && (
               <p className="m-0 mt-2 text-xs text-app-muted">
                 {t('simulate.totalExtraPaid')}:{' '}
                 <span className="tabular-nums text-app-primary">
-                  {formatNumber(finish.totalExtraPaid)}
+                  {formatMoney(finish.totalExtraPaid)}
                 </span>
               </p>
             )}
@@ -773,7 +769,7 @@ const LoanSimulateDrawer = ({
                 {t('simulate.totalExtraPaid')}
               </p>
               <p className="m-0 mt-1 tabular-nums text-app-primary">
-                {formatNumber(recurring.totalExtraPaid)}
+                {formatMoney(recurring.totalExtraPaid)}
               </p>
             </div>
           </div>
@@ -785,19 +781,19 @@ const LoanSimulateDrawer = ({
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <p className="m-0 text-xs text-app-muted">{t('simulate.progressBar')}</p>
                 <p className="m-0 mt-1 text-lg font-semibold tabular-nums text-[var(--color-app-accent)]">
-                  {formatNumber(progressPoint.progressPercent)}%
+                  {formatMoney(progressPoint.progressPercent)}%
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <p className="m-0 text-xs text-app-muted">{t('simulate.principalRepaid')}</p>
                 <p className="m-0 mt-1 text-lg font-semibold tabular-nums text-app-primary">
-                  {formatNumber(progressPoint.principalRepaidPercent)}%
+                  {formatMoney(progressPoint.principalRepaidPercent)}%
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <p className="m-0 text-xs text-app-muted">{t('simulate.remainingPrincipal')}</p>
                 <p className="m-0 mt-1 tabular-nums text-app-primary">
-                  {formatNumber(progressPoint.remainingPrincipal)}
+                  {formatMoney(progressPoint.remainingPrincipal)}
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
@@ -809,13 +805,13 @@ const LoanSimulateDrawer = ({
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <p className="m-0 text-xs text-app-muted">{t('simulate.remainingInterest')}</p>
                 <p className="m-0 mt-1 tabular-nums text-app-primary">
-                  {formatNumber(progressPoint.remainingInterest)}
+                  {formatMoney(progressPoint.remainingInterest)}
                 </p>
               </div>
               <div className="rounded-xl border border-white/10 bg-white/5 px-3 py-2">
                 <p className="m-0 text-xs text-app-muted">{t('simulate.dailyInterest')}</p>
                 <p className="m-0 mt-1 tabular-nums text-app-primary">
-                  {formatNumber(progressPoint.dailyInterest)}
+                  {formatMoney(progressPoint.dailyInterest)}
                 </p>
               </div>
             </div>
@@ -838,10 +834,10 @@ const LoanSimulateDrawer = ({
                 {t('simulate.totalInterest')}
               </span>
               <span className="text-right tabular-nums text-app-primary">
-                {formatNumber(metrics.baseline.totalInterest)}
+                {formatMoney(metrics.baseline.totalInterest)}
               </span>
               <span className="text-right tabular-nums text-app-primary">
-                {formatNumber(metrics.scenario.totalInterest)}
+                {formatMoney(metrics.scenario.totalInterest)}
               </span>
 
               <span className="text-app-secondary">
@@ -858,11 +854,11 @@ const LoanSimulateDrawer = ({
                 {t('simulate.nextInstallment')}
               </span>
               <span className="text-right tabular-nums text-app-primary">
-                {metrics.baseNext != null ? formatNumber(metrics.baseNext) : '-'}
+                {metrics.baseNext != null ? formatMoney(metrics.baseNext) : '-'}
               </span>
               <span className="text-right tabular-nums text-app-primary">
                 {metrics.scenarioNext != null
-                  ? formatNumber(metrics.scenarioNext)
+                  ? formatMoney(metrics.scenarioNext)
                   : '-'}
               </span>
             </div>
@@ -874,7 +870,7 @@ const LoanSimulateDrawer = ({
                     {t('simulate.interestSaved')}:{' '}
                   </span>
                   <strong className="tabular-nums text-[var(--color-app-accent)]">
-                    {formatNumber(metrics.interestSaved)}
+                    {formatMoney(metrics.interestSaved)}
                   </strong>
                 </div>
               )}
@@ -894,7 +890,7 @@ const LoanSimulateDrawer = ({
                     {t('simulate.interestIncrease')}:{' '}
                   </span>
                   <strong className="tabular-nums text-rose-300">
-                    {formatNumber(rateResult.interestChange)}
+                    {formatMoney(rateResult.interestChange)}
                   </strong>
                 </div>
               )}
@@ -913,7 +909,7 @@ const LoanSimulateDrawer = ({
                       }`}
                     >
                       {rateResult.installmentChange > 0 ? '+' : ''}
-                      {formatNumber(rateResult.installmentChange)}
+                      {formatMoney(rateResult.installmentChange)}
                     </strong>
                   </div>
                 )}
@@ -931,7 +927,7 @@ const LoanSimulateDrawer = ({
                           : 'text-rose-300'
                       }`}
                     >
-                      {formatNumber(rateResult.netSaving)}
+                      {formatMoney(rateResult.netSaving)}
                     </strong>
                     {rateResult.breakEvenMonths != null && (
                       <span className="ml-2 text-xs text-app-muted">
@@ -968,8 +964,8 @@ const LoanSimulateDrawer = ({
                       ) : null}
                     </p>
                     <p className="m-0 mt-0.5 text-xs text-app-muted">
-                      {formatNumber(row.rate)}% · {t('simulate.balance')}:{' '}
-                      {formatNumber(row.balance)}
+                      {formatMoney(row.rate)}% · {t('simulate.balance')}:{' '}
+                      {formatMoney(row.balance)}
                     </p>
                   </div>
                   {index === 0 && (
@@ -984,7 +980,7 @@ const LoanSimulateDrawer = ({
                       {t('simulate.interestSaved')}
                     </span>
                     <p className="m-0 tabular-nums text-app-primary">
-                      {formatNumber(row.interestSavedTerm)}
+                      {formatMoney(row.interestSavedTerm)}
                     </p>
                   </div>
                   <div>
@@ -1000,7 +996,7 @@ const LoanSimulateDrawer = ({
                       {t('simulate.installmentDrop')}
                     </span>
                     <p className="m-0 tabular-nums text-app-primary">
-                      {formatNumber(row.installmentDrop)}
+                      {formatMoney(row.installmentDrop)}
                     </p>
                   </div>
                   <div>
@@ -1016,7 +1012,7 @@ const LoanSimulateDrawer = ({
                       {t('simulate.progressBar')}
                     </span>
                     <p className="m-0 tabular-nums text-app-primary">
-                      {formatNumber(row.progressBar)}%
+                      {formatMoney(row.progressBar)}%
                     </p>
                   </div>
                   <div>
@@ -1024,7 +1020,7 @@ const LoanSimulateDrawer = ({
                       {t('simulate.principalRepaid')}
                     </span>
                     <p className="m-0 tabular-nums text-app-primary">
-                      {formatNumber(row.principalRepaid)}%
+                      {formatMoney(row.principalRepaid)}%
                     </p>
                   </div>
                 </div>

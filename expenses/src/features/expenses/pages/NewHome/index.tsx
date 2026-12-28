@@ -8,7 +8,7 @@ import { useChartsThemeSync } from '@shared/context/highcharts';
 import {
   buildNavigableMonths,
   deleteNode,
-  formatNumber,
+  formatMoney,
   hasTag,
   parseMonthString,
 } from '@shared/utils/utils';
@@ -32,12 +32,10 @@ import VaulDrawer from '@shared/components/VaulDrawer';
 import TransactionForm from '@features/expenses/components/TransactionForm';
 import {
   Loader,
-  LoadingSpinner,
   DeleteConfirmDrawer,
   NoData,
-  StatCard,
-  StatsGrid,
 } from '@shared/components/Common';
+import PageSkeleton from '@shared/components/Common/Skeleton';
 import { PAGE_CONTAINER_CLASS, BTN_SUBMIT_CLASS, FAB_CLASS } from '@shared/utils/layoutClasses';
 import { IconButton, cn } from '@shared/ui';
 import {
@@ -566,7 +564,7 @@ const NewHome = () => {
       </VaulDrawer>
 
       {loading ? (
-        <LoadingSpinner />
+        <PageSkeleton />
       ) : noData ? (
         <NoData
           icon={<FiDollarSign />}
@@ -587,7 +585,7 @@ const NewHome = () => {
                 label={
                   isCurrentMonth ? t('home.spentThisMonth') : t('ux.spent')
                 }
-                amount={formatNumber(displayTotal)}
+                amount={formatMoney(displayTotal, { whole: true })}
                 deltaLabel={
                   deltaPct != null
                     ? `${Number(deltaPct) >= 0 ? '+' : ''}${deltaPct}% ${deltaSuffix}`
@@ -601,34 +599,25 @@ const NewHome = () => {
                     ? `${daysLeft} ${t('home.daysLeft')}`
                     : undefined
                 }
+                // Income/Net are month totals — hide while expense filters are on
+                // so they are not read as filtered savings.
+                balance={
+                  hasFilters
+                    ? undefined
+                    : {
+                        incomeLabel: t('common.income'),
+                        income: formatMoney(displayIncome, { whole: true }),
+                        netLabel: t('ux.net'),
+                        net: `${Math.round(displayProfit) > 0 ? '+' : ''}${formatMoney(displayProfit, { whole: true })}`,
+                        netNegative: displayProfit < 0,
+                        netHint:
+                          displayIncome > 0
+                            ? `${Math.round((displayProfit / displayIncome) * 100)}% ${t('home.saved')}`
+                            : undefined,
+                      }
+                }
               />
             </div>
-
-            {/* Income/Net are month totals — hide while expense filters are on
-                so they are not read as filtered savings. */}
-            {!hasFilters ? (
-              <StatsGrid
-                columns={2}
-                filtered={false}
-                className="gap-2 mb-4 sm:gap-2"
-              >
-                <StatCard
-                  value={formatNumber(displayIncome)}
-                  label={t('common.income')}
-                />
-                <StatCard
-                  value={`${displayProfit > 0 ? '+' : ''}${formatNumber(displayProfit)}`}
-                  label={t('ux.net')}
-                  labelHidden
-                  tone={displayProfit < 0 ? 'negative' : undefined}
-                  hint={
-                    displayIncome > 0
-                      ? `${t('ux.savingsRate')} ${Math.round((displayProfit / displayIncome) * 100)}%`
-                      : undefined
-                  }
-                />
-              </StatsGrid>
-            ) : null}
 
             <BudgetRings monthLabel={currentMonth} visible={!hasFilters} />
 

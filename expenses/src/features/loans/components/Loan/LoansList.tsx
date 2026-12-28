@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { formatNumber } from '@shared/utils/utils';
+import { formatDate, formatMoney } from '@shared/utils/utils';
+import { Skeleton } from '@shared/components/Common/Skeleton';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import { useLocalization } from '@shared/context/localization';
 import { FiEdit2, FiTrash2, FiChevronDown, FiChevronUp } from 'react-icons/fi';
@@ -15,6 +16,12 @@ export interface LoanAmounts {
   total: number | null;
 }
 
+export interface NextInstallment {
+  date: string;
+  installment: number;
+  isOverdue: boolean;
+}
+
 interface LoansListProps {
   loans: ApiLoan[];
   onEdit: (id: string) => void;
@@ -23,6 +30,8 @@ interface LoansListProps {
   getStatusText: (status: string) => string;
   getProgress: (loan: ApiLoan) => number;
   getAmounts?: (loan: ApiLoan) => LoanAmounts;
+  /** Missing key means the schedule is still being computed. */
+  nextInstallments?: Record<string, NextInstallment | null>;
   pendingSyncIds?: Record<string, true>;
 }
 
@@ -50,6 +59,7 @@ const LoansList: React.FC<LoansListProps> = ({
   getStatusText,
   getProgress,
   getAmounts,
+  nextInstallments,
   pendingSyncIds,
 }) => {
   const listRef = useRef<HTMLDivElement>(null);
@@ -85,6 +95,9 @@ const LoansList: React.FC<LoansListProps> = ({
     const statusStyles = getStatusStyles(statusKey);
     const progressRounded = Math.round(getProgress(loan));
     const amounts = getAmounts?.(loan);
+    const next = nextInstallments?.[loan.id];
+    const nextPending =
+      status === 'active' && !!nextInstallments && !(loan.id in nextInstallments);
 
     const isThisItemSwiped = swipedItemId === loan.id;
     const isPending =
@@ -155,7 +168,7 @@ const LoansList: React.FC<LoansListProps> = ({
                 {t('loans.principal')}
               </p>
               <div className="text-[1.4rem] font-bold text-app-primary tabular-nums leading-tight">
-                {formatNumber(loan.fp ?? '')}
+                {formatMoney(loan.fp ?? '', { whole: true })}
               </div>
             </div>
 
@@ -193,15 +206,40 @@ const LoansList: React.FC<LoansListProps> = ({
                 <p className="m-0 text-caption text-app-muted tabular-nums">
                   {t('loans.paid')}{' '}
                   <span className="text-app-secondary font-medium">
-                    {formatNumber(amounts.paid ?? 0)}
+                    {formatMoney(amounts.paid ?? 0, { whole: true })}
                   </span>
                   {' · '}
                   {t('loans.remaining')}{' '}
                   <span className="text-app-secondary font-medium">
-                    {formatNumber(amounts.remaining)}
+                    {formatMoney(amounts.remaining, { whole: true })}
                   </span>
                 </p>
               )
+            )}
+            {status === 'active' && (next || nextPending) && (
+              <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/[0.07] pt-2.5 text-caption">
+                {next ? (
+                  <>
+                    <span className="min-w-0 text-app-muted">
+                      {t('loans.nextDue')}{' '}
+                      <span
+                        className={`font-medium ${
+                          next.isOverdue
+                            ? 'text-[var(--color-expense)]'
+                            : 'text-app-secondary'
+                        }`}
+                      >
+                        {formatDate(next.date)}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-sm font-semibold tabular-nums text-app-primary">
+                      {formatMoney(next.installment)}
+                    </span>
+                  </>
+                ) : (
+                  <Skeleton className="h-4 w-full" />
+                )}
+              </div>
             )}
             <ItemSyncIndicator status={isPending ? 'pending' : undefined} />
           </div>

@@ -8,7 +8,7 @@ import { useLocalization } from '@shared/context/localization';
 import { useHorizontalMonthSwipe } from '@shared/hooks/useHorizontalMonthSwipe';
 import { IconButton } from '@shared/ui';
 import { getCategoryColor } from '@shared/ui/CategoryIcon';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import { getCategories } from '@shared/utils/constants';
 import type { TransactionOrIncomeItem } from '@shared/type/types';
 import { getAiItems } from '../../../../ai/data';
@@ -239,7 +239,7 @@ const FamilySharedSpend: React.FC<FamilySharedSpendProps> = ({
             {loading && rows.length === 0
               ? t('family.totalsLoading')
               : rows.length > 0
-                ? `${formatNumber(total)} ${currency} · ${t('family.totalsSpent')} · ${formatNumber(avgDaily)} ${currency} ${t('family.totalsAvgDay')}`
+                ? `${formatMoney(total)} ${currency} · ${t('family.totalsSpent')} · ${formatMoney(avgDaily)} ${currency} ${t('family.totalsAvgDay')}`
                 : hasShared
                   ? t('family.totalsEmpty')
                   : t('family.totalsNoShared')}

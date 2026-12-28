@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import { useLocalization } from '@shared/context/localization';
 import { useSettingsCurrency } from '@stores/settingsStore';
 import { getCategoryColor } from '@shared/ui/CategoryIcon';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import { getCategories } from '@shared/utils/constants';
 import { getDataProviderKind } from '../../../../data';
 import { labelToMonthKey } from '../../budgets/model';
@@ -86,7 +86,7 @@ const FamilyIncomeShare: React.FC<FamilyIncomeShareProps> = ({
             {loading && rows.length === 0
               ? t('family.totalsLoading')
               : rows.length > 0
-                ? `${formatNumber(total)} ${currency} · ${t('family.incomeSpent')}`
+                ? `${formatMoney(total)} ${currency} · ${t('family.incomeSpent')}`
                 : t('family.incomeEmpty')}
           </p>
         </div>

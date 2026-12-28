@@ -121,6 +121,12 @@
  * Solid cell fills — palette from reference:
  * green #00b048 · amber #e0a000 · red #d00010 · blue #5080d8
  */
+.calendar-view-component {
+  --cal-low: #00b048;
+  --cal-medium: #e0a000;
+  --cal-high: #d00010;
+  --cal-partner: #5080d8;
+}
 .calendar-day--heatmap.calendar-day--tier-low {
   background: #00b048;
   color: #0a0a0a;
@@ -140,6 +146,46 @@
 .calendar-day--heatmap.calendar-day--partner {
   background: #5080d8;
   color: #ffffff;
+}
+
+.calendar-partner-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 9999px;
+  background: var(--cal-partner);
+  flex-shrink: 0;
+}
+.calendar-day > .calendar-partner-dot {
+  position: absolute;
+  top: 0.4rem;
+  left: 0.35rem;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.9);
+}
+
+.calendar-legend {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7rem;
+  margin-top: 0.75rem;
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
+  font-variant-numeric: tabular-nums;
+}
+.calendar-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.calendar-legend-swatch {
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  flex-shrink: 0;
 }
 
 .calendar-day-meta {

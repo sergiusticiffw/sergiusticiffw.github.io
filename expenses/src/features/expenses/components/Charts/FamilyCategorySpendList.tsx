@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { FiChevronDown } from 'react-icons/fi';
 import { useLocalization } from '@shared/context/localization';
 import { cn } from '@shared/ui';
-import { formatNumber } from '@shared/utils/utils';
+import { formatMoney } from '@shared/utils/utils';
 import type { FamilyCategoryMemberTotal, HouseholdMember } from '../../../../data';
 import type { AiItem } from '../../../../ai/data';
 import {
@@ -128,7 +128,7 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
                   />
                 </span>
                 <span className="shrink-0 text-[0.95rem] font-medium tabular-nums text-white">
-                  {formatNumber(row.amount)}
+                  {formatMoney(row.amount)}
                   <span className="font-normal text-white/40">
                     {` · ${Math.round(pct)}%`}
                   </span>
@@ -176,7 +176,7 @@ const FamilyCategorySpendList: React.FC<FamilyCategorySpendListProps> = ({
                               {member.label}
                             </span>
                             <span className="shrink-0 text-xs font-semibold tabular-nums text-white">
-                              {formatNumber(member.amount)}
+                              {formatMoney(member.amount)}
                               <span className="font-normal text-white/40">
                                 {` · ${Math.round(memberPct)}%`}
                               </span>

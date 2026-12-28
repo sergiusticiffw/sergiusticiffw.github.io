@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  formatNumber,
+  formatDate,
+  formatMoney,
   getLocale,
   getSuggestionTranslationKey,
 } from '@shared/utils/utils';
@@ -12,6 +13,7 @@ import { useTagCatalog } from '../../../tags/store';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
+import { localTodayString } from '@shared/utils/localDate';
 import { CategoryIcon, cn } from '@shared/ui';
 import {
   FiEdit2,
@@ -161,6 +163,8 @@ function TransactionsList({
   const desktopActionBtn =
     'p-1.5 rounded-md text-app-muted/70 hover:text-app-primary hover:bg-app-surface-hover transition-colors [&_svg]:w-4 [&_svg]:h-4';
 
+  const today = localTodayString();
+
   const renderRow = (transaction: TransactionRow) => {
     const date = new Date(transaction.dt);
     const day = date.getDate();
@@ -174,6 +178,9 @@ function TransactionsList({
       !!pendingSyncIds?.[transaction.id] ||
       (typeof transaction.id === 'string' && transaction.id.startsWith('temp_'));
     const changeType = changedItems[transaction.id]?.type;
+    const scheduled =
+      variant !== 'payment' &&
+      String(transaction.dt ?? '').slice(0, 10) > today;
 
     const amountClass =
       variant === 'income'
@@ -187,7 +194,7 @@ function TransactionsList({
       <div
         key={transaction.id}
         className={cn(
-          'relative w-full rounded-2xl overflow-visible',
+          'relative w-full overflow-hidden',
           transaction.simulated && 'border-l-4 border-l-[#ff9800]',
           changeType === 'new' &&
             'animate-[slideIn_var(--duration-base)_ease-out] motion-safe',
@@ -199,7 +206,7 @@ function TransactionsList({
           <div
             data-swipe-actions
             className={cn(
-              'absolute inset-0 flex items-center justify-between pointer-events-none z-[1] rounded-2xl opacity-0 transition-opacity duration-200',
+              'absolute inset-0 flex items-center justify-between pointer-events-none z-[1] opacity-0 transition-opacity duration-200',
               isThisItemSwiped &&
                 (deleteVisible || editVisible) &&
                 'opacity-100'
@@ -222,10 +229,9 @@ function TransactionsList({
         <div
           data-id={transaction.id}
           className={cn(
-            'bg-app-surface border border-white/8 rounded-2xl flex items-start gap-3 cursor-pointer transition-[background-color,border-color,box-shadow] duration-200 relative z-[1] w-full touch-pan-y',
-            'shadow-[0_8px_28px_rgba(0,0,0,0.28)]',
-            'hover:bg-app-surface-hover hover:border-[var(--color-border-accent)] hover:shadow-[0_10px_32px_rgba(0,0,0,0.34)] active:scale-[0.99] motion-safe',
-            'p-3 sm:p-4'
+            'bg-[color-mix(in_srgb,white_6.5%,var(--color-app-bg))] flex items-start gap-3 cursor-pointer transition-[background-color] duration-200 relative z-[1] w-full touch-pan-y',
+            'hover:bg-[color-mix(in_srgb,white_10%,var(--color-app-bg))] motion-safe',
+            'px-3 py-2.5 sm:px-4 sm:py-3'
           )}
           style={{ touchAction: 'pan-y pan-x pinch-zoom' }}
           // Tap a row to open it (edit also offers delete); swipe stays a shortcut.
@@ -304,6 +310,11 @@ function TransactionsList({
                     }}
                   />
                 </div>
+                {scheduled && (
+                  <span className="mt-1.5 inline-flex items-center rounded-full border border-[var(--color-border-accent)] bg-[color-mix(in_srgb,var(--color-app-accent)_14%,transparent)] px-2 py-0.5 text-[0.68rem] font-semibold text-[var(--color-app-accent)]">
+                    {t('income.scheduled')}
+                  </span>
+                )}
               </>
             )}
           </div>
@@ -316,10 +327,12 @@ function TransactionsList({
                 amountClass
               )}
             >
-              {amountPrefix != null && (
-                <span aria-hidden>{amountPrefix}</span>
-              )}
-              {formatNumber(transaction.sum)}
+              <span>
+                {amountPrefix != null && (
+                  <span aria-hidden>{amountPrefix}</span>
+                )}
+                {formatMoney(transaction.sum)}
+              </span>
               {isPending && <ItemSyncIndicator status="pending" />}
             </div>
           </div>
@@ -405,16 +418,13 @@ function TransactionsList({
       )}
 
       {dayKeys.map((dayKey) => (
-        <div key={dayKey || 'all'} className="mb-3">
+        <div key={dayKey || 'all'} className="mb-2">
           {showDayGroups && dayKey && !hideDateHeader && (
             <h3 className="text-micro text-app-muted mb-1.5 px-1 sticky top-0 bg-[var(--color-app-bg)]/95 py-1 z-[2] backdrop-blur-sm">
-              {new Date(dayKey + 'T12:00:00').toLocaleDateString(
-                getLocale(language),
-                { weekday: 'long', day: 'numeric', month: 'long' }
-              )}
+              {formatDate(dayKey, { weekday: true })}
             </h3>
           )}
-          <div className="flex flex-col gap-1.5">
+          <div className="flex flex-col divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/8 bg-[var(--color-app-bg)]">
             {(grouped[dayKey] ?? []).map(renderRow)}
           </div>
         </div>

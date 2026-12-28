@@ -12,9 +12,13 @@ const PageHeader: React.FC<PageHeaderProps> = ({
   className = '',
 }) => {
   return (
-    <div className={`text-center mb-6 pt-6 ${className}`}>
-      <h1 className="text-3xl font-bold m-0 mb-2 text-white">{title}</h1>
-      {subtitle && <p className="text-[0.95rem] text-white/50 m-0">{subtitle}</p>}
+    <div className={`mb-5 pt-4 flex flex-col items-stretch ${className}`}>
+      <h1 className="m-0 text-2xl font-bold tracking-tight text-white text-left">
+        {title}
+      </h1>
+      {subtitle && (
+        <p className="m-0 mt-1 text-sm text-white/50 text-left">{subtitle}</p>
+      )}
     </div>
   );
 };

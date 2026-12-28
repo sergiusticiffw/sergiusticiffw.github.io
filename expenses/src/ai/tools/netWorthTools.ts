@@ -23,7 +23,7 @@ const ASSET_COLUMNS = 'name|kind|value';
 const LOAN_COLUMNS = 'name|status|remainingPrincipal|remainingInterest|totalLeft';
 
 const FORMULA =
-  'netWorth = assets - liabilities. assets = custom assets (+ emergency fund when Goals is enabled). liabilities = remaining principal + remaining interest of every unfinished loan.';
+  'netWorth = assets - liabilities. assets = custom assets (+ emergency fund when Goals is enabled). liabilities = remaining principal of every unfinished loan (remaining interest is added only when the user enabled "Include future interest").';
 
 /** Asset names are free text the user typed, so they follow the description-sharing setting. */
 const assetName = (name: string, kind: string, share: boolean) =>
@@ -77,7 +77,7 @@ export const formatNetWorthSummary = (
         ? `emergency fund ${round(snapshot.emergencyFund)}, `
         : 'emergency fund not counted because Goals is off, '
     }custom assets ${round(snapshot.customAssetsTotal)} in ${snapshot.customAssets.length} item${snapshot.customAssets.length === 1 ? '' : 's'})`,
-    `liabilities ${round(snapshot.liabilities)} (remaining loan principal + interest)`,
+    `liabilities ${round(snapshot.liabilities)} (${snapshot.includeFutureInterest ? 'remaining loan principal + interest' : 'remaining loan principal'})`,
   ];
   const lines = [
     'NET WORTH',
