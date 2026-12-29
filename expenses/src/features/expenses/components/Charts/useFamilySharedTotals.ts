@@ -24,8 +24,6 @@ type SharedSnapshot = {
   household: Household | null;
   familyItems: AiItem[];
   memberTotals: FamilyCategoryMemberTotal[];
-  incomeItems: AiItem[];
-  incomeMemberTotals: FamilyCategoryMemberTotal[];
   tagTotals: FamilyTagTotal[];
   tagMemberTotals: FamilyTagMemberTotal[];
   tagRpcOk: boolean;
@@ -50,8 +48,6 @@ const loadFamilySharedTotals = async (
       household: null,
       familyItems: [],
       memberTotals: [],
-      incomeItems: [],
-      incomeMemberTotals: [],
       tagTotals: [],
       tagMemberTotals: [],
       tagRpcOk: false,
@@ -72,8 +68,6 @@ const loadFamilySharedTotals = async (
       household,
       familyItems: local,
       memberTotals: [],
-      incomeItems: [],
-      incomeMemberTotals: [],
       tagTotals: [],
       tagMemberTotals: [],
       tagRpcOk: false,
@@ -85,15 +79,11 @@ const loadFamilySharedTotals = async (
   const [
     totalsResult,
     memberResult,
-    incomeResult,
-    incomeMemberResult,
     tagResult,
     tagMemberResult,
   ] = await Promise.all([
     api.listFamilyCategoryTotals(),
     api.listFamilyCategoryMemberTotals(),
-    api.listFamilyIncomeTotals(),
-    api.listFamilyIncomeMemberTotals(),
     api.listFamilyTagTotals(),
     api.listFamilyTagMemberTotals(),
   ]);
@@ -129,19 +119,6 @@ const loadFamilySharedTotals = async (
       ? memberResult.data
       : [];
 
-  const incomeItems =
-    incomeResult.success && incomeResult.data
-      ? totalsToAiItems(incomeResult.data).map((item) => ({
-          ...item,
-          kind: 'income' as const,
-        }))
-      : [];
-
-  const incomeMemberTotals =
-    incomeMemberResult.success && incomeMemberResult.data
-      ? incomeMemberResult.data
-      : [];
-
   const tagRpcOk = totalsSource === 'rpc' && !!tagResult.success;
   const tagTotals = tagRpcOk && tagResult.data ? tagResult.data : [];
   const tagMemberTotals =
@@ -153,8 +130,6 @@ const loadFamilySharedTotals = async (
     household,
     familyItems,
     memberTotals,
-    incomeItems,
-    incomeMemberTotals,
     tagTotals,
     tagMemberTotals,
     tagRpcOk,
@@ -167,8 +142,6 @@ export type UseFamilySharedTotalsResult = {
   household: Household | null;
   familyItems: AiItem[];
   memberTotals: FamilyCategoryMemberTotal[];
-  incomeItems: AiItem[];
-  incomeMemberTotals: FamilyCategoryMemberTotal[];
   tagTotals: FamilyTagTotal[];
   tagMemberTotals: FamilyTagMemberTotal[];
   tagRpcOk: boolean;
@@ -197,12 +170,6 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
   const [memberTotals, setMemberTotals] = useState<FamilyCategoryMemberTotal[]>(
     cached?.memberTotals ?? []
   );
-  const [incomeItems, setIncomeItems] = useState<AiItem[]>(
-    cached?.incomeItems ?? []
-  );
-  const [incomeMemberTotals, setIncomeMemberTotals] = useState<
-    FamilyCategoryMemberTotal[]
-  >(cached?.incomeMemberTotals ?? []);
   const [tagTotals, setTagTotals] = useState<FamilyTagTotal[]>(
     cached?.tagTotals ?? []
   );
@@ -226,8 +193,6 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
       setHousehold(null);
       setFamilyItems([]);
       setMemberTotals([]);
-      setIncomeItems([]);
-      setIncomeMemberTotals([]);
       setTagTotals([]);
       setTagMemberTotals([]);
       setTagRpcOk(false);
@@ -243,8 +208,6 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
       setHousehold(snapshot.household);
       setFamilyItems(snapshot.familyItems);
       setMemberTotals(snapshot.memberTotals);
-      setIncomeItems(snapshot.incomeItems);
-      setIncomeMemberTotals(snapshot.incomeMemberTotals);
       setTagTotals(snapshot.tagTotals);
       setTagMemberTotals(snapshot.tagMemberTotals);
       setTagRpcOk(snapshot.tagRpcOk);
@@ -296,8 +259,6 @@ export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
     household,
     familyItems,
     memberTotals,
-    incomeItems,
-    incomeMemberTotals,
     tagTotals,
     tagMemberTotals,
     tagRpcOk,
