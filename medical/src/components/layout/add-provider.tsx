@@ -1,9 +1,9 @@
 "use client";
 
 import { Activity, CalendarPlus, ChevronRight, FilePlus2, type LucideIcon } from "lucide-react";
-import { usePathname } from "next/navigation";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
 
+import { usePagePersonId } from "@/components/layout/page-person";
 import { HealthEntryDialog, type HealthEntry } from "@/components/profiles/health-entry-dialog";
 import { CaptureDialog } from "@/components/profiles/profile-entries";
 import { Avatar } from "@/components/ui/avatar";
@@ -36,7 +36,7 @@ export function AddProvider({
   canConnectDrive: boolean;
   children: ReactNode;
 }) {
-  const pathname = usePathname();
+  const pagePersonId = usePagePersonId();
   const [open, setOpen] = useState(false);
   const [personId, setPersonId] = useState<string | null>(null);
   const [wanted, setWanted] = useState<AddKind | null>(null);
@@ -49,9 +49,8 @@ export function AddProvider({
 
   const launch = useCallback(
     (kind?: AddKind) => {
-      const onPage = pathname.match(/^\/profiles\/([^/]+)/)?.[1];
       const preset =
-        people.find((person) => person.id === onPage) ??
+        people.find((person) => person.id === pagePersonId) ??
         (people.length === 1 ? people[0] : undefined);
       if (kind && preset) {
         start(kind, preset);
@@ -61,7 +60,7 @@ export function AddProvider({
       setWanted(kind ?? null);
       setOpen(true);
     },
-    [pathname, people, start],
+    [pagePersonId, people, start],
   );
 
   const person = people.find((item) => item.id === personId) ?? null;

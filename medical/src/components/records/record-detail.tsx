@@ -13,7 +13,6 @@ import { LabRowsEditor } from "@/components/profiles/lab-rows-editor";
 import { CategoryIcon } from "@/components/records/category-icon";
 import { ShareFilesButton } from "@/components/records/share-files-button";
 import { SourceBadge } from "@/components/records/source-badge";
-import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { DisclosureChevron } from "@/components/ui/disclosure-chevron";
 import { FormDialog } from "@/components/ui/form-dialog";
@@ -24,8 +23,6 @@ import { parseRecordCategory } from "@/lib/record-category";
 import type { FamilyRecord } from "@/lib/records";
 import { foldText } from "@/lib/timeline";
 import type { LabDraft } from "@/lib/validation/extraction";
-
-const LONG_TEXT = 700;
 
 function RecordText({ text }: { text: string }) {
   const [reveal, setReveal] = useState(false);
@@ -188,7 +185,7 @@ export function RecordDetail({
     record.recommendations && !body.includes(record.recommendations)
       ? record.recommendations
       : null;
-  const collapse = record.kind === "document" && body.length > LONG_TEXT;
+  const collapse = record.kind === "document" && Boolean(record.editBody);
   const showLabs = labs.length > 0 || (canEdit && record.kind === "document" && category === "Analiză");
 
   return (
@@ -217,17 +214,7 @@ export function RecordDetail({
           ) : null}
         </div>
         <h1 className="text-2xl font-semibold tracking-tight break-words">{record.title}</h1>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link
-            href={`/profiles/${record.profileId}`}
-            aria-label={`Înregistrare a persoanei ${record.profileName}. Deschide profilul`}
-            className="flex min-h-11 w-fit max-w-full items-center gap-2 rounded-full border bg-card py-1 pr-4 pl-1 text-sm font-medium hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-          >
-            <Avatar name={record.profileName} size="sm" />
-            <span className="truncate">{record.profileName}</span>
-          </Link>
-          <SourceBadge source={record.kind === "document" ? "document" : "manual"} showHint />
-        </div>
+        <SourceBadge source={record.kind === "document" ? "document" : "manual"} showHint />
       </header>
 
       {record.doctorName || record.clinicName || record.specialty ? (

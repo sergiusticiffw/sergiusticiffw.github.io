@@ -4,11 +4,10 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 
+import { usePagePersonId } from "@/components/layout/page-person";
 import { Avatar } from "@/components/ui/avatar";
 
 export type SwitcherPerson = { id: string; display_name: string };
-
-const PROFILE_PATH = /^\/profiles\/([0-9a-f-]{36})(?:\/|$)/i;
 
 /**
  * Header chip that always names the person whose records are on screen and
@@ -24,7 +23,7 @@ export function PersonSwitcher({ people }: { people: SwitcherPerson[] }) {
   const open = openPath === pathname;
   const setOpen = (next: boolean) => setOpenPath(next ? pathname : null);
 
-  const currentId = pathname.match(PROFILE_PATH)?.[1]?.toLowerCase() ?? null;
+  const currentId = usePagePersonId();
   const current = currentId
     ? people.find((person) => person.id.toLowerCase() === currentId)
     : undefined;

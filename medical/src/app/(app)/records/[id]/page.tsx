@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { BackLink } from "@/components/layout/back-link";
 import { PageFallback } from "@/components/layout/page-fallback";
+import { PagePersonMarker } from "@/components/layout/page-person";
 import { RecordDetail } from "@/components/records/record-detail";
 import { getPageFamilyAccess, requireProfileWriter } from "@/lib/auth";
 import { loadFamilyRecord } from "@/lib/records";
@@ -61,9 +62,12 @@ async function RecordSection({
 
   const writer = await requireProfileWriter(loaded.record.profileId);
   return (
-    <RecordDetail
-      record={loaded.record}
-      canEdit={Boolean(writer.familyId)}
-    />
+    <>
+      <PagePersonMarker path={`/records/${id}`} profileId={loaded.record.profileId} />
+      <RecordDetail
+        record={loaded.record}
+        canEdit={Boolean(writer.familyId)}
+      />
+    </>
   );
 }
