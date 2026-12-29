@@ -223,6 +223,7 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
         <FormField
           name="field_description"
           type="text"
+          multiline
           label={t('transactionForm.description')}
           value={formState.field_description}
           onChange={handleChange}

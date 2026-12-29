@@ -25,7 +25,58 @@ export interface FormFieldProps {
   inputRef?: React.Ref<HTMLInputElement>;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
   autoFocus?: boolean;
+  /** Wraps long text onto several lines and grows with its content. */
+  multiline?: boolean;
 }
+
+const AutoGrowTextarea = ({
+  value,
+  onKeyDown,
+  className,
+  ...props
+}: React.TextareaHTMLAttributes<HTMLTextAreaElement>) => {
+  const ref = React.useRef<HTMLTextAreaElement>(null);
+
+  const resize = React.useCallback(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    const border = el.offsetHeight - el.clientHeight;
+    el.style.height = `${el.scrollHeight + border}px`;
+  }, []);
+
+  React.useLayoutEffect(resize, [resize, value]);
+
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let width = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth === width) return;
+      width = el.clientWidth;
+      resize();
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resize]);
+
+  return (
+    <textarea
+      ref={ref}
+      rows={1}
+      value={value}
+      onKeyDown={(e) => {
+        onKeyDown?.(e);
+        if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        }
+      }}
+      className={`${className ?? ''} block resize-none overflow-hidden`}
+      {...props}
+    />
+  );
+};
 
 const FormField: React.FC<FormFieldProps> = ({
   id,
@@ -47,6 +98,7 @@ const FormField: React.FC<FormFieldProps> = ({
   inputRef,
   inputMode,
   autoFocus,
+  multiline = false,
 }) => {
   const { t } = useLocalization();
   const fieldId = id || name;
@@ -58,6 +110,21 @@ const FormField: React.FC<FormFieldProps> = ({
     <div className={`form-group ${required ? 'required' : ''} ${className}`}>
       <label htmlFor={fieldId}>{label}</label>
       <div className="input-wrapper">
+        {multiline ? (
+          <AutoGrowTextarea
+            id={fieldId}
+            name={name}
+            value={safeValue}
+            onChange={onChange}
+            required={required}
+            placeholder={placeholder}
+            disabled={disabled}
+            aria-label={ariaLabel || label}
+            autoComplete={autoComplete}
+            autoFocus={autoFocus}
+            className={`form-input ${isValid ? 'valid' : ''}`}
+          />
+        ) : (
         <input
           id={fieldId}
           ref={inputRef}
@@ -77,6 +144,7 @@ const FormField: React.FC<FormFieldProps> = ({
           autoFocus={autoFocus}
           className={`form-input ${isValid ? 'valid' : ''}`}
         />
+        )}
       </div>
     </div>
   );
