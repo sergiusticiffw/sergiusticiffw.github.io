@@ -20,7 +20,6 @@ export interface HeroSpendCardProps {
     income: string;
     netLabel: string;
     net: string;
-    netNegative?: boolean;
     netHint?: string;
   };
 }
@@ -101,14 +100,7 @@ export function HeroSpendCard({
               {balance.netLabel}
             </dt>
             <dd className="m-0 mt-0.5 flex flex-wrap items-baseline gap-x-1.5">
-              <span
-                className={cn(
-                  'text-base font-bold tabular-nums',
-                  balance.netNegative
-                    ? 'text-[var(--color-expense)]'
-                    : 'text-[var(--color-income)]'
-                )}
-              >
+              <span className="text-base font-bold tabular-nums text-app-primary">
                 {balance.net}
               </span>
               {balance.netHint && (

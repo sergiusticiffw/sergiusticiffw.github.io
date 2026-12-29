@@ -609,7 +609,6 @@ const NewHome = () => {
                         income: formatMoney(displayIncome, { whole: true }),
                         netLabel: t('ux.net'),
                         net: `${Math.round(displayProfit) > 0 ? '+' : ''}${formatMoney(displayProfit, { whole: true })}`,
-                        netNegative: displayProfit < 0,
                         netHint:
                           displayIncome > 0
                             ? `${Math.round((displayProfit / displayIncome) * 100)}% ${t('home.saved')}`
