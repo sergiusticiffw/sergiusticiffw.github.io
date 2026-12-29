@@ -433,7 +433,7 @@ const Loans: FC = () => {
               <dt className="text-micro uppercase tracking-wider text-app-muted">
                 {t('loans.monthlyInstallment')}
               </dt>
-              <dd className="m-0 mt-1 break-words text-xl font-bold leading-tight tabular-nums text-[var(--color-app-accent)]">
+              <dd className="m-0 mt-1 break-words text-xl font-bold leading-tight tabular-nums text-app-primary">
                 {installmentsPending ? (
                   <Skeleton className="h-6 w-20" />
                 ) : (
