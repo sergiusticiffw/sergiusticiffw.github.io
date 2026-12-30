@@ -261,6 +261,27 @@ export const loanToolDeclarations: GeminiFunctionDeclaration[] = [
       required: ['amount', 'annualReturn'],
     },
   },
+  {
+    name: 'simulate_debt_payoff_plan',
+    description:
+      'Multi-loan debt payoff simulator comparing Avalanche (highest interest rate first) vs Snowball (lowest remaining balance first) for a fixed monthly extra budget across all active loans, rolling freed installments into the next loan as each closes. Use for "how should I pay off all my loans with X extra per month" or "avalanche vs snowball".',
+    parameters: {
+      type: 'object',
+      properties: {
+        monthlyExtraBudget: {
+          type: 'number',
+          description: 'Extra amount paid each month across all loans combined.',
+        },
+        strategy: {
+          type: 'string',
+          enum: ['compare', 'avalanche', 'snowball'],
+          description: 'Default compare (both avalanche and snowball).',
+        },
+        startDate: dateParam('Start extra payments on or after'),
+      },
+      required: ['monthlyExtraBudget'],
+    },
+  },
 ];
 
 const whole = (value: number) => Math.round(value);
@@ -1154,6 +1175,182 @@ const comparePrepayVsInvest = (ctx: LoanToolContext, args: Args): ToolResult => 
   };
 };
 
+const simulateDebtPayoffPlan = (ctx: LoanToolContext, args: Args): ToolResult => {
+  const monthlyExtraBudget = Number(args.monthlyExtraBudget);
+  if (!(monthlyExtraBudget > 0)) return fail('monthlyExtraBudget must be positive');
+
+  const active = ctx.loans.filter((loan) => loan.status === 'active');
+  if (!active.length) return fail('No active loans.');
+
+  const resolvedLoans = active
+    .map((loan) => resolveLoan(ctx, loan.name))
+    .filter((r): r is Resolved => !isError(r))
+    .map((r) => {
+      const base = r.sim.baseline();
+      const next = nextRegular(base);
+      return {
+        ...r,
+        base,
+        balance: remainingNow(r.sim),
+        regularInstallment: next ? next.installment : r.snapshot.nextInstallment || 0,
+      };
+    })
+    .filter((r) => r.balance > 0);
+
+  if (!resolvedLoans.length) return fail('No active loans with a remaining balance.');
+
+  const defaultStart = resolvedLoans
+    .map((r) => r.sim.defaultDate())
+    .sort()[0];
+  const startDate = parseDate(resolvedLoans[0].sim, args.startDate, defaultStart);
+  if (!startDate) return fail('startDate must be YYYY-MM-DD or YYYY-MM');
+
+  const baselineInterest = resolvedLoans.reduce((s, r) => s + r.base.totalInterest, 0);
+  const baselineDebtFree = resolvedLoans
+    .map((r) => r.base.payoffDate)
+    .sort()
+    .pop()!;
+
+  const runStrategy = (kind: 'avalanche' | 'snowball') => {
+    const ordered = [...resolvedLoans].sort((a, b) =>
+      kind === 'avalanche'
+        ? b.snapshot.currentRate - a.snapshot.currentRate || a.balance - b.balance
+        : a.balance - b.balance || b.snapshot.currentRate - a.snapshot.currentRate
+    );
+
+    let focusFrom = startDate;
+    const freedPool: { after: string; amount: number }[] = [];
+    const results: {
+      rank: number;
+      name: string;
+      rate: number;
+      balance: number;
+      payoffDate: string;
+      monthsSaved: number;
+      interestSaved: number;
+      totalInterest: number;
+      extraPaid: number;
+    }[] = [];
+
+    for (let idx = 0; idx < ordered.length; idx += 1) {
+      const item = ordered[idx];
+      const unpaidDates = item.base.rows
+        .filter((row) => !row.paid && !row.extra && row.date >= focusFrom)
+        .map((row) => row.date);
+
+      let scenario: ScenarioResult = item.base;
+      if (unpaidDates.length > 0) {
+        const payments: HypotheticalPayment[] = unpaidDates.map((d) => {
+          const rolled = freedPool
+            .filter((f) => d > f.after)
+            .reduce((s, f) => s + f.amount, 0);
+          return { date: d, amount: monthlyExtraBudget + rolled };
+        });
+        scenario = item.sim.run({ payments });
+      }
+
+      const interestSaved = item.base.totalInterest - scenario.totalInterest;
+      results.push({
+        rank: idx + 1,
+        name: item.snapshot.name,
+        rate: item.snapshot.currentRate,
+        balance: item.balance,
+        payoffDate: scenario.payoffDate,
+        monthsSaved: monthsBetween(scenario.payoffDate, item.base.payoffDate),
+        interestSaved,
+        totalInterest: scenario.totalInterest,
+        extraPaid: hypotheticalPaid(scenario),
+      });
+
+      if (item.regularInstallment > 0) {
+        freedPool.push({ after: scenario.payoffDate, amount: item.regularInstallment });
+      }
+      if (scenario.payoffDate >= focusFrom) {
+        focusFrom = addDays(scenario.payoffDate, 1);
+      }
+    }
+
+    const totalInterest = results.reduce((s, r) => s + r.totalInterest, 0);
+    const totalSaved = baselineInterest - totalInterest;
+    const debtFreeDate = results.map((r) => r.payoffDate).sort().pop()!;
+    const firstPayoffDate = results.map((r) => r.payoffDate).sort()[0]!;
+
+    return {
+      debtFreeDate,
+      firstLoanPaidOffOn: firstPayoffDate,
+      monthsSaved: monthsBetween(debtFreeDate, baselineDebtFree),
+      totalInterest: whole(totalInterest),
+      interestSaved: whole(totalSaved),
+      totalExtraPaid: whole(results.reduce((s, r) => s + r.extraPaid, 0)),
+      orderColumns: 'rank|loan|rate%|startingBalance|payoffDate|monthsSaved|interestSaved',
+      payoffOrder: results
+        .map((r) =>
+          [
+            r.rank,
+            r.name,
+            r.rate,
+            whole(r.balance),
+            r.payoffDate,
+            r.monthsSaved,
+            whole(r.interestSaved),
+          ].join('|')
+        )
+        .join('\n'),
+    };
+  };
+
+  const requested = String(args.strategy || 'compare');
+  const strategies: ('avalanche' | 'snowball')[] =
+    requested === 'avalanche' || requested === 'snowball'
+      ? [requested]
+      : ['avalanche', 'snowball'];
+  const out = Object.fromEntries(strategies.map((s) => [s, runStrategy(s)])) as Record<
+    'avalanche' | 'snowball',
+    ReturnType<typeof runStrategy>
+  >;
+
+  const flow = cashFlow(ctx.items);
+  const compareExtra =
+    out.avalanche && out.snowball
+      ? {
+          betterForInterest:
+            out.avalanche.interestSaved > out.snowball.interestSaved
+              ? 'avalanche'
+              : out.snowball.interestSaved > out.avalanche.interestSaved
+                ? 'snowball'
+                : 'tie',
+          interestDifference: Math.abs(
+            out.avalanche.interestSaved - out.snowball.interestSaved
+          ),
+          fasterFirstPayoff:
+            out.snowball.firstLoanPaidOffOn < out.avalanche.firstLoanPaidOffOn
+              ? 'snowball'
+              : out.avalanche.firstLoanPaidOffOn < out.snowball.firstLoanPaidOffOn
+                ? 'avalanche'
+                : 'tie',
+        }
+      : {};
+
+  return {
+    activeLoans: resolvedLoans.length,
+    monthlyExtraBudget: whole(monthlyExtraBudget),
+    startDate,
+    withoutExtra: {
+      debtFreeDate: baselineDebtFree,
+      totalInterest: whole(baselineInterest),
+    },
+    ...out,
+    ...compareExtra,
+    ...(flow?.last12Months && {
+      extraVsAvgSurplus12m: flow.last12Months.avgSurplus
+        ? `${round((monthlyExtraBudget / flow.last12Months.avgSurplus) * 100, 1)}%`
+        : 'n/a',
+      cashFlow: flow,
+    }),
+    note: 'Avalanche targets the highest interest rate first; Snowball targets the smallest balance first. When each loan closes, its freed regular installment rolls into the next target loan.',
+  };
+};
+
 export const loanToolExecutors: Record<string, (ctx: LoanToolContext, args: Args) => ToolResult> = {
   simulate_extra_payment: simulateExtraPayment,
   get_extra_payments_impact: extraPaymentsImpact,
@@ -1165,6 +1362,7 @@ export const loanToolExecutors: Record<string, (ctx: LoanToolContext, args: Args
   get_loan_progress: loanProgress,
   allocate_extra_payment: allocateExtraPayment,
   compare_prepay_vs_invest: comparePrepayVsInvest,
+  simulate_debt_payoff_plan: simulateDebtPayoffPlan,
 };
 
 export const LOAN_TOOL_LABELS: Record<string, string> = {
@@ -1178,4 +1376,5 @@ export const LOAN_TOOL_LABELS: Record<string, string> = {
   get_loan_progress: 'Calculating loan progress',
   allocate_extra_payment: 'Comparing loans',
   compare_prepay_vs_invest: 'Comparing prepay and invest',
+  simulate_debt_payoff_plan: 'Simulating multi-loan payoff plan',
 };

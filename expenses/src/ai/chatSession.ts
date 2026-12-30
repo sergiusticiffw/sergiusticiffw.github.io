@@ -3,6 +3,7 @@ import { AI_LIMITS, AI_MODELS, AI_STORAGE_KEYS } from './config';
 import type { AiDebugTrace } from './debug';
 
 export interface TransactionPrefill {
+  kind?: 'expense' | 'income';
   field_category: string;
   field_description: string;
   field_amount?: string;
@@ -67,15 +68,16 @@ const sanitizeFollowUps = (value: unknown): string[] | undefined => {
 const sanitizePrefill = (value: unknown): TransactionPrefill | undefined => {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
+  const kind = raw.kind === 'income' ? 'income' : raw.kind === 'expense' ? 'expense' : undefined;
   const field_category = String(raw.field_category || '').trim();
   const field_description = String(raw.field_description || '').trim();
-  if (!field_category && !field_description) return undefined;
+  const field_amount = typeof raw.field_amount === 'string' && raw.field_amount ? raw.field_amount : undefined;
+  if (!field_category && !field_description && !field_amount) return undefined;
   return {
+    ...(kind ? { kind } : {}),
     field_category,
     field_description,
-    ...(typeof raw.field_amount === 'string' && raw.field_amount
-      ? { field_amount: raw.field_amount }
-      : {}),
+    ...(field_amount ? { field_amount } : {}),
     ...(typeof raw.field_date === 'string' && raw.field_date
       ? { field_date: raw.field_date }
       : {}),

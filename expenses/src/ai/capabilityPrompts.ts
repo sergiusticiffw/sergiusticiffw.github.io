@@ -163,6 +163,48 @@ export const CAPABILITY_PROMPTS: {
   {
     kind: 'income',
     prompt: L(
+      'Vreau să strâng 100.000 în 2 ani — cât trebuie să pun lunar și de unde pot tăia?',
+      'I want to save 100,000 in 2 years — how much per month do I need and where can I cut?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Ce plăți fixe (abonamente și rate) urmează în următoarele 30 de zile?',
+      'What upcoming bills (subscriptions and loan installments) are due in the next 30 days?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Fă-mi un rezumat complet al anului trecut față de anul anterior.',
+      'Give me a complete annual review of last year versus the year before.'
+    ),
+  },
+  {
+    kind: 'income',
+    prompt: L(
+      'Cum stau cu sănătatea financiară (rata de economisire, datorii, nevoi esențiale)?',
+      'How is my overall financial health (savings rate, debt-to-income, essential spend)?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'În ce luni ale anului și în ce zile ale săptămânii cheltuiesc cel mai mult?',
+      'Which months of the year and days of the week do I spend the most?'
+    ),
+  },
+  {
+    kind: 'expense',
+    prompt: L(
+      'Arată-mi statisticile pe hashtag-urile mele principale.',
+      'Show me statistics for my top hashtags.'
+    ),
+  },
+  {
+    kind: 'income',
+    prompt: L(
       'Cum au evoluat sursele mele de venit?',
       'How have my income sources changed?'
     ),
@@ -256,6 +298,13 @@ export const CAPABILITY_PROMPTS: {
     prompt: L(
       'Ce se întâmplă dacă rambursez anticipat în 2027 și dobânda se schimbă în 2028?',
       'What if I prepay in 2027 and the rate changes in 2028?'
+    ),
+  },
+  {
+    kind: 'loan',
+    prompt: L(
+      'Compară strategia Avalanche vs Snowball dacă pun 2.000 în plus lunar pe credite.',
+      'Compare Avalanche vs Snowball if I put 2,000 extra per month toward my loans.'
     ),
   },
 ];

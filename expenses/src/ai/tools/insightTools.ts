@@ -290,7 +290,8 @@ const cadenceName = (interval: number) =>
 export const findSubscriptions = (
   ctx: ExpenseToolContext,
   lookback: number,
-  minPayments: number
+  minPayments: number,
+  explicitMinPayments = false
 ) => {
   const today = localToday();
   return recurringBuckets(ctx, lookback).flatMap((bucket) => {
@@ -300,12 +301,14 @@ export const findSubscriptions = (
       .sort((a, b) => a.date.localeCompare(b.date));
     const months = [...new Set(payments.map((p) => p.month))];
     // Everyday purchases repeat too, but several times a month.
-    if (months.length < minPayments || payments.length / months.length > 1.34) return [];
+    if (months.length < 2 || payments.length / months.length > 1.34) return [];
 
     const gaps = months.slice(1).map((month, i) => monthGap(months[i], month));
     const interval = Math.round(median(gaps));
     const regular = gaps.filter((gap) => gap === interval).length / gaps.length;
     if (interval < 1 || interval > 12 || regular < 0.6) return [];
+    const allowLongCadence = !explicitMinPayments && interval >= 6 && months.length >= 2;
+    if (months.length < minPayments && !allowLongCadence) return [];
 
     const changes: { date: string; from: number; to: number }[] = [];
     for (let i = 1; i < payments.length; i++) {
@@ -346,9 +349,10 @@ export const findSubscriptions = (
 
 const getSubscriptionDetails = (ctx: ExpenseToolContext, args: Args): ToolResult => {
   const lookback = clampLimit(args.months, 24, 60);
+  const explicitMin = args.minPayments != null;
   const minPayments = Math.max(2, clampLimit(args.minPayments, 3, 12));
   const needle = normalizeText(String(args.name || ''));
-  const found = findSubscriptions(ctx, lookback, minPayments).filter(
+  const found = findSubscriptions(ctx, lookback, minPayments, explicitMin).filter(
     (s) => !needle || normalizeText(s.name).includes(needle)
   );
 
@@ -381,7 +385,7 @@ const getSubscriptionDetails = (ctx: ExpenseToolContext, args: Args): ToolResult
         )
       )
       .join('\n'),
-    note: 'Deduced from payments that repeat at a regular interval; the app stores no subscription list. type=variable is a regular bill whose amount changes (currentAmount is the average of the last 3). nextExpected and yearly costs are estimates and exclude stopped items. Yearly payments need months=36 or more to be found.',
+    note: 'Deduced from payments that repeat at a regular interval; the app stores no subscription list. Half-yearly and yearly payments are detected from 2+ occurrences inside the lookback window. type=variable is a regular bill whose amount changes (currentAmount is the average of the last 3). nextExpected and yearly costs are estimates and exclude stopped items.',
   };
 };
 
@@ -421,6 +425,33 @@ const findDuplicates = (items: AiItem[]) => {
   return groups;
 };
 
+const findNearDuplicates = (items: AiItem[]) => {
+  const byKindAmount = new Map<string, AiItem[]>();
+  for (const item of items) {
+    if (!item.amount) continue;
+    const key = `${item.kind}|${item.amount}`;
+    const bucket = byKindAmount.get(key);
+    if (bucket) bucket.push(item);
+    else byKindAmount.set(key, [item]);
+  }
+  const pairs: { a: AiItem; b: AiItem; dayGap: number }[] = [];
+  for (const rows of byKindAmount.values()) {
+    if (rows.length < 2) continue;
+    const sorted = [...rows].sort((x, y) => x.date.localeCompare(y.date));
+    for (let i = 0; i < sorted.length; i++) {
+      for (let j = i + 1; j < sorted.length; j++) {
+        const gap = daysBetween(sorted[i].date, sorted[j].date);
+        if (gap === 0) continue;
+        if (gap > 1) break;
+        if (sameText(sorted[i], sorted[j])) {
+          pairs.push({ a: sorted[i], b: sorted[j], dayGap: gap });
+        }
+      }
+    }
+  }
+  return pairs;
+};
+
 const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult => {
   const today = localToday();
   const newest = ctx.items[0]?.date ?? today;
@@ -429,6 +460,8 @@ const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult =
   const limit = clampLimit(args.limit, 15, 60);
   const items = ctx.items.filter((i) => i.date >= range.from && i.date <= range.to);
   const expenses = items.filter((i) => i.kind === 'expense');
+  const incomes = items.filter((i) => i.kind === 'income');
+  const refunds = expenses.filter((i) => i.amount < 0);
   const line = (item: AiItem, extra?: string | number) =>
     [
       item.date,
@@ -441,7 +474,9 @@ const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult =
   const list = (rows: string[]) => rows.slice(0, limit).join('\n');
 
   const duplicates = findDuplicates(items);
+  const nearDuplicates = findNearDuplicates(items);
   const uncategorized = expenses.filter((i) => !categoryLabel(i.cat));
+  const untaggedIncome = incomes.filter((i) => !extractHashtags(i.desc).length);
   const unclear = items.flatMap((item) => {
     const bare = bareDescription(item.search).replace(/#\S+/g, '').trim();
     if (!bare) return extractHashtags(item.desc).length ? [] : [{ item, reason: 'empty' }];
@@ -473,6 +508,7 @@ const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult =
   const suspicious = items.flatMap((item) => {
     if (!item.amount) return [{ item, reason: 'zero or unreadable amount' }];
     if (item.date > today) return [{ item, reason: 'future date' }];
+    if (item.kind === 'expense' && item.amount < 0) return [];
     const usual = item.kind === 'expense' ? typical.get(item.cat) : undefined;
     return usual && item.amount >= usual * 10
       ? [{ item, reason: `${round(item.amount / usual, 1)}x the category median` }]
@@ -501,13 +537,23 @@ const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult =
         0
       )
     ),
+    nearDuplicatePairs: nearDuplicates.length,
     uncategorizedCount: uncategorized.length,
+    untaggedIncomeCount: untaggedIncome.length,
     unclearDescriptionCount: unclear.length,
     suspiciousAmountCount: suspicious.length,
     possiblyMiscategorizedCount: misplaced.length,
-    truncated: [duplicates, uncategorized, unclear, suspicious, misplaced].some(
-      (found) => found.length > limit
-    ),
+    refundCount: refunds.length,
+    refundTotal: round(refunds.reduce((sum, item) => sum + Math.abs(item.amount), 0)),
+    truncated: [
+      duplicates,
+      nearDuplicates,
+      uncategorized,
+      untaggedIncome,
+      unclear,
+      suspicious,
+      misplaced,
+    ].some((found) => found.length > limit),
     duplicateColumns: 'date|amount|category|description|ids|copies',
     duplicates: list(
       duplicates.map((group) =>
@@ -521,15 +567,40 @@ const getDataQualityReport = (ctx: ExpenseToolContext, args: Args): ToolResult =
         ].join('|')
       )
     ),
+    nearDuplicateColumns: 'dateA|dateB|dayGap|amount|category|description|ids',
+    nearDuplicates: list(
+      nearDuplicates.map(({ a, b, dayGap }) =>
+        [
+          a.date,
+          b.date,
+          dayGap,
+          round(a.amount),
+          categoryName(a),
+          visibleDescription(a.desc, ctx.shareDescriptions),
+          `${a.id ?? ''},${b.id ?? ''}`,
+        ].join('|')
+      )
+    ),
     uncategorizedColumns: 'date|amount|category|description|id',
     uncategorized: list(uncategorized.map((item) => line(item))),
+    untaggedIncomeColumns: 'date|amount|description|id',
+    untaggedIncome: list(
+      untaggedIncome.map((item) =>
+        [
+          item.date,
+          round(item.amount),
+          visibleDescription(item.desc, ctx.shareDescriptions),
+          item.id ?? '',
+        ].join('|')
+      )
+    ),
     unclearColumns: 'date|amount|category|description|id|reason',
     unclear: list(unclear.map((row) => line(row.item, row.reason))),
     suspiciousColumns: 'date|amount|category|description|id|reason',
     suspicious: list(suspicious.map((row) => line(row.item, row.reason))),
     miscategorizedColumns: 'date|amount|category|description|id|usualCategory',
     miscategorized: list(misplaced.map((row) => line(row.item, row.usual))),
-    note: 'These are suspicions to check, not confirmed errors: two equal purchases on one day can be real. Nothing was changed. Counts are complete; lists stop at the limit.',
+    note: 'These are suspicions to check, not confirmed errors: equal purchases on the same or adjacent day can be real. Negative expense amounts are tracked separately as refunds, not outliers. Nothing was changed. Counts are complete; lists stop at the limit.',
   };
 };
 

@@ -201,6 +201,7 @@ var init_household = __esmMin((() => {
 var PAGE_SIZE, fetchAllRows;
 var init_fetchAllRows = __esmMin((() => {
 	PAGE_SIZE = 1e3;
+	/** PostgREST caps one response at 1000 rows, so read until a short page. */
 	fetchAllRows = async (build) => {
 		const all = [];
 		for (let from = 0;; from += PAGE_SIZE) {
@@ -227,6 +228,7 @@ var storage, runInScope, currentScope;
 var init_requestScope = __esmMin((() => {
 	storage = new AsyncLocalStorage();
 	runInScope = (scope, fn) => storage.run(scope, fn);
+	/** Throws outside a request, so a missing scope can never fall back to shared state. */
 	currentScope = () => {
 		const scope = storage.getStore();
 		if (!scope) throw new Error("Assistant tools were called outside a request");
@@ -285,16 +287,19 @@ var init_data$1 = __esmMin((() => {
 // src/integrations/server/authStorage.ts
 var getStoredToken;
 var init_authStorage = __esmMin((() => {
+	/** Server replacement for `shared/utils/authStorage` (see vite.integration.config.mts). */
 	getStoredToken = () => null;
 }));
 // src/integrations/server/encryptionState.ts
 var getSession, getEncryptionSnapshot;
 var init_encryptionState = __esmMin((() => {
 	init_requestScope();
+	/** The Supabase client already carries the user's token, so tools only need a non-empty value. */
 	getSession = () => ({
 		uid: currentScope().uid,
 		token: "scoped"
 	});
+	/** Encrypted accounts are rejected before any tool runs. */
 	getEncryptionSnapshot = () => ({ status: "off" });
 }));
 // src/ai/config.ts
@@ -354,7 +359,9 @@ var init_model$2 = __esmMin((() => {
 		}
 		return list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 	};
+	/** Balance is always the sum of ledger entries. */
 	contributionsTotal = (contributions) => contributions.reduce((sum, entry) => sum + entry.amount, 0);
+	/** Normalize unknown JSON into a safe EmergencyFundState. */
 	normalizeEmergencyFund = (raw) => {
 		const base = defaultEmergencyFund();
 		if (!raw || typeof raw !== "object") return base;
@@ -373,6 +380,10 @@ var init_model$2 = __esmMin((() => {
 			updatedAt: typeof raw.updatedAt === "string" ? raw.updatedAt : null
 		};
 	};
+	/**
+	* Categories excluded from "essential" emergency-fund spend:
+	* Entertainment (2), Gifts (4), Travel (11), Investment (13).
+	*/
 	NON_ESSENTIAL_CATEGORY_IDS = /* @__PURE__ */ new Set([
 		"2",
 		"4",
@@ -391,6 +402,7 @@ var init_model$2 = __esmMin((() => {
 		if (target <= 0) return 0;
 		return Math.max(0, balance / target);
 	};
+	/** Months to reach target at the given contribution pace; null if unreachable. */
 	monthsToGoal = (balance, target, contribution) => {
 		if (target <= 0) return null;
 		const remaining = target - balance;
@@ -402,6 +414,7 @@ var init_model$2 = __esmMin((() => {
 // src/features/netWorth/model.ts
 var roundWhole$1, newId, emptyNetWorthAssets, isValidAssetKind, sanitizeNetWorthAssets, buildNetWorth;
 var init_model$1 = __esmMin((() => {
+	/** Whole currency units only — no cents/bani. */
 	roundWhole$1 = (value) => Math.round(value);
 	newId = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 	emptyNetWorthAssets = () => ({
@@ -442,6 +455,7 @@ var init_model$1 = __esmMin((() => {
 		};
 	};
 	buildNetWorth = (input) => {
+		const includeFutureInterest = input.includeFutureInterest === true;
 		const emergencyFund = roundWhole$1(Math.max(0, Number(input.emergencyFund) || 0));
 		const cash = roundWhole$1(Number(input.cash) || 0);
 		const customAssets = (input.customAssets || []).map((asset) => ({
@@ -456,7 +470,7 @@ var init_model$1 = __esmMin((() => {
 				...loan,
 				principal,
 				interest,
-				remaining: roundWhole$1(principal + interest)
+				remaining: roundWhole$1(includeFutureInterest ? principal + interest : principal)
 			};
 		}).filter((loan) => loan.status !== "completed" || loan.remaining > 0);
 		const liabilities = roundWhole$1(loans.reduce((sum, loan) => sum + loan.remaining, 0));
@@ -468,6 +482,7 @@ var init_model$1 = __esmMin((() => {
 			customAssets,
 			customAssetsTotal,
 			liabilities,
+			includeFutureInterest,
 			loans,
 			netWorth: roundWhole$1(assets - liabilities)
 		};
@@ -499,10 +514,12 @@ var init_catalog = __esmMin((() => {
 		key: INCOME_TAG_KEY,
 		label: "Income"
 	}];
+	/** Built-in list for one category id, or income. Same array every call. */
 	defaultTagsFor = (key) => {
 		if (key === "income") return incomeSuggestions;
 		return getSuggestions()[key] ?? NO_TAGS;
 	};
+	/** The list forms, filters, and the assistant should use right now. */
 	activeTags = (catalog, key) => {
 		if (catalog.mode !== "custom") return defaultTagsFor(key);
 		return catalog.custom[key] ?? NO_TAGS;
@@ -517,7 +534,9 @@ var init_catalog = __esmMin((() => {
 		}
 		return map;
 	};
-})), transformToNumber, transformDateFormat, getLoanStatus, extractHashtags;
+})), 
+// src/shared/utils/utils.ts
+transformToNumber, transformDateFormat, getLoanStatus, extractHashtags;
 var init_utils = __esmMin((() => {
 	init_constants();
 	init_loanSort();
@@ -538,6 +557,11 @@ var init_utils = __esmMin((() => {
 		if (status === "in_progress") return "active";
 		return "pending";
 	};
+	/**
+	* Extract hashtags from a text string
+	* @param text - Text to extract hashtags from
+	* @returns Array of hashtags (without #)
+	*/
 	extractHashtags = (text) => {
 		if (!text) return [];
 		const matches = text.match(/#([\w-]+)/g);
@@ -559,6 +583,7 @@ var init_data = __esmMin((() => {
 	categoryLabel = (id) => categories.find((c) => c.value === id)?.label || "";
 	normalizeText = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 	cache$1 = /* @__PURE__ */ new WeakMap();
+	/** Normalized, newest-first items. Memoized per `raw` array (it is replaced on every sync). */
 	getAiItems = (raw) => {
 		const cached = cache$1.get(raw);
 		if (cached) return cached;
@@ -580,6 +605,7 @@ var init_data = __esmMin((() => {
 		cache$1.set(raw, items);
 		return items;
 	};
+	/** Description as shown to the model: full text, or only hashtags when sharing is off. */
 	visibleDescription = (desc, shareDescriptions) => shareDescriptions ? desc.replace(/\|/g, "/").replace(/\s+/g, " ") : extractHashtags(desc).map((tag) => `#${tag}`).join(" ");
 	round = (value, decimals = 2) => {
 		const factor = 10 ** decimals;
@@ -602,6 +628,7 @@ var init_model = __esmMin((() => {
 		if (!year || !month || month < 1 || month > 12) return key;
 		return `${monthNames[month - 1]} ${year}`;
 	};
+	/** Share of a month that has elapsed for the viewed month. */
 	monthPaceForView = (viewedKey, today) => {
 		const current = today.slice(0, 7);
 		if (viewedKey < current) return 1;
@@ -631,6 +658,7 @@ var init_model = __esmMin((() => {
 		};
 	};
 	labelFor$1 = (id) => id === "0" || id === "" ? "Uncategorized" : categoryLabel(id) || "Category";
+	/** Completed months that contain expenses, oldest first. The viewed month is excluded. */
 	expenseMonthsBefore = (items, viewedKey) => [...new Set(items.filter((item) => item.kind === "expense" && item.month < viewedKey).map((item) => item.month))].sort();
 	countCompleteExpenseMonths = (items, viewedKey) => expenseMonthsBefore(items, viewedKey).length;
 	buildBudgetBaseline = (items, viewedKey, windowSize) => {
@@ -690,6 +718,7 @@ var init_model = __esmMin((() => {
 // src/features/expenses/components/Charts/familyTotals.ts
 var sharedTotalsFromItems;
 var init_familyTotals = __esmMin((() => {
+	/** Own expenses in shared categories (works offline / with encryption). */
 	sharedTotalsFromItems = (items, shared) => {
 		const map = /* @__PURE__ */ new Map();
 		for (const item of items) {
@@ -716,12 +745,15 @@ var init_familyTotals = __esmMin((() => {
 // src/shared/hooks/useTags.ts
 var normalizeTag;
 var init_useTags = __esmMin((() => {
+	/**
+	* Normalize tag name (convert to lowercase, replace spaces/special chars with hyphens)
+	*/
 	normalizeTag = (suggestion) => {
 		return suggestion.toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
 	};
 }));
 // src/ai/tools/expenseTools.ts
-var CATEGORY_IDS, CATEGORY_KEYWORDS, clampLimit$4, tokens, bareDescription, textSimilarity, keywordVotes, tagsForCategory, pickTagsForQuery, confidenceOf, suggestCategory, resolveCategoryArg, prepareTransaction, listCategoryTags, findSimilarExpenses, monthGap, recurringBuckets, detectRecurring, DATE_ONLY$1, MONTH_ONLY, DAY_MS$2, dayNumber$1, dateOfDayNumber$1, boundOf, findSpendingGaps, daysInMonthUtc, shiftMonthYm, rankEmptyDaysByMonth, rangeOf, recordedAt, MAX_CANDIDATES, getTransactionDetails, getDailySummary, expenseToolDeclarations, expenseToolExecutors, EXPENSE_TOOL_LABELS;
+var CATEGORY_IDS, CATEGORY_KEYWORDS, clampLimit$4, tokens, bareDescription, textSimilarity, keywordVotes, tagsForCategory, pickTagsForQuery, confidenceOf, suggestCategory, resolveCategoryArg, prepareTransaction, listCategoryTags, findSimilarExpenses, monthGap, recurringBuckets, detectRecurring, DATE_ONLY$1, MONTH_ONLY, DAY_MS$3, dayNumber$1, dateOfDayNumber$1, boundOf, findSpendingGaps, daysInMonthUtc, shiftMonthYm, rankEmptyDaysByMonth, rangeOf, recordedAt, MAX_CANDIDATES, getTransactionDetails, getDailySummary, expenseToolDeclarations, expenseToolExecutors, EXPENSE_TOOL_LABELS;
 var init_expenseTools = __esmMin((() => {
 	init_constants();
 	init_utils();
@@ -731,6 +763,7 @@ var init_expenseTools = __esmMin((() => {
 	init_config();
 	init_data();
 	CATEGORY_IDS = categories.map((c) => c.value).filter(Boolean);
+	/** Lightweight keyword hints when history has no strong match. */
 	CATEGORY_KEYWORDS = {
 		"1": [
 			"haine",
@@ -869,6 +902,7 @@ var init_expenseTools = __esmMin((() => {
 	};
 	tokens = (text) => text.split(/[^a-z0-9]+/).map((t) => t.trim()).filter((t) => t.length >= 2);
 	bareDescription = (search) => search.replace(/\s*#\S+/g, "").trim() || search;
+	/** 0–1 similarity: substring and token overlap. */
 	textSimilarity = (query, haystack) => {
 		const q = normalizeText(query);
 		const h = normalizeText(haystack);
@@ -996,34 +1030,45 @@ var init_expenseTools = __esmMin((() => {
 		const norm = normalizeText(needle);
 		return categories.find((c) => c.value && normalizeText(c.label) === norm)?.value || "";
 	};
+	/**
+	* Builds a prefill for the Add Transaction or Add Income form. Nothing is saved:
+	* the user taps the add button and confirms the form.
+	*/
 	prepareTransaction = (ctx, args) => {
+		const kind = args.kind === "income" ? "income" : "expense";
 		const description = String(args.description || "").trim().slice(0, 120);
 		const amountRaw = Number(args.amount);
 		const amount = Number.isFinite(amountRaw) && amountRaw > 0 ? round(amountRaw) : null;
 		const dateRaw = String(args.date || "").trim();
 		const date = /^\d{4}-\d{2}-\d{2}$/.test(dateRaw) && !Number.isNaN(Date.parse(dateRaw)) ? dateRaw : null;
 		if (!description && amount == null) return { error: "Give at least a description or an amount." };
-		let categoryId = resolveCategoryArg(args.category);
-		let tags = [];
+		const explicitTags = Array.isArray(args.tags) ? args.tags.map((t) => normalizeTag(String(t ?? "").replace(/^#+/, ""))).filter(Boolean) : [];
+		let categoryId = kind === "income" ? "" : resolveCategoryArg(args.category);
+		let tags = [...explicitTags];
 		let finalDescription = description;
-		let confidence = categoryId ? "given" : null;
-		if (!categoryId && description.length >= 2) {
-			const suggestion = suggestCategory(ctx, { query: description });
-			categoryId = String(suggestion.categoryId || "");
-			confidence = suggestion.confidence;
-			const prefill = suggestion.prefill;
-			tags = prefill?.tags ?? [];
-			finalDescription = prefill?.description || description;
-		}
+		let confidence = kind === "income" ? null : categoryId ? "given" : null;
+		if (kind === "expense") {
+			if (!categoryId && description.length >= 2) {
+				const suggestion = suggestCategory(ctx, { query: description });
+				categoryId = String(suggestion.categoryId || "");
+				confidence = suggestion.confidence;
+				const prefill = suggestion.prefill;
+				if (!tags.length) tags = prefill?.tags ?? [];
+				finalDescription = prefill?.description || description;
+			} else if (categoryId && !tags.length && description.length >= 2) tags = pickTagsForQuery(description, categoryId);
+		} else if (!tags.length && description.length >= 2) tags = pickTagsForQuery(description, INCOME_TAG_KEY);
 		return {
+			kind,
 			categoryId: categoryId || null,
 			category: categoryId ? categoryLabel(categoryId) || categoryId : null,
 			categoryConfidence: confidence,
 			description: finalDescription,
+			tags,
 			amount,
 			date,
 			missing: [...amount == null ? ["amount"] : [], ...date ? [] : ["date (the form defaults to today)"]],
 			prefill: {
+				kind,
 				categoryId,
 				description: finalDescription,
 				tags,
@@ -1035,18 +1080,21 @@ var init_expenseTools = __esmMin((() => {
 	};
 	listCategoryTags = (_ctx, args) => {
 		const catalog = getTagCatalog();
-		const only = args.category ? String(args.category) : "";
-		const groups = tagGroups().filter((group) => group.key !== INCOME_TAG_KEY).filter((group) => !only || group.key === only).map((group) => {
+		const rawCategory = args.category ? String(args.category).trim() : "";
+		const wantIncomeOnly = rawCategory && (normalizeText(rawCategory) === "income" || rawCategory === "income");
+		const only = wantIncomeOnly ? INCOME_TAG_KEY : rawCategory ? resolveCategoryArg(rawCategory) || rawCategory : "";
+		const includeIncome = args.includeIncome === true || wantIncomeOnly;
+		const groups = tagGroups().filter((group) => includeIncome || group.key !== "income").filter((group) => !only || group.key === only).map((group) => {
 			const tags = activeTags(catalog, group.key).map((tag) => normalizeTag(tag));
 			return {
 				categoryId: group.key,
-				category: categoryLabel(group.key) || group.label,
+				category: group.key === "income" ? "Income" : categoryLabel(group.key) || group.label,
 				tags
 			};
 		}).filter((group) => group.tags.length > 0);
 		if (only && !groups.length) return {
 			categoryId: only,
-			category: categoryLabel(only) || only,
+			category: only === "income" ? "Income" : categoryLabel(only) || only,
 			tags: [],
 			note: "No tags configured for this category."
 		};
@@ -1079,6 +1127,7 @@ var init_expenseTools = __esmMin((() => {
 		const [by, bm] = b.split("-").map(Number);
 		return Math.abs(ay * 12 + am - (by * 12 + bm));
 	};
+	/** Expenses of the last `lookback` months grouped by description, or by tags. */
 	recurringBuckets = (ctx, lookback) => {
 		const [ty, tm] = localToday().slice(0, 7).split("-").map(Number);
 		const earliestDate = new Date(ty, tm - 1 - lookback, 1);
@@ -1110,10 +1159,11 @@ var init_expenseTools = __esmMin((() => {
 		return [...buckets.values()];
 	};
 	detectRecurring = (ctx, args) => {
+		const explicitMin = args.minMonths != null;
 		const minMonths = clampLimit$4(args.minMonths, 3, 12);
-		const lookback = clampLimit$4(args.months, 18, 60);
+		const lookback = clampLimit$4(args.months, 24, 60);
 		const limit = clampLimit$4(args.limit, 15, 40);
-		const candidates = recurringBuckets(ctx, lookback).filter((b) => b.months.size >= minMonths).map((b) => {
+		const candidates = recurringBuckets(ctx, lookback).filter((b) => b.months.size >= (explicitMin ? minMonths : 2)).map((b) => {
 			const amounts = [...b.amounts].sort((a, c) => a - c);
 			const median = amounts[Math.floor(amounts.length / 2)] || 0;
 			const stableAmount = amounts.filter((a) => median === 0 || Math.abs(a - median) / Math.max(Math.abs(median), 1) <= .2).length / amounts.length >= .7;
@@ -1121,7 +1171,7 @@ var init_expenseTools = __esmMin((() => {
 			const gaps = [];
 			for (let i = 1; i < months.length; i++) gaps.push(monthGap(months[i - 1], months[i]));
 			const avgGap = gaps.length ? gaps.reduce((s, g) => s + g, 0) / gaps.length : 0;
-			const cadence = avgGap > 0 && avgGap <= 1.4 ? "monthly" : avgGap <= 3.5 ? "quarterly" : "irregular";
+			const cadence = avgGap > 0 && avgGap <= 1.4 ? "monthly" : avgGap <= 3.5 ? "quarterly" : avgGap >= 5 && avgGap <= 7 ? "half-yearly" : avgGap >= 10.5 && avgGap <= 13.5 ? "yearly" : "irregular";
 			return {
 				description: b.label.replace(/\|/g, "/").replace(/\s+/g, " ").slice(0, 80),
 				categoryId: b.cat,
@@ -1133,26 +1183,32 @@ var init_expenseTools = __esmMin((() => {
 				stableAmount,
 				cadence,
 				lastDate: b.lastDate,
-				score: b.months.size * (stableAmount ? 1.4 : 1) * (cadence === "monthly" ? 1.3 : 1)
+				score: b.months.size * (stableAmount ? 1.4 : 1) * (cadence === "monthly" ? 1.3 : cadence === "yearly" || cadence === "half-yearly" ? 1.2 : 1)
 			};
-		}).filter((c) => c.stableAmount || c.cadence === "monthly").sort((a, b) => b.score - a.score || b.avgAmount - a.avgAmount).slice(0, limit).map(({ score: _score, ...rest }) => rest);
+		}).filter((c) => {
+			const longCadence = c.cadence === "half-yearly" || c.cadence === "yearly";
+			if (c.months < minMonths && !(longCadence && !explicitMin && c.stableAmount)) return false;
+			return c.stableAmount || c.cadence === "monthly";
+		}).sort((a, b) => b.score - a.score || b.avgAmount - a.avgAmount).slice(0, limit).map(({ score: _score, ...rest }) => rest);
 		return {
 			lookbackMonths: lookback,
 			minMonths,
 			matched: candidates.length,
 			columns: "description|category|count|months|avgAmount|medianAmount|stableAmount|cadence|lastDate",
 			rows: candidates.map((c) => `${c.description}|${c.category}|${c.count}|${c.months}|${c.avgAmount}|${c.medianAmount}|${c.stableAmount}|${c.cadence}|${c.lastDate}`).join("\n"),
-			note: "Candidates with similar amounts across multiple months — likely subscriptions or repeating bills."
+			note: "Candidates with similar amounts across multiple months — likely subscriptions or repeating bills (monthly, quarterly, half-yearly or yearly)."
 		};
 	};
 	DATE_ONLY$1 = /^\d{4}-\d{2}-\d{2}$/;
 	MONTH_ONLY = /^\d{4}-\d{2}$/;
-	DAY_MS$2 = 864e5;
+	DAY_MS$3 = 864e5;
+	/** Whole days since 1970-01-01 for a YYYY-MM-DD string (UTC, so no timezone drift). */
 	dayNumber$1 = (date) => {
 		const [y, m, d] = date.split("-").map(Number);
-		return Math.round(Date.UTC(y, m - 1, d) / DAY_MS$2);
+		return Math.round(Date.UTC(y, m - 1, d) / DAY_MS$3);
 	};
-	dateOfDayNumber$1 = (n) => (/* @__PURE__ */ new Date(n * DAY_MS$2)).toISOString().slice(0, 10);
+	dateOfDayNumber$1 = (n) => (/* @__PURE__ */ new Date(n * DAY_MS$3)).toISOString().slice(0, 10);
+	/** `YYYY-MM` becomes the first or last day of that month; `YYYY-MM-DD` is kept. */
 	boundOf = (value, end) => {
 		if (typeof value !== "string") return null;
 		const v = value.trim();
@@ -1164,6 +1220,10 @@ var init_expenseTools = __esmMin((() => {
 		}
 		return null;
 	};
+	/**
+	* Longest stretches with no transaction. Runs on every item (full history by
+	* default), so the answer is exact rather than estimated from monthly totals.
+	*/
 	findSpendingGaps = (ctx, args) => {
 		const kind = args.kind === "expense" || args.kind === "income" ? args.kind : "any";
 		const fromBound = boundOf(args.from, false);
@@ -1232,6 +1292,11 @@ var init_expenseTools = __esmMin((() => {
 		const d = new Date(Date.UTC(y, m - 1 + delta, 1));
 		return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 	};
+	/**
+	* Rank calendar months by how many days had no matching transaction.
+	* Window starts at the first month with data (or `from`), so empty history
+	* before the first transaction does not inflate early months.
+	*/
 	rankEmptyDaysByMonth = (ctx, args) => {
 		const kind = args.kind === "income" || args.kind === "any" ? args.kind : "expense";
 		const fromBound = boundOf(args.from, false);
@@ -1300,6 +1365,7 @@ var init_expenseTools = __esmMin((() => {
 			note: "emptyDays = daysCounted − distinct days with a matching transaction. For the current month, daysCounted stops at today so future days are not counted as empty. Window starts at the first month with data unless from is set."
 		};
 	};
+	/** Inclusive date range from `from`/`to`; an omitted bound uses the default. */
 	rangeOf = (args, defaultFrom, defaultTo) => {
 		const from = args.from ? boundOf(args.from, false) : defaultFrom;
 		const to = args.to ? boundOf(args.to, true) : defaultTo;
@@ -1315,6 +1381,7 @@ var init_expenseTools = __esmMin((() => {
 		return (/* @__PURE__ */ new Date(ms - new Date(ms).getTimezoneOffset() * 6e4)).toISOString().slice(0, 16).replace("T", " ");
 	};
 	MAX_CANDIDATES = 10;
+	/** One of the user's own rows, by id or by date / amount / text. */
 	getTransactionDetails = (ctx, args) => {
 		const id = String(args.id || "").trim();
 		const text = normalizeText(String(args.text || ""));
@@ -1352,6 +1419,7 @@ var init_expenseTools = __esmMin((() => {
 			note: "recordedAt is when the row was added. Only the user's own rows are readable, so they are always entered by the user. Earlier values of an edited row are not kept."
 		};
 	};
+	/** Income, expenses and net per day, with the running net of the period. */
 	getDailySummary = (ctx, args) => {
 		const today = localToday();
 		const defaultTo = typeof args.from === "string" && args.from.slice(0, 7) > today.slice(0, 7) ? boundOf(args.from.slice(0, 7), true) || today : today;
@@ -1459,10 +1527,15 @@ var init_expenseTools = __esmMin((() => {
 		},
 		{
 			name: "prepare_transaction",
-			description: "Prepare an expense for the Add Transaction form from what the user said (\"add 150 for lunch yesterday\"). Pass amount, date (YYYY-MM-DD, resolve \"today\"/\"yesterday\" from TODAY in DATA SUMMARY), description and optionally a category id or name; the category is suggested from history when omitted. This never saves anything: it shows an add button the user must tap and confirm. Use it only when the user asks to add or record an expense.",
+			description: "Prepare an expense or income for the Add Transaction / Add Income form from what the user said (\"add 150 for lunch yesterday\" or \"add 15000 salary today\"). Pass kind (expense or income), amount, date (YYYY-MM-DD, resolve \"today\"/\"yesterday\" from TODAY in DATA SUMMARY), description, optional tags and optionally a category id or name (for expenses; suggested from history when omitted). This never saves anything: it shows an add button the user must tap and confirm. Use it only when the user asks to add or record an expense or income.",
 			parameters: {
 				type: "object",
 				properties: {
+					kind: {
+						type: "string",
+						enum: ["expense", "income"],
+						description: "Default expense. Use income for salary/bonus/income."
+					},
 					amount: {
 						type: "number",
 						description: "Amount in the user currency, positive."
@@ -1473,24 +1546,35 @@ var init_expenseTools = __esmMin((() => {
 					},
 					description: {
 						type: "string",
-						description: "Short description, e.g. \"lunch\"."
+						description: "Short description, e.g. \"lunch\" or \"salary\"."
 					},
 					category: {
 						type: "string",
-						description: "Optional category id from CATEGORIES or its name."
+						description: "Optional expense category id from CATEGORIES or its name. Ignored for income."
+					},
+					tags: {
+						type: "array",
+						items: { type: "string" },
+						description: "Optional hashtags (with or without #) to attach to the description."
 					}
 				}
 			}
 		},
 		{
 			name: "list_category_tags",
-			description: "Active hashtag/tag suggestions per expense category (or one category). Use when suggesting tags to attach, or when the user asks which tags exist for a category.",
+			description: "Active hashtag/tag suggestions per expense category (or one category, or income tags). Use when suggesting tags to attach, or when the user asks which tags exist for a category or for income.",
 			parameters: {
 				type: "object",
-				properties: { category: {
-					type: "string",
-					description: "Optional category id from CATEGORIES. Omit for every category that has tags."
-				} }
+				properties: {
+					category: {
+						type: "string",
+						description: "Optional category id/name from CATEGORIES, or \"income\" for income tags. Omit for all."
+					},
+					includeIncome: {
+						type: "boolean",
+						description: "Include income tags alongside expense categories when category is omitted. Default false."
+					}
+				}
 			}
 		},
 		{
@@ -1636,7 +1720,7 @@ var init_expenseTools = __esmMin((() => {
 	};
 }));
 // src/ai/tools/familyTools.ts
-var CACHE_TTL_MS, MAX_ACTIVITY, MAX_DAILY_ROWS, MAX_DAILY_MONTHS, dailyCache, cache, memberLabel, shiftMonth$2, ok, fetchRemote, buildSnapshot, hasActiveFamilyMembership, loadFamilyAiContext, SOURCE_NOTES, withSource, labelFor, categoryName$1, monthSpendByCategory, goalRows, formatFamilySummary, requireFamily, MONTH$1, parseMonth$1, parseRange, allTimeMonthRange, parseSharedTotalsRange, resolveCategoryId, resolveMember, getFamilyOverview, getFamilySharedTotals, getFamilyMemberContribution, getFamilyGoals, getFamilyIncome, monthsBetween$1, loadDailyRows, getFamilyDailySpend, getFamilyMemberDetails, queryMemberTransactions, detailOf, getFamilyActivity, DAY_MS$1, DATE_ONLY, dayNumber, dateOfDayNumber, findFamilySpendingGaps, familyToolDeclarations, familyToolExecutors, FAMILY_TOOL_LABELS;
+var CACHE_TTL_MS, MAX_ACTIVITY, MAX_DAILY_ROWS, MAX_DAILY_MONTHS, dailyCache, cache, memberLabel, shiftMonth$2, ok, fetchRemote, buildSnapshot, hasActiveFamilyMembership, loadFamilyAiContext, SOURCE_NOTES, withSource, labelFor, categoryName$1, monthSpendByCategory, goalRows, formatFamilySummary, requireFamily, MONTH$1, parseMonth$1, parseRange, allTimeMonthRange, parseSharedTotalsRange, resolveCategoryId, resolveMember, getFamilyOverview, getFamilySharedTotals, getFamilyMemberContribution, getFamilyGoals, getFamilyIncome, monthsBetween$1, loadDailyRows, getFamilyDailySpend, getFamilyMemberDetails, queryMemberTransactions, detailOf, getFamilyActivity, DAY_MS$2, DATE_ONLY, dayNumber, dateOfDayNumber, findFamilySpendingGaps, familyToolDeclarations, familyToolExecutors, FAMILY_TOOL_LABELS;
 var init_familyTools = __esmMin((() => {
 	init_authStorage();
 	init_model();
@@ -1648,6 +1732,7 @@ var init_familyTools = __esmMin((() => {
 	CACHE_TTL_MS = 6e4;
 	MAX_ACTIVITY = 50;
 	MAX_DAILY_ROWS = 200;
+	/** Daily rows are fetched per month on demand, then kept briefly. */
 	MAX_DAILY_MONTHS = 24;
 	dailyCache = /* @__PURE__ */ new Map();
 	cache = null;
@@ -1703,6 +1788,7 @@ var init_familyTools = __esmMin((() => {
 			activity: ok(activity) ?? []
 		};
 	};
+	/** Same decision table as `loadFamilySharedTotals` in the Family charts. */
 	buildSnapshot = (remote, items, encrypted, myUid) => {
 		const { household } = remote;
 		const sharedCategoryIds = (household.shared_categories || []).map(String);
@@ -1745,10 +1831,16 @@ var init_familyTools = __esmMin((() => {
 			totalsSource
 		};
 	};
+	/** True when the user belongs to a real household (owner or member). */
 	hasActiveFamilyMembership = (family) => {
 		if (!family?.householdId) return false;
 		return family.members.some((m) => m.isYou);
 	};
+	/**
+	* Prefetch family aggregates for the AI (Supabase household only). The server
+	* part is cached ~60s; the local fallback follows the current `items`.
+	* Returns null when the user has no household / is not a member.
+	*/
 	loadFamilyAiContext = async (items) => {
 		if (getDataProviderKind() !== "supabase") return null;
 		const session = getSession();
@@ -1778,6 +1870,7 @@ var init_familyTools = __esmMin((() => {
 		personal_fallback: "Family totals are not available from the server right now, so these figures only include the user's own spending in shared categories. Say so; do not present them as the household total.",
 		encryption_local: "Encryption is on, so other members' amounts cannot be read. These figures only include the user's own spending in shared categories. Say so; do not present them as the household total."
 	};
+	/** Adds the data source (and a caveat when it is not the household total) to a result. */
 	withSource = (family, result) => {
 		if (family.totalsSource === "rpc") return {
 			dataSource: "household",
@@ -1849,6 +1942,7 @@ var init_familyTools = __esmMin((() => {
 		if (!MONTH$1.test(month)) return { error: "month must be YYYY-MM" };
 		return month;
 	};
+	/** `month`, or `from`/`to` (either may be omitted), defaulting to the current month. */
 	parseRange = (args, current) => {
 		if (args.from || args.to) {
 			const start = String(args.from || args.to).slice(0, 7);
@@ -1869,6 +1963,7 @@ var init_familyTools = __esmMin((() => {
 			end: month
 		};
 	};
+	/** Earliest–latest month present in family aggregates (else `fallback`). */
 	allTimeMonthRange = (family, fallback) => {
 		let start = "";
 		let end = "";
@@ -1889,6 +1984,10 @@ var init_familyTools = __esmMin((() => {
 			end
 		};
 	};
+	/**
+	* For shared totals: explicit month/from/to, otherwise the full history
+	* covered by the household aggregates (all-time).
+	*/
 	parseSharedTotalsRange = (family, args, current) => {
 		if (args.from || args.to || args.month != null && String(args.month).trim() !== "") return parseRange(args, current);
 		return allTimeMonthRange(family, current);
@@ -2078,6 +2177,7 @@ var init_familyTools = __esmMin((() => {
 			memberRows: [...byMember.entries()].sort((a, b) => b[1] - a[1]).map(([uid, amount]) => `${labelFor(family, uid)}|${round(amount)}|${memberSum ? round(amount / memberSum * 100, 1) : 0}`).join("\n")
 		});
 	};
+	/** Months from `start` to `end` inclusive (YYYY-MM). */
 	monthsBetween$1 = (start, end) => {
 		const months = [];
 		for (let m = start; m <= end && months.length <= MAX_DAILY_MONTHS;) {
@@ -2086,6 +2186,7 @@ var init_familyTools = __esmMin((() => {
 		}
 		return months;
 	};
+	/** Daily household rows for the given months, fetched on demand and cached briefly. */
 	loadDailyRows = async (family, months) => {
 		const provider = getDataProvider();
 		const token = getStoredToken() || getSession()?.token;
@@ -2171,6 +2272,7 @@ var init_familyTools = __esmMin((() => {
 			rows: entries.slice(0, MAX_DAILY_ROWS).map(([key, amount]) => `${key}|${round(amount)}`).join("\n")
 		});
 	};
+	/** One member's shared spend and shared income. Aggregates only. */
 	getFamilyMemberDetails = (ctx, args) => {
 		const family = requireFamily(ctx);
 		if ("error" in family) return family;
@@ -2215,6 +2317,10 @@ var init_familyTools = __esmMin((() => {
 			note: "Shared categories and shared income only. Personal spending of members is private and not included."
 		});
 	};
+	/**
+	* Own rows for the user; for other members only what they entered per day and
+	* shared category, because their single transactions are private.
+	*/
 	queryMemberTransactions = async (ctx, args) => {
 		const family = requireFamily(ctx);
 		if ("error" in family) return family;
@@ -2301,13 +2407,17 @@ var init_familyTools = __esmMin((() => {
 			pendingInvites: family.invites.map((invite) => `${invite.email}|${labelFor(family, invite.invited_by)}|${(invite.created_at || "").slice(0, 10)}|${(invite.expires_at || "").slice(0, 10)}`).join("\n")
 		};
 	};
-	DAY_MS$1 = 864e5;
+	DAY_MS$2 = 864e5;
 	DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 	dayNumber = (date) => {
 		const [y, m, d] = date.split("-").map(Number);
-		return Math.round(Date.UTC(y, m - 1, d) / DAY_MS$1);
+		return Math.round(Date.UTC(y, m - 1, d) / DAY_MS$2);
 	};
-	dateOfDayNumber = (n) => (/* @__PURE__ */ new Date(n * DAY_MS$1)).toISOString().slice(0, 10);
+	dateOfDayNumber = (n) => (/* @__PURE__ */ new Date(n * DAY_MS$2)).toISOString().slice(0, 10);
+	/**
+	* Longest stretches with no household spend on shared categories, from daily
+	* aggregates (not estimated from monthly totals).
+	*/
 	findFamilySpendingGaps = async (ctx, args) => {
 		const family = requireFamily(ctx);
 		if ("error" in family) return family;
@@ -5144,6 +5254,7 @@ function findLoans(snapshots, query) {
 	return { loans: matches };
 }
 // src/ai/tools/budgetTools.ts
+init_model$2();
 init_constants();
 init_model();
 init_data();
@@ -5693,8 +5804,9 @@ var BUDGET_TOOL_LABELS = {
 	get_savings_rate_trend: "Tracking savings rate"
 };
 // src/ai/tools/goalTools.ts
-init_familyTools();
-init_model$2();
+/**
+* AI tools for the emergency fund / Goals feature (read-only).
+*/
 init_config();
 init_data();
 var MOVEMENT_COLUMNS = "month|amount|createdAt|sign";
@@ -5924,9 +6036,9 @@ init_utils();
 init_config();
 init_data();
 init_expenseTools();
-var DAY_MS = 864e5;
-var shiftDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
-var daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS);
+var DAY_MS$1 = 864e5;
+var shiftDays$1 = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS$1).toISOString().slice(0, 10);
+var daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS$1);
 var daysInMonth = (month) => {
 	const [y, m] = month.split("-").map(Number);
 	return new Date(Date.UTC(y, m, 0)).getUTCDate();
@@ -6013,8 +6125,8 @@ var getMerchantStatistics = (ctx, args) => {
 	const range = rangeOf(args, yearAgoStart(), localToday());
 	if ("error" in range) return range;
 	const { from, to } = range;
-	const previousTo = shiftDays(from, -1);
-	const previousFrom = shiftDays(previousTo, -daysBetween(from, to));
+	const previousTo = shiftDays$1(from, -1);
+	const previousFrom = shiftDays$1(previousTo, -daysBetween(from, to));
 	const needle = normalizeText(String(args.merchant || ""));
 	const cats = Array.isArray(args.categories) && args.categories.length ? new Set(args.categories.map(String)) : null;
 	const stats = /* @__PURE__ */ new Map();
@@ -6125,17 +6237,19 @@ var cadenceName = (interval) => ({
 	12: "yearly"
 })[interval] || `every ${interval} months`;
 /** Payments that repeat at a regular interval, with their estimated next date. */
-var findSubscriptions = (ctx, lookback, minPayments) => {
+var findSubscriptions = (ctx, lookback, minPayments, explicitMinPayments = false) => {
 	const today = localToday();
 	return recurringBuckets(ctx, lookback).flatMap((bucket) => {
 		if (SHOPS.includes(merchantOf(bucket.items[0])?.key ?? "")) return [];
 		const payments = bucket.items.filter((i) => i.amount > 0 && i.date <= today).sort((a, b) => a.date.localeCompare(b.date));
 		const months = [...new Set(payments.map((p) => p.month))];
-		if (months.length < minPayments || payments.length / months.length > 1.34) return [];
+		if (months.length < 2 || payments.length / months.length > 1.34) return [];
 		const gaps = months.slice(1).map((month, i) => monthGap(months[i], month));
 		const interval = Math.round(median(gaps));
 		const regular = gaps.filter((gap) => gap === interval).length / gaps.length;
 		if (interval < 1 || interval > 12 || regular < .6) return [];
+		const allowLongCadence = !explicitMinPayments && interval >= 6 && months.length >= 2;
+		if (months.length < minPayments && !allowLongCadence) return [];
 		const changes = [];
 		for (let i = 1; i < payments.length; i++) {
 			const before = payments[i - 1].amount;
@@ -6172,9 +6286,10 @@ var findSubscriptions = (ctx, lookback, minPayments) => {
 };
 var getSubscriptionDetails = (ctx, args) => {
 	const lookback = clampLimit$4(args.months, 24, 60);
+	const explicitMin = args.minPayments != null;
 	const minPayments = Math.max(2, clampLimit$4(args.minPayments, 3, 12));
 	const needle = normalizeText(String(args.name || ""));
-	const found = findSubscriptions(ctx, lookback, minPayments).filter((s) => !needle || normalizeText(s.name).includes(needle));
+	const found = findSubscriptions(ctx, lookback, minPayments, explicitMin).filter((s) => !needle || normalizeText(s.name).includes(needle));
 	const wanted = args.includeStopped ? found : found.filter((s) => s.status !== "stopped");
 	wanted.sort((a, b) => b.yearly - a.yearly);
 	const shown = wanted.slice(0, clampLimit$4(args.limit, 20, 60));
@@ -6190,7 +6305,7 @@ var getSubscriptionDetails = (ctx, args) => {
 		rows: shown.map((s) => `${s.name}|${s.category}|${s.type}|${round(s.current)}|${s.cadence}|${round(s.yearly)}|${s.payments}|${s.lastDate}|${s.next}|${s.status}`).join("\n"),
 		priceChangeColumns: "name|date|from|to|change%",
 		priceChanges: shown.flatMap((s) => s.changes.map((c) => `${s.name}|${c.date}|${round(c.from)}|${round(c.to)}|${changePct(c.from, c.to)}`)).join("\n"),
-		note: "Deduced from payments that repeat at a regular interval; the app stores no subscription list. type=variable is a regular bill whose amount changes (currentAmount is the average of the last 3). nextExpected and yearly costs are estimates and exclude stopped items. Yearly payments need months=36 or more to be found."
+		note: "Deduced from payments that repeat at a regular interval; the app stores no subscription list. Half-yearly and yearly payments are detected from 2+ occurrences inside the lookback window. type=variable is a regular bill whose amount changes (currentAmount is the average of the last 3). nextExpected and yearly costs are estimates and exclude stopped items."
 	};
 };
 var VAGUE_WORDS = /* @__PURE__ */ new Set([
@@ -6234,6 +6349,32 @@ var findDuplicates = (items) => {
 	}
 	return groups;
 };
+var findNearDuplicates = (items) => {
+	const byKindAmount = /* @__PURE__ */ new Map();
+	for (const item of items) {
+		if (!item.amount) continue;
+		const key = `${item.kind}|${item.amount}`;
+		const bucket = byKindAmount.get(key);
+		if (bucket) bucket.push(item);
+		else byKindAmount.set(key, [item]);
+	}
+	const pairs = [];
+	for (const rows of byKindAmount.values()) {
+		if (rows.length < 2) continue;
+		const sorted = [...rows].sort((x, y) => x.date.localeCompare(y.date));
+		for (let i = 0; i < sorted.length; i++) for (let j = i + 1; j < sorted.length; j++) {
+			const gap = daysBetween(sorted[i].date, sorted[j].date);
+			if (gap === 0) continue;
+			if (gap > 1) break;
+			if (sameText(sorted[i], sorted[j])) pairs.push({
+				a: sorted[i],
+				b: sorted[j],
+				dayGap: gap
+			});
+		}
+	}
+	return pairs;
+};
 var getDataQualityReport = (ctx, args) => {
 	const today = localToday();
 	const newest = ctx.items[0]?.date ?? today;
@@ -6242,6 +6383,8 @@ var getDataQualityReport = (ctx, args) => {
 	const limit = clampLimit$4(args.limit, 15, 60);
 	const items = ctx.items.filter((i) => i.date >= range.from && i.date <= range.to);
 	const expenses = items.filter((i) => i.kind === "expense");
+	const incomes = items.filter((i) => i.kind === "income");
+	const refunds = expenses.filter((i) => i.amount < 0);
 	const line = (item, extra) => [
 		item.date,
 		round(item.amount),
@@ -6252,7 +6395,9 @@ var getDataQualityReport = (ctx, args) => {
 	].join("|");
 	const list = (rows) => rows.slice(0, limit).join("\n");
 	const duplicates = findDuplicates(items);
+	const nearDuplicates = findNearDuplicates(items);
 	const uncategorized = expenses.filter((i) => !categoryLabel(i.cat));
+	const untaggedIncome = incomes.filter((i) => !extractHashtags(i.desc).length);
 	const unclear = items.flatMap((item) => {
 		const bare = bareDescription(item.search).replace(/#\S+/g, "").trim();
 		if (!bare) return extractHashtags(item.desc).length ? [] : [{
@@ -6289,6 +6434,7 @@ var getDataQualityReport = (ctx, args) => {
 			item,
 			reason: "future date"
 		}];
+		if (item.kind === "expense" && item.amount < 0) return [];
 		const usual = item.kind === "expense" ? typical.get(item.cat) : void 0;
 		return usual && item.amount >= usual * 10 ? [{
 			item,
@@ -6311,13 +6457,19 @@ var getDataQualityReport = (ctx, args) => {
 		checked: items.length,
 		duplicateGroups: duplicates.length,
 		duplicateExtraAmount: round(duplicates.reduce((sum, group) => sum + (group[0].kind === "expense" ? group[0].amount * (group.length - 1) : 0), 0)),
+		nearDuplicatePairs: nearDuplicates.length,
 		uncategorizedCount: uncategorized.length,
+		untaggedIncomeCount: untaggedIncome.length,
 		unclearDescriptionCount: unclear.length,
 		suspiciousAmountCount: suspicious.length,
 		possiblyMiscategorizedCount: misplaced.length,
+		refundCount: refunds.length,
+		refundTotal: round(refunds.reduce((sum, item) => sum + Math.abs(item.amount), 0)),
 		truncated: [
 			duplicates,
+			nearDuplicates,
 			uncategorized,
+			untaggedIncome,
 			unclear,
 			suspicious,
 			misplaced
@@ -6331,15 +6483,32 @@ var getDataQualityReport = (ctx, args) => {
 			group.map((i) => i.id ?? "").join(","),
 			group.length
 		].join("|"))),
+		nearDuplicateColumns: "dateA|dateB|dayGap|amount|category|description|ids",
+		nearDuplicates: list(nearDuplicates.map(({ a, b, dayGap }) => [
+			a.date,
+			b.date,
+			dayGap,
+			round(a.amount),
+			categoryName(a),
+			visibleDescription(a.desc, ctx.shareDescriptions),
+			`${a.id ?? ""},${b.id ?? ""}`
+		].join("|"))),
 		uncategorizedColumns: "date|amount|category|description|id",
 		uncategorized: list(uncategorized.map((item) => line(item))),
+		untaggedIncomeColumns: "date|amount|description|id",
+		untaggedIncome: list(untaggedIncome.map((item) => [
+			item.date,
+			round(item.amount),
+			visibleDescription(item.desc, ctx.shareDescriptions),
+			item.id ?? ""
+		].join("|"))),
 		unclearColumns: "date|amount|category|description|id|reason",
 		unclear: list(unclear.map((row) => line(row.item, row.reason))),
 		suspiciousColumns: "date|amount|category|description|id|reason",
 		suspicious: list(suspicious.map((row) => line(row.item, row.reason))),
 		miscategorizedColumns: "date|amount|category|description|id|usualCategory",
 		miscategorized: list(misplaced.map((row) => line(row.item, row.usual))),
-		note: "These are suspicions to check, not confirmed errors: two equal purchases on one day can be real. Nothing was changed. Counts are complete; lists stop at the limit."
+		note: "These are suspicions to check, not confirmed errors: equal purchases on the same or adjacent day can be real. Negative expense amounts are tracked separately as refunds, not outliers. Nothing was changed. Counts are complete; lists stop at the limit."
 	};
 };
 var rangeProperties = {
@@ -6454,7 +6623,787 @@ var INSIGHT_TOOL_LABELS = {
 	get_subscription_details: "Reviewing subscriptions",
 	get_data_quality_report: "Checking data quality"
 };
+// src/ai/tools/analyticsTools.ts
+init_constants();
+init_utils();
+init_model();
+init_model$2();
+init_data();
+init_expenseTools();
+var DAY_MS = 864e5;
+var WEEKDAYS$1 = [
+	"Sunday",
+	"Monday",
+	"Tuesday",
+	"Wednesday",
+	"Thursday",
+	"Friday",
+	"Saturday"
+];
+var shiftDays = (date, days) => new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+var pctDelta$1 = (from, to) => from ? `${round((to - from) / Math.abs(from) * 100, 1)}%` : "n/a";
+var getUpcomingObligations = (ctx, args) => {
+	const days = clampLimit$4(args.days, 30, 180);
+	const includeSubscriptions = args.includeSubscriptions !== false;
+	const includeLoans = args.includeLoans !== false;
+	const today = localToday();
+	const endDate = shiftDays(today, days);
+	const rows = [];
+	if (includeSubscriptions) {
+		const subs = findSubscriptions(ctx, 36, 3).filter((s) => s.status !== "stopped" && s.next);
+		for (const sub of subs) for (let step = 0; step < 24; step += 1) {
+			const due = addMonths(sub.next, step * sub.interval);
+			if (due > endDate) break;
+			if (due < today) {
+				if (step === 0 && sub.status === "late") rows.push({
+					date: due,
+					kind: "subscription",
+					name: sub.name,
+					category: sub.category,
+					amount: round(sub.current),
+					cadence: sub.cadence,
+					status: "late"
+				});
+				continue;
+			}
+			rows.push({
+				date: due,
+				kind: "subscription",
+				name: sub.name,
+				category: sub.category,
+				amount: round(sub.current),
+				cadence: sub.cadence,
+				status: "expected"
+			});
+		}
+	}
+	if (includeLoans && ctx.loans.length) {
+		const seenLoanDates = /* @__PURE__ */ new Set();
+		for (const loan of ctx.loans) {
+			if (loan.status !== "active") continue;
+			const source = ctx.loanSources.get(loan.id);
+			const sim = source ? getLoanSimulator(source) : null;
+			if (sim) {
+				const base = sim.baseline();
+				for (const row of base.rows) {
+					if (row.paid) continue;
+					if (row.date < today || row.date > endDate) continue;
+					const amount = round(row.installment + row.fee);
+					const key = `${loan.id}|${row.date}|${amount}`;
+					seenLoanDates.add(key);
+					rows.push({
+						date: row.date,
+						kind: "loan",
+						name: cell(loan.name),
+						category: "Loan",
+						amount,
+						cadence: row.extra ? "planned extra" : "scheduled",
+						status: row.extra ? "planned" : "scheduled"
+					});
+				}
+			} else for (const row of loan.upcoming) {
+				if (!row.date || row.date < today || row.date > endDate) continue;
+				const amount = round(Number(row.installment) || 0);
+				if (!(amount > 0)) continue;
+				seenLoanDates.add(`${loan.id}|${row.date}|${amount}`);
+				rows.push({
+					date: row.date,
+					kind: "loan",
+					name: cell(loan.name),
+					category: "Loan",
+					amount,
+					cadence: "scheduled",
+					status: "scheduled"
+				});
+			}
+		}
+		for (const payment of ctx.loanPayments) {
+			if (!payment.simulated) continue;
+			if (payment.date < today || payment.date > endDate) continue;
+			const amount = round(payment.installment + payment.fee);
+			if (!(amount > 0)) continue;
+			const key = `${payment.loanId}|${payment.date}|${amount}`;
+			if (seenLoanDates.has(key)) continue;
+			rows.push({
+				date: payment.date,
+				kind: "loan",
+				name: cell(payment.loan),
+				category: "Loan",
+				amount,
+				cadence: payment.extra ? "planned extra" : "planned",
+				status: "planned"
+			});
+		}
+	}
+	rows.sort((a, b) => a.date.localeCompare(b.date) || b.amount - a.amount);
+	const subscriptionsTotal = round(rows.filter((r) => r.kind === "subscription").reduce((s, r) => s + r.amount, 0));
+	const loansTotal = round(rows.filter((r) => r.kind === "loan").reduce((s, r) => s + r.amount, 0));
+	return {
+		from: today,
+		to: endDate,
+		days,
+		count: rows.length,
+		subscriptionsTotal,
+		loansTotal,
+		totalDue: round(subscriptionsTotal + loansTotal),
+		columns: "date|kind|name|category|amount|cadence|status",
+		rows: rows.map((r) => [
+			r.date,
+			r.kind,
+			r.name,
+			r.category,
+			r.amount,
+			r.cadence,
+			r.status
+		].join("|")).join("\n"),
+		note: "Combines estimated next dates of detected recurring subscriptions and scheduled/planned loan installments. Subscription dates and variable amounts are estimates from past payments."
+	};
+};
+var getYearSummary = (ctx, args) => {
+	const year = String(args.year || localToday().slice(0, 4)).trim();
+	if (!/^\d{4}$/.test(year)) return { error: "year must be YYYY" };
+	const compareWithPrevious = args.compareWithPrevious !== false;
+	const prevYear = String(Number(year) - 1);
+	const inYear = ctx.items.filter((i) => i.date.startsWith(year));
+	const expenses = inYear.filter((i) => i.kind === "expense");
+	const incomes = inYear.filter((i) => i.kind === "income");
+	const spent = sumAmounts(expenses);
+	const income = sumAmounts(incomes);
+	const saved = round(income - spent);
+	const savingsRatePercent = income > 0 ? round(saved / income * 100, 1) : null;
+	const prevItems = compareWithPrevious ? ctx.items.filter((i) => i.date.startsWith(prevYear)) : [];
+	const hasPrev = prevItems.length > 0;
+	const prevExpenses = prevItems.filter((i) => i.kind === "expense");
+	const prevIncomes = prevItems.filter((i) => i.kind === "income");
+	const prevSpent = sumAmounts(prevExpenses);
+	const prevIncome = sumAmounts(prevIncomes);
+	const prevSaved = round(prevIncome - prevSpent);
+	const monthsData = [];
+	for (let m = 1; m <= 12; m += 1) {
+		const key = `${year}-${String(m).padStart(2, "0")}`;
+		const rows = inYear.filter((i) => i.month === key);
+		if (!rows.length) continue;
+		const moInc = sumAmounts(rows.filter((i) => i.kind === "income"));
+		const moSp = sumAmounts(rows.filter((i) => i.kind === "expense"));
+		const moSav = round(moInc - moSp);
+		monthsData.push({
+			month: key,
+			income: moInc,
+			spent: moSp,
+			saved: moSav,
+			rate: moInc > 0 ? round(moSav / moInc * 100, 1) : null
+		});
+	}
+	const byCat = /* @__PURE__ */ new Map();
+	for (const e of expenses) byCat.set(e.cat, (byCat.get(e.cat) || 0) + e.amount);
+	const prevByCat = /* @__PURE__ */ new Map();
+	for (const e of prevExpenses) prevByCat.set(e.cat, (prevByCat.get(e.cat) || 0) + e.amount);
+	const categoryRows = [.../* @__PURE__ */ new Set([...byCat.keys(), ...hasPrev ? prevByCat.keys() : []])].map((cat) => {
+		const cur = byCat.get(cat) || 0;
+		const prev = prevByCat.get(cat) || 0;
+		return {
+			label: `${cat}=${categoryLabel(cat) || "Uncategorized"}`,
+			cur,
+			prev
+		};
+	}).sort((a, b) => b.cur - a.cur);
+	const merchantTotals = /* @__PURE__ */ new Map();
+	if (ctx.shareDescriptions) for (const e of expenses) {
+		const ref = merchantOf(e);
+		if (!ref) continue;
+		const cur = merchantTotals.get(ref.key) || {
+			total: 0,
+			count: 0
+		};
+		cur.total += e.amount;
+		cur.count += 1;
+		merchantTotals.set(ref.key, cur);
+	}
+	const topMerchants = [...merchantTotals.entries()].sort((a, b) => b[1].total - a[1].total).slice(0, 10);
+	let loanPaid = 0;
+	let loanInterest = 0;
+	let loanPrincipal = 0;
+	let loanHasData = false;
+	for (const loan of ctx.loans) {
+		const source = ctx.loanSources.get(loan.id);
+		const sim = source ? getLoanSimulator(source) : null;
+		if (sim) for (const row of sim.baseline().rows) {
+			if (!row.paid || !row.date.startsWith(year)) continue;
+			loanHasData = true;
+			loanPaid += row.installment + row.fee;
+			loanInterest += row.interest;
+			loanPrincipal += row.principal;
+		}
+	}
+	if (!loanHasData) {
+		const yearLoanPayments = ctx.loanPayments.filter((p) => !p.simulated && p.date.startsWith(year));
+		if (yearLoanPayments.length) {
+			loanHasData = true;
+			loanPaid = yearLoanPayments.reduce((s, p) => s + p.installment + p.fee, 0);
+		}
+	}
+	let fundYear = null;
+	if (ctx.goalsEnabled && ctx.emergencyFund) {
+		const entries = (ctx.emergencyFund.contributions ?? []).filter((c) => c.month.startsWith(year));
+		let deposits = 0;
+		let withdrawals = 0;
+		for (const c of entries) if (c.amount > 0) deposits += c.amount;
+		else withdrawals += Math.abs(c.amount);
+		fundYear = {
+			deposits: round(deposits),
+			withdrawals: round(withdrawals),
+			netChange: round(deposits - withdrawals),
+			movements: entries.length
+		};
+	}
+	const bestSaving = [...monthsData].sort((a, b) => b.saved - a.saved)[0];
+	const worstSaving = [...monthsData].sort((a, b) => a.saved - b.saved)[0];
+	const highestSpend = [...monthsData].sort((a, b) => b.spent - a.spent)[0];
+	return {
+		year,
+		monthsWithData: monthsData.length,
+		spent,
+		income,
+		saved,
+		savingsRatePercent,
+		avgMonthlySpend: monthsData.length ? round(spent / monthsData.length) : 0,
+		avgMonthlyIncome: monthsData.length ? round(income / monthsData.length) : 0,
+		expenseCount: expenses.length,
+		incomeCount: incomes.length,
+		bestSavingMonth: bestSaving ? `${bestSaving.month}|saved ${bestSaving.saved}` : null,
+		worstSavingMonth: worstSaving ? `${worstSaving.month}|saved ${worstSaving.saved}` : null,
+		highestSpendMonth: highestSpend ? `${highestSpend.month}|spent ${highestSpend.spent}` : null,
+		...hasPrev && { previousYear: {
+			year: prevYear,
+			spent: prevSpent,
+			income: prevIncome,
+			saved: prevSaved,
+			spentChange: round(spent - prevSpent),
+			spentChangePct: pctDelta$1(prevSpent, spent),
+			incomeChange: round(income - prevIncome),
+			incomeChangePct: pctDelta$1(prevIncome, income),
+			savedChange: round(saved - prevSaved)
+		} },
+		...loanHasData && { loansInYear: {
+			totalPaid: round(loanPaid),
+			...loanPrincipal > 0 && { principalPaid: round(loanPrincipal) },
+			...loanInterest > 0 && { interestPaid: round(loanInterest) }
+		} },
+		...fundYear && { emergencyFundInYear: fundYear },
+		categoriesColumns: hasPrev ? "category|spent|prevYear|change|change%" : "category|spent|sharePercent",
+		categories: categoryRows.map((c) => hasPrev ? `${c.label}|${round(c.cur)}|${round(c.prev)}|${round(c.cur - c.prev)}|${pctDelta$1(c.prev, c.cur)}` : `${c.label}|${round(c.cur)}|${spent > 0 ? round(c.cur / spent * 100, 1) : 0}`).join("\n"),
+		monthsColumns: "month|income|spent|saved|savingsRate%",
+		months: monthsData.map((m) => `${m.month}|${m.income}|${m.spent}|${m.saved}|${m.rate === null ? "n/a" : m.rate}`).join("\n"),
+		...topMerchants.length > 0 && {
+			topMerchantsColumns: "merchant|total|count",
+			topMerchants: topMerchants.map(([name, s]) => `${cell(name)}|${round(s.total)}|${s.count}`).join("\n")
+		}
+	};
+};
+var getFinancialHealth = (ctx, args) => {
+	const lookback = clampLimit$4(args.lookbackMonths, 12, 36);
+	const today = localToday();
+	const currentMonth = today.slice(0, 7);
+	const pastMonths = [...new Set(ctx.items.filter((i) => i.month < currentMonth).map((i) => i.month))].sort().slice(-lookback);
+	const summarizeMonths = (months) => {
+		const set = new Set(months);
+		const rows = ctx.items.filter((i) => set.has(i.month));
+		const inc = sumAmounts(rows.filter((i) => i.kind === "income"));
+		const sp = sumAmounts(rows.filter((i) => i.kind === "expense"));
+		const n = months.length || 1;
+		const rate = inc > 0 ? round((inc - sp) / inc * 100, 1) : null;
+		return {
+			months: months.length,
+			avgIncome: round(inc / n),
+			avgExpenses: round(sp / n),
+			avgSurplus: round((inc - sp) / n),
+			savingsRatePercent: rate
+		};
+	};
+	const period = summarizeMonths(pastMonths);
+	const recent3 = summarizeMonths(pastMonths.slice(-3));
+	const pastSet = new Set(pastMonths);
+	const pastExpenses = ctx.items.filter((i) => i.kind === "expense" && pastSet.has(i.month));
+	let essentialTotal = 0;
+	let discretionaryTotal = 0;
+	for (const e of pastExpenses) if (NON_ESSENTIAL_CATEGORY_IDS.has(String(e.cat ?? ""))) discretionaryTotal += e.amount;
+	else essentialTotal += e.amount;
+	const spendSum = essentialTotal + discretionaryTotal;
+	const essentialSharePercent = spendSum > 0 ? round(essentialTotal / spendSum * 100, 1) : null;
+	const discretionarySharePercent = spendSum > 0 ? round(discretionaryTotal / spendSum * 100, 1) : null;
+	const activeLoans = ctx.loans.filter((l) => l.status === "active");
+	const monthlyLoanInstallments = round(activeLoans.reduce((s, l) => s + l.nextInstallment, 0));
+	const totalRemainingDebt = round(activeLoans.reduce((s, l) => s + l.remainingPrincipal, 0));
+	const debtToIncomePercent = period.avgIncome > 0 && monthlyLoanInstallments > 0 ? round(monthlyLoanInstallments / period.avgIncome * 100, 1) : monthlyLoanInstallments === 0 ? 0 : null;
+	const activeSubs = findSubscriptions(ctx, 24, 3).filter((s) => s.status !== "stopped");
+	const subscriptionMonthlyCost = round(activeSubs.reduce((s, sub) => s + sub.yearly, 0) / 12);
+	const subscriptionShareOfIncomePercent = period.avgIncome > 0 ? round(subscriptionMonthlyCost / period.avgIncome * 100, 1) : null;
+	const subscriptionShareOfSpendPercent = period.avgExpenses > 0 ? round(subscriptionMonthlyCost / period.avgExpenses * 100, 1) : null;
+	const totalAllIncome = sumAmounts(ctx.items.filter((i) => i.kind === "income"));
+	const totalAllSpent = sumAmounts(ctx.items.filter((i) => i.kind === "expense"));
+	const cumulativeSaved = round(totalAllIncome - totalAllSpent);
+	const historyRunwayMonths = cumulativeSaved > 0 && period.avgExpenses > 0 ? round(cumulativeSaved / period.avgExpenses, 1) : null;
+	let emergencyFundMetrics = null;
+	if (ctx.goalsEnabled && ctx.emergencyFund) {
+		const fund = ctx.emergencyFund;
+		const avgEssential = averageEssentialSpendFromItems(ctx.items);
+		const target = resolveTarget(fund, avgEssential);
+		emergencyFundMetrics = {
+			balance: round(fund.balance),
+			target: round(target),
+			targetProgressPercent: round(progressRatio(fund.balance, target) * 100, 1),
+			monthsCoveredEssential: round(monthsCovered(fund.balance, avgEssential), 1),
+			monthsCoveredTotalSpend: period.avgExpenses > 0 ? round(fund.balance / period.avgExpenses, 1) : null
+		};
+	}
+	let netWorthMetrics = null;
+	if (ctx.netWorthEnabled && ctx.netWorth) {
+		const nw = ctx.netWorth;
+		netWorthMetrics = {
+			netWorth: nw.netWorth,
+			assets: nw.assets,
+			liabilities: nw.liabilities,
+			debtToAssetPercent: nw.assets > 0 ? round(nw.liabilities / nw.assets * 100, 1) : null
+		};
+	}
+	let budgetMetrics = null;
+	const completeCount = countCompleteExpenseMonths(ctx.items, currentMonth);
+	const { options, defaultWindow } = budgetChoices(completeCount);
+	if (options.length) {
+		const baseline = buildBudgetBaseline(ctx.items, currentMonth, defaultWindow);
+		if (baseline) {
+			const rings = buildBudgets(baseline);
+			const summary = summarizeBudgets(rings);
+			budgetMetrics = {
+				month: currentMonth,
+				window: defaultWindow,
+				spent: summary.spent,
+				budget: summary.budget,
+				ratio: round(summary.ratio, 3),
+				categoriesTotal: rings.length,
+				categoriesOverBudget: summary.over
+			};
+		}
+	}
+	return {
+		asOf: today,
+		lookbackMonthsRequested: lookback,
+		completedMonthsAnalyzed: pastMonths.length,
+		periodFrom: pastMonths[0] ?? null,
+		periodTo: pastMonths[pastMonths.length - 1] ?? null,
+		cashFlow: {
+			avgMonthlyIncome: period.avgIncome,
+			avgMonthlyExpenses: period.avgExpenses,
+			avgMonthlySurplus: period.avgSurplus,
+			savingsRatePercent: period.savingsRatePercent,
+			recent3MonthsSavingsRatePercent: recent3.savingsRatePercent,
+			recent3MonthsAvgSurplus: recent3.avgSurplus
+		},
+		spendingSplit: {
+			essentialMonthlyAvg: pastMonths.length ? round(essentialTotal / pastMonths.length) : 0,
+			discretionaryMonthlyAvg: pastMonths.length ? round(discretionaryTotal / pastMonths.length) : 0,
+			essentialSharePercent,
+			discretionarySharePercent
+		},
+		debt: {
+			activeLoans: activeLoans.length,
+			totalRemainingPrincipal: totalRemainingDebt,
+			monthlyInstallments: monthlyLoanInstallments,
+			debtToIncomePercent
+		},
+		subscriptions: {
+			activeCount: activeSubs.length,
+			estimatedMonthlyCost: subscriptionMonthlyCost,
+			shareOfIncomePercent: subscriptionShareOfIncomePercent,
+			shareOfSpendPercent: subscriptionShareOfSpendPercent
+		},
+		savingsRunway: {
+			cumulativeHistorySaved: cumulativeSaved,
+			historyRunwayTotalSpendMonths: historyRunwayMonths
+		},
+		...emergencyFundMetrics && { emergencyFund: emergencyFundMetrics },
+		...netWorthMetrics && { netWorth: netWorthMetrics },
+		...budgetMetrics && { currentMonthBudget: budgetMetrics },
+		note: "Ratios are computed from completed months in the lookback window. Essential spend excludes Entertainment, Gifts, Travel and Investment. Loan installments are shown from active loan schedules (may overlap with Housing expenses if logged there)."
+	};
+};
+var getTagStatistics = (ctx, args) => {
+	const kind = args.kind === "income" || args.kind === "all" ? args.kind : "expense";
+	const today = localToday();
+	const firstDate = ctx.items.length ? ctx.items[ctx.items.length - 1].date : today;
+	const range = rangeOf(args, firstDate, today);
+	if ("error" in range) return range;
+	const filtered = ctx.items.filter((i) => (kind === "all" || i.kind === kind) && i.date >= range.from && i.date <= range.to);
+	const rawTag = String(args.tag || "").replace(/^#+/, "").trim();
+	const target = rawTag ? normalizeText(rawTag) : "";
+	if (target) {
+		const matched = filtered.filter((item) => extractHashtags(item.desc).map((t) => normalizeText(t)).includes(target));
+		const total = sumAmounts(matched);
+		const byYear = /* @__PURE__ */ new Map();
+		const byMonth = /* @__PURE__ */ new Map();
+		const byCat = /* @__PURE__ */ new Map();
+		for (const item of matched) {
+			const y = item.date.slice(0, 4);
+			const yCur = byYear.get(y) || {
+				total: 0,
+				count: 0
+			};
+			yCur.total += item.amount;
+			yCur.count += 1;
+			byYear.set(y, yCur);
+			const mCur = byMonth.get(item.month) || {
+				total: 0,
+				count: 0
+			};
+			mCur.total += item.amount;
+			mCur.count += 1;
+			byMonth.set(item.month, mCur);
+			const catKey = item.kind === "income" ? "income" : `${item.cat}=${categoryLabel(item.cat) || "Uncategorized"}`;
+			const cCur = byCat.get(catKey) || {
+				total: 0,
+				count: 0
+			};
+			cCur.total += item.amount;
+			cCur.count += 1;
+			byCat.set(catKey, cCur);
+		}
+		const monthEntries = [...byMonth.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+		const topTx = [...matched].sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount)).slice(0, 10);
+		return {
+			tag: `#${target}`,
+			kind,
+			...range,
+			matched: matched.length,
+			total,
+			average: matched.length ? round(total / matched.length) : 0,
+			monthsWithTag: byMonth.size,
+			firstDate: matched[matched.length - 1]?.date ?? null,
+			lastDate: matched[0]?.date ?? null,
+			yearColumns: "year|total|count",
+			years: [...byYear.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([y, s]) => `${y}|${round(s.total)}|${s.count}`).join("\n"),
+			monthColumns: "month|total|count",
+			months: monthEntries.slice(-24).map(([m, s]) => `${m}|${round(s.total)}|${s.count}`).join("\n"),
+			categoryColumns: "category|total|count",
+			categories: [...byCat.entries()].sort((a, b) => b[1].total - a[1].total).map(([c, s]) => `${c}|${round(s.total)}|${s.count}`).join("\n"),
+			topTransactionsColumns: "date|amount|category|description",
+			topTransactions: topTx.map((i) => [
+				i.date,
+				round(i.amount),
+				i.kind === "income" ? "income" : categoryLabel(i.cat) || "Uncategorized",
+				visibleDescription(i.desc, ctx.shareDescriptions)
+			].join("|")).join("\n")
+		};
+	}
+	const stats = /* @__PURE__ */ new Map();
+	let untaggedCount = 0;
+	let untaggedTotal = 0;
+	for (const item of filtered) {
+		const tags = [...new Set(extractHashtags(item.desc).map((t) => `#${normalizeText(t)}`))];
+		if (!tags.length) {
+			untaggedCount += 1;
+			untaggedTotal += item.amount;
+			continue;
+		}
+		for (const tag of tags) {
+			const cur = stats.get(tag) || {
+				total: 0,
+				count: 0,
+				months: /* @__PURE__ */ new Set(),
+				lastDate: ""
+			};
+			cur.total += item.amount;
+			cur.count += 1;
+			cur.months.add(item.month);
+			if (item.date > cur.lastDate) cur.lastDate = item.date;
+			stats.set(tag, cur);
+		}
+	}
+	const limit = clampLimit$4(args.limit, 20, 60);
+	const ranked = [...stats.entries()].sort((a, b) => b[1].total - a[1].total);
+	const shown = ranked.slice(0, limit);
+	return {
+		kind,
+		...range,
+		totalRecords: filtered.length,
+		tagCount: ranked.length,
+		untaggedCount,
+		untaggedTotal: round(untaggedTotal),
+		truncated: ranked.length > shown.length,
+		columns: "tag|total|count|average|months|lastDate",
+		rows: shown.map(([tag, s]) => `${tag}|${round(s.total)}|${s.count}|${round(s.total / s.count)}|${s.months.size}|${s.lastDate}`).join("\n"),
+		note: "A transaction with multiple hashtags counts in each tag. Pass tag=\"#name\" for yearly, monthly and category breakdown of one tag."
+	};
+};
+var getSpendingPatterns = (ctx, args) => {
+	const kind = args.kind === "income" ? "income" : "expense";
+	const today = localToday();
+	const firstDate = ctx.items.length ? ctx.items[ctx.items.length - 1].date : today;
+	const range = rangeOf(args, firstDate, today);
+	if ("error" in range) return range;
+	const cats = Array.isArray(args.categories) && args.categories.length ? new Set(args.categories.map((c) => resolveCategoryArg(c) || String(c))) : null;
+	const rows = ctx.items.filter((i) => i.kind === kind && i.date >= range.from && i.date <= range.to && (!cats || cats.has(i.cat)));
+	if (!rows.length) return {
+		kind,
+		...range,
+		matched: 0,
+		note: "No matching transactions in this period."
+	};
+	const byYm = /* @__PURE__ */ new Map();
+	for (const item of rows) {
+		const cur = byYm.get(item.month) || {
+			total: 0,
+			count: 0
+		};
+		cur.total += item.amount;
+		cur.count += 1;
+		byYm.set(item.month, cur);
+	}
+	const calMonths = /* @__PURE__ */ new Map();
+	for (const [ym, data] of byYm.entries()) {
+		const mo = Number(ym.slice(5, 7));
+		const entry = calMonths.get(mo) || {
+			totals: [],
+			counts: []
+		};
+		entry.totals.push(data.total);
+		entry.counts.push(data.count);
+		calMonths.set(mo, entry);
+	}
+	const seasonality = [...calMonths.entries()].sort((a, b) => a[0] - b[0]).map(([mo, data]) => ({
+		monthNum: mo,
+		name: monthNames[mo - 1],
+		years: data.totals.length,
+		avgTotal: round(mean(data.totals)),
+		avgCount: round(mean(data.counts), 1)
+	}));
+	const highestSeason = [...seasonality].sort((a, b) => b.avgTotal - a.avgTotal)[0];
+	const lowestSeason = [...seasonality].sort((a, b) => a.avgTotal - b.avgTotal)[0];
+	const byWeekday = /* @__PURE__ */ new Map();
+	for (let d = 0; d < 7; d += 1) byWeekday.set(d, {
+		total: 0,
+		count: 0,
+		days: /* @__PURE__ */ new Set()
+	});
+	for (const item of rows) {
+		const d = (/* @__PURE__ */ new Date(`${item.date}T12:00:00Z`)).getUTCDay();
+		const bucket = byWeekday.get(d);
+		bucket.total += item.amount;
+		bucket.count += 1;
+		bucket.days.add(item.date);
+	}
+	let weekdayTotal = 0;
+	let weekdayCount = 0;
+	let weekendTotal = 0;
+	let weekendCount = 0;
+	for (const [d, b] of byWeekday.entries()) if (d === 0 || d === 6) {
+		weekendTotal += b.total;
+		weekendCount += b.count;
+	} else {
+		weekdayTotal += b.total;
+		weekdayCount += b.count;
+	}
+	const grandTotal = weekdayTotal + weekendTotal;
+	const domBuckets = [
+		{
+			label: "01-10",
+			total: 0,
+			count: 0
+		},
+		{
+			label: "11-20",
+			total: 0,
+			count: 0
+		},
+		{
+			label: "21-31",
+			total: 0,
+			count: 0
+		}
+	];
+	for (const item of rows) {
+		const day = Number(item.date.slice(8, 10));
+		const idx = day <= 10 ? 0 : day <= 20 ? 1 : 2;
+		domBuckets[idx].total += item.amount;
+		domBuckets[idx].count += 1;
+	}
+	const byYear = /* @__PURE__ */ new Map();
+	for (const item of rows) {
+		if (item.amount <= 0) continue;
+		const y = item.date.slice(0, 4);
+		const list = byYear.get(y);
+		if (list) list.push(item.amount);
+		else byYear.set(y, [item.amount]);
+	}
+	const ticketTrend = [...byYear.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([y, values]) => ({
+		year: y,
+		count: values.length,
+		total: round(values.reduce((s, v) => s + v, 0)),
+		avg: round(mean(values)),
+		med: round(median(values))
+	}));
+	return {
+		kind,
+		...range,
+		matched: rows.length,
+		total: round(grandTotal),
+		highestSeasonMonth: highestSeason ? `${highestSeason.name}|avg ${highestSeason.avgTotal}` : null,
+		lowestSeasonMonth: lowestSeason ? `${lowestSeason.name}|avg ${lowestSeason.avgTotal}` : null,
+		seasonalityColumns: "month|yearsObserved|avgMonthlyTotal|avgTransactions",
+		seasonality: seasonality.map((s) => `${s.name}|${s.years}|${s.avgTotal}|${s.avgCount}`).join("\n"),
+		weekdayVsWeekend: {
+			weekdayTotal: round(weekdayTotal),
+			weekdayCount,
+			weekendTotal: round(weekendTotal),
+			weekendCount,
+			weekendSharePercent: grandTotal > 0 ? round(weekendTotal / grandTotal * 100, 1) : 0
+		},
+		weekdayColumns: "weekday|total|count|avgPerTransaction|activeDays",
+		weekdays: [
+			1,
+			2,
+			3,
+			4,
+			5,
+			6,
+			0
+		].map((d) => {
+			const b = byWeekday.get(d);
+			return `${WEEKDAYS$1[d]}|${round(b.total)}|${b.count}|${b.count ? round(b.total / b.count) : 0}|${b.days.size}`;
+		}).join("\n"),
+		monthPeriodColumns: "daysOfMonth|total|sharePercent|count|avgTransaction",
+		monthPeriods: domBuckets.map((b) => `${b.label}|${round(b.total)}|${grandTotal > 0 ? round(b.total / grandTotal * 100, 1) : 0}|${b.count}|${b.count ? round(b.total / b.count) : 0}`).join("\n"),
+		ticketTrendColumns: "year|positiveRows|total|avgTransaction|medianTransaction",
+		ticketTrend: ticketTrend.map((t) => `${t.year}|${t.count}|${t.total}|${t.avg}|${t.med}`).join("\n")
+	};
+};
+var analyticsToolDeclarations = [
+	{
+		name: "get_upcoming_obligations",
+		description: "Unified calendar of upcoming fixed payments for the next N days (default 30, max 180): combines active recurring subscriptions and scheduled/planned loan installments in date order, with totals per type. Use for \"what bills are coming up\", \"how much do I need in the next 30 days\".",
+		parameters: {
+			type: "object",
+			properties: {
+				days: {
+					type: "integer",
+					description: "Horizon in days from today, default 30, max 180."
+				},
+				includeSubscriptions: {
+					type: "boolean",
+					description: "Include detected recurring subscriptions. Default true."
+				},
+				includeLoans: {
+					type: "boolean",
+					description: "Include active loan installments and planned payments. Default true."
+				}
+			}
+		}
+	},
+	{
+		name: "get_year_summary",
+		description: "Complete annual financial review for one calendar year: income, spending, savings, savings rate, YoY comparison vs previous year per category, monthly breakdown, best/worst saving months, top merchants, loan payments/interest paid that year, and emergency fund net change. Prefer this for \"how was my 2026\" or annual review questions.",
+		parameters: {
+			type: "object",
+			properties: {
+				year: {
+					type: "string",
+					description: "YYYY. Default current year."
+				},
+				compareWithPrevious: {
+					type: "boolean",
+					description: "Compare totals and categories with year - 1. Default true."
+				}
+			}
+		}
+	},
+	{
+		name: "get_financial_health",
+		description: "Deterministic personal finance health scoreboard: 3m/12m savings rate, essential vs discretionary spending split, debt-to-income ratio, subscription burden, savings runway, emergency fund coverage, net worth debt-to-asset ratio and current-month budget adherence. Prefer this for \"how healthy are my finances\" or financial checkup questions.",
+		parameters: {
+			type: "object",
+			properties: { lookbackMonths: {
+				type: "integer",
+				description: "Completed months to average, default 12, max 36."
+			} }
+		}
+	},
+	{
+		name: "get_tag_statistics",
+		description: "Analytics for hashtags (#vacanta, #masina, #lunch, #salary...): omit tag to rank all hashtags with totals, counts, averages and active months; pass tag for yearly, monthly and category breakdown plus top transactions.",
+		parameters: {
+			type: "object",
+			properties: {
+				tag: {
+					type: "string",
+					description: "Optional hashtag (with or without #). Omit to rank all tags."
+				},
+				kind: {
+					type: "string",
+					enum: [
+						"expense",
+						"income",
+						"all"
+					],
+					description: "Default expense."
+				},
+				from: {
+					type: "string",
+					description: "Start YYYY-MM-DD or YYYY-MM. Default: whole history."
+				},
+				to: {
+					type: "string",
+					description: "End YYYY-MM-DD or YYYY-MM. Default today."
+				},
+				limit: {
+					type: "integer",
+					description: "Max tags to list when tag is omitted, default 20."
+				}
+			}
+		}
+	},
+	{
+		name: "get_spending_patterns",
+		description: "Behavioral spending patterns: calendar-month seasonality (Jan-Dec averages across years), weekday vs weekend split, start/mid/end-of-month (payday effect) buckets, and yearly average/median transaction size trend. Use for \"when do I spend most\", \"seasonality\", \"weekend vs weekday\" or \"is my average purchase growing\".",
+		parameters: {
+			type: "object",
+			properties: {
+				kind: {
+					type: "string",
+					enum: ["expense", "income"],
+					description: "Default expense."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids or names to focus on."
+				},
+				from: {
+					type: "string",
+					description: "Start YYYY-MM-DD or YYYY-MM. Default: whole history."
+				},
+				to: {
+					type: "string",
+					description: "End YYYY-MM-DD or YYYY-MM. Default today."
+				}
+			}
+		}
+	}
+];
+var analyticsToolExecutors = {
+	get_upcoming_obligations: getUpcomingObligations,
+	get_year_summary: getYearSummary,
+	get_financial_health: getFinancialHealth,
+	get_tag_statistics: getTagStatistics,
+	get_spending_patterns: getSpendingPatterns
+};
+var ANALYTICS_TOOL_LABELS = {
+	get_upcoming_obligations: "Checking upcoming bills and payments",
+	get_year_summary: "Summarizing the year",
+	get_financial_health: "Calculating financial health",
+	get_tag_statistics: "Analyzing hashtags",
+	get_spending_patterns: "Analyzing spending patterns"
+};
 // src/ai/tools/loanTools.ts
+init_familyTools();
 init_config();
 init_data();
 var loanParam = {
@@ -6749,6 +7698,30 @@ var loanToolDeclarations = [
 				date: dateParam("Payment/investment date")
 			},
 			required: ["amount", "annualReturn"]
+		}
+	},
+	{
+		name: "simulate_debt_payoff_plan",
+		description: "Multi-loan debt payoff simulator comparing Avalanche (highest interest rate first) vs Snowball (lowest remaining balance first) for a fixed monthly extra budget across all active loans, rolling freed installments into the next loan as each closes. Use for \"how should I pay off all my loans with X extra per month\" or \"avalanche vs snowball\".",
+		parameters: {
+			type: "object",
+			properties: {
+				monthlyExtraBudget: {
+					type: "number",
+					description: "Extra amount paid each month across all loans combined."
+				},
+				strategy: {
+					type: "string",
+					enum: [
+						"compare",
+						"avalanche",
+						"snowball"
+					],
+					description: "Default compare (both avalanche and snowball)."
+				},
+				startDate: dateParam("Start extra payments on or after")
+			},
+			required: ["monthlyExtraBudget"]
 		}
 	}
 ];
@@ -7575,6 +8548,111 @@ var comparePrepayVsInvest = (ctx, args) => {
 		caveat: "Prepaid money is no longer available; keep an emergency fund. Investment returns are not guaranteed."
 	};
 };
+var simulateDebtPayoffPlan = (ctx, args) => {
+	const monthlyExtraBudget = Number(args.monthlyExtraBudget);
+	if (!(monthlyExtraBudget > 0)) return fail("monthlyExtraBudget must be positive");
+	const active = ctx.loans.filter((loan) => loan.status === "active");
+	if (!active.length) return fail("No active loans.");
+	const resolvedLoans = active.map((loan) => resolveLoan(ctx, loan.name)).filter((r) => !isError(r)).map((r) => {
+		const base = r.sim.baseline();
+		const next = nextRegular(base);
+		return {
+			...r,
+			base,
+			balance: remainingNow(r.sim),
+			regularInstallment: next ? next.installment : r.snapshot.nextInstallment || 0
+		};
+	}).filter((r) => r.balance > 0);
+	if (!resolvedLoans.length) return fail("No active loans with a remaining balance.");
+	const defaultStart = resolvedLoans.map((r) => r.sim.defaultDate()).sort()[0];
+	const startDate = parseDate(resolvedLoans[0].sim, args.startDate, defaultStart);
+	if (!startDate) return fail("startDate must be YYYY-MM-DD or YYYY-MM");
+	const baselineInterest = resolvedLoans.reduce((s, r) => s + r.base.totalInterest, 0);
+	const baselineDebtFree = resolvedLoans.map((r) => r.base.payoffDate).sort().pop();
+	const runStrategy = (kind) => {
+		const ordered = [...resolvedLoans].sort((a, b) => kind === "avalanche" ? b.snapshot.currentRate - a.snapshot.currentRate || a.balance - b.balance : a.balance - b.balance || b.snapshot.currentRate - a.snapshot.currentRate);
+		let focusFrom = startDate;
+		const freedPool = [];
+		const results = [];
+		for (let idx = 0; idx < ordered.length; idx += 1) {
+			const item = ordered[idx];
+			const unpaidDates = item.base.rows.filter((row) => !row.paid && !row.extra && row.date >= focusFrom).map((row) => row.date);
+			let scenario = item.base;
+			if (unpaidDates.length > 0) {
+				const payments = unpaidDates.map((d) => {
+					const rolled = freedPool.filter((f) => d > f.after).reduce((s, f) => s + f.amount, 0);
+					return {
+						date: d,
+						amount: monthlyExtraBudget + rolled
+					};
+				});
+				scenario = item.sim.run({ payments });
+			}
+			const interestSaved = item.base.totalInterest - scenario.totalInterest;
+			results.push({
+				rank: idx + 1,
+				name: item.snapshot.name,
+				rate: item.snapshot.currentRate,
+				balance: item.balance,
+				payoffDate: scenario.payoffDate,
+				monthsSaved: monthsBetween(scenario.payoffDate, item.base.payoffDate),
+				interestSaved,
+				totalInterest: scenario.totalInterest,
+				extraPaid: hypotheticalPaid(scenario)
+			});
+			if (item.regularInstallment > 0) freedPool.push({
+				after: scenario.payoffDate,
+				amount: item.regularInstallment
+			});
+			if (scenario.payoffDate >= focusFrom) focusFrom = addDays(scenario.payoffDate, 1);
+		}
+		const totalInterest = results.reduce((s, r) => s + r.totalInterest, 0);
+		const totalSaved = baselineInterest - totalInterest;
+		const debtFreeDate = results.map((r) => r.payoffDate).sort().pop();
+		return {
+			debtFreeDate,
+			firstLoanPaidOffOn: results.map((r) => r.payoffDate).sort()[0],
+			monthsSaved: monthsBetween(debtFreeDate, baselineDebtFree),
+			totalInterest: whole(totalInterest),
+			interestSaved: whole(totalSaved),
+			totalExtraPaid: whole(results.reduce((s, r) => s + r.extraPaid, 0)),
+			orderColumns: "rank|loan|rate%|startingBalance|payoffDate|monthsSaved|interestSaved",
+			payoffOrder: results.map((r) => [
+				r.rank,
+				r.name,
+				r.rate,
+				whole(r.balance),
+				r.payoffDate,
+				r.monthsSaved,
+				whole(r.interestSaved)
+			].join("|")).join("\n")
+		};
+	};
+	const requested = String(args.strategy || "compare");
+	const out = Object.fromEntries((requested === "avalanche" || requested === "snowball" ? [requested] : ["avalanche", "snowball"]).map((s) => [s, runStrategy(s)]));
+	const flow = cashFlow(ctx.items);
+	const compareExtra = out.avalanche && out.snowball ? {
+		betterForInterest: out.avalanche.interestSaved > out.snowball.interestSaved ? "avalanche" : out.snowball.interestSaved > out.avalanche.interestSaved ? "snowball" : "tie",
+		interestDifference: Math.abs(out.avalanche.interestSaved - out.snowball.interestSaved),
+		fasterFirstPayoff: out.snowball.firstLoanPaidOffOn < out.avalanche.firstLoanPaidOffOn ? "snowball" : out.avalanche.firstLoanPaidOffOn < out.snowball.firstLoanPaidOffOn ? "avalanche" : "tie"
+	} : {};
+	return {
+		activeLoans: resolvedLoans.length,
+		monthlyExtraBudget: whole(monthlyExtraBudget),
+		startDate,
+		withoutExtra: {
+			debtFreeDate: baselineDebtFree,
+			totalInterest: whole(baselineInterest)
+		},
+		...out,
+		...compareExtra,
+		...flow?.last12Months && {
+			extraVsAvgSurplus12m: flow.last12Months.avgSurplus ? `${round(monthlyExtraBudget / flow.last12Months.avgSurplus * 100, 1)}%` : "n/a",
+			cashFlow: flow
+		},
+		note: "Avalanche targets the highest interest rate first; Snowball targets the smallest balance first. When each loan closes, its freed regular installment rolls into the next target loan."
+	};
+};
 var loanToolExecutors = {
 	simulate_extra_payment: simulateExtraPayment,
 	get_extra_payments_impact: extraPaymentsImpact,
@@ -7585,7 +8663,8 @@ var loanToolExecutors = {
 	get_amortization_schedule: amortizationSchedule,
 	get_loan_progress: loanProgress,
 	allocate_extra_payment: allocateExtraPayment,
-	compare_prepay_vs_invest: comparePrepayVsInvest
+	compare_prepay_vs_invest: comparePrepayVsInvest,
+	simulate_debt_payoff_plan: simulateDebtPayoffPlan
 };
 var LOAN_TOOL_LABELS = {
 	simulate_extra_payment: "Simulating an extra payment",
@@ -7597,7 +8676,8 @@ var LOAN_TOOL_LABELS = {
 	get_amortization_schedule: "Reading the schedule",
 	get_loan_progress: "Calculating loan progress",
 	allocate_extra_payment: "Comparing loans",
-	compare_prepay_vs_invest: "Comparing prepay and invest"
+	compare_prepay_vs_invest: "Comparing prepay and invest",
+	simulate_debt_payoff_plan: "Simulating multi-loan payoff plan"
 };
 // src/ai/tools/planningTools.ts
 init_model$2();
@@ -7665,7 +8745,31 @@ var completedMonths = (entries, current) => {
 	return months.length > 1 && firstDate && Number(firstDate.slice(8, 10)) > 7 ? months.slice(1) : months;
 };
 var MAX_FORECAST_MONTHS = 36;
+var MAX_PLANNED_EVENTS = 24;
 var RECURRING_LOOKBACK = 36;
+/** Scheduled unpaid loan installments per month (from simulator when available). */
+var loanInstallmentsByMonth = (ctx, from, to, today) => {
+	const byMonth = /* @__PURE__ */ new Map();
+	for (const loan of ctx.loans) {
+		if (loan.status !== "active") continue;
+		const source = ctx.loanSources?.get(loan.id);
+		const sim = source ? getLoanSimulator(source) : null;
+		if (sim) {
+			const base = sim.baseline();
+			for (const row of base.rows) {
+				if (row.paid || row.extra) continue;
+				const m = row.date.slice(0, 7);
+				if (m < from || m > to) continue;
+				if (m === today.slice(0, 7) && row.date <= today) continue;
+				byMonth.set(m, (byMonth.get(m) || 0) + row.installment);
+			}
+		} else if (loan.nextInstallment > 0) for (let m = from; m <= to; m = shiftMonth$1(m, 1)) {
+			if (loan.projectedEnd && m > loan.projectedEnd.slice(0, 7)) break;
+			byMonth.set(m, (byMonth.get(m) || 0) + loan.nextInstallment);
+		}
+	}
+	return byMonth;
+};
 var getCashflowForecast = (ctx, args) => {
 	const scope = scopeOf(ctx, args);
 	if ("error" in scope) return scope;
@@ -7682,9 +8786,35 @@ var getCashflowForecast = (ctx, args) => {
 	if (extra < 0) return { error: "extraExpense must be positive." };
 	const extraMonth = String(args.extraExpenseMonth || from);
 	if (!MONTH.test(extraMonth) || extraMonth < from || extraMonth > to) return { error: "extraExpenseMonth must be a YYYY-MM inside the forecast." };
-	const months = completedMonths(entries, current).slice(-clampLimit$4(args.lookbackMonths, 12, 36));
+	const planned = [];
+	if (Array.isArray(args.plannedEvents)) {
+		if (args.plannedEvents.length > MAX_PLANNED_EVENTS) return { error: `At most ${MAX_PLANNED_EVENTS} plannedEvents are allowed.` };
+		for (const raw of args.plannedEvents) {
+			if (!raw || typeof raw !== "object") return { error: "Each planned event must be an object with month and amount." };
+			const eventMonth = String(raw.month || "").slice(0, 7);
+			const amount = Number(raw.amount);
+			const kind = raw.kind === "income" ? "income" : "expense";
+			if (!MONTH.test(eventMonth) || eventMonth < from || eventMonth > to) return { error: `plannedEvents month "${eventMonth}" must be a YYYY-MM inside ${from}..${to}.` };
+			if (!(amount > 0)) return { error: "Each planned event amount must be positive." };
+			planned.push({
+				month: eventMonth,
+				amount,
+				kind,
+				label: cell(String(raw.label || (kind === "income" ? "planned income" : "planned expense"))).slice(0, 60)
+			});
+		}
+	}
+	if (extra > 0) planned.push({
+		month: extraMonth,
+		amount: extra,
+		kind: "expense",
+		label: "extra expense"
+	});
+	const useSeasonality = args.useSeasonality === true;
+	const includeLoanInstallments = args.includeLoanInstallments === true && !family;
+	const months = completedMonths(entries, current).slice(-clampLimit$4(args.lookbackMonths, useSeasonality ? 36 : 12, 36));
 	if (!months.length) return { error: "A forecast needs at least one completed month of records." };
-	const fixed = findSubscriptions(ctx, RECURRING_LOOKBACK, 3).filter((s) => s.type === "fixed" && (!family || family.sharedCategoryIds.includes(s.categoryId)));
+	const fixed = family ? [] : findSubscriptions(ctx, RECURRING_LOOKBACK, 3).filter((s) => s.type === "fixed");
 	const active = fixed.filter((s) => s.status !== "stopped");
 	const recurringRows = fixed.flatMap((s) => s.items);
 	const recurringIn = (month) => active.reduce((sum, s) => {
@@ -7697,7 +8827,7 @@ var getCashflowForecast = (ctx, args) => {
 		return sum + count * s.current;
 	}, 0);
 	const day = today.slice(8, 10);
-	const perMonth = (kind, afterToday) => {
+	const monthlyTotalsMap = (kind, afterToday) => {
 		const totals = new Map(months.map((month) => [month, 0]));
 		const add = (e, sign) => {
 			const total = totals.get(e.month);
@@ -7707,18 +8837,31 @@ var getCashflowForecast = (ctx, args) => {
 		};
 		entries.forEach((e) => add(e, 1));
 		recurringRows.forEach((e) => add(e, -1));
-		return estimate([...totals.values()]);
+		return totals;
 	};
+	const incomeMap = monthlyTotalsMap("income", false);
+	const expenseMap = monthlyTotalsMap("expense", false);
 	const averages = {
-		income: perMonth("income", false),
-		expense: perMonth("expense", false)
+		income: estimate([...incomeMap.values()]),
+		expense: estimate([...expenseMap.values()])
+	};
+	let seasonalMonthsUsed = 0;
+	const estimateForMonth = (kind, targetMonth) => {
+		if (!useSeasonality) return averages[kind];
+		const calMonth = targetMonth.slice(5, 7);
+		const sameCalValues = [...(kind === "income" ? incomeMap : expenseMap).entries()].filter(([m]) => m.slice(5, 7) === calMonth).map(([, v]) => v);
+		if (sameCalValues.length >= 2) {
+			if (kind === "expense") seasonalMonthsUsed += 1;
+			return estimate(sameCalValues);
+		}
+		return averages[kind];
 	};
 	/** What is still to come this month, on top of `recorded`. */
 	const restOfMonth = (kind) => {
 		const rows = entries.filter((e) => e.month === current && e.kind === kind);
 		const amountOf = (list) => list.reduce((sum, e) => sum + e.amount, 0);
 		const recorded = amountOf(rows.filter((e) => !e.date || e.date <= today));
-		const planned = amountOf(rows.filter((e) => e.date && e.date > today));
+		const plannedRows = amountOf(rows.filter((e) => e.date && e.date > today));
 		const left = 1 - Number(day) / daysInMonth(current);
 		let rest = {
 			expected: 0,
@@ -7726,10 +8869,10 @@ var getCashflowForecast = (ctx, args) => {
 			high: 0
 		};
 		if (left > 0) {
-			if (!family) rest = perMonth(kind, true);
+			if (!family) rest = estimate([...monthlyTotalsMap(kind, true).values()]);
 			else {
 				const of = (value) => kind === "income" ? Math.max(0, value - recorded) : value * left;
-				const month = averages[kind];
+				const month = estimateForMonth(kind, current);
 				rest = {
 					expected: of(month.expected),
 					low: of(month.low),
@@ -7741,12 +8884,14 @@ var getCashflowForecast = (ctx, args) => {
 		return {
 			recorded,
 			rest: {
-				expected: Math.max(rest.expected, planned),
-				low: Math.max(rest.low, planned),
-				high: Math.max(rest.high, planned)
+				expected: Math.max(rest.expected, plannedRows),
+				low: Math.max(rest.low, plannedRows),
+				high: Math.max(rest.high, plannedRows)
 			}
 		};
 	};
+	const loanSchedule = includeLoanInstallments ? loanInstallmentsByMonth(ctx, from, to, today) : /* @__PURE__ */ new Map();
+	const hasHousingExpenses = includeLoanInstallments && entries.some((e) => e.kind === "expense" && e.cat === "6" && e.amount > 0);
 	const start = typeof args.startingBalance === "number" ? args.startingBalance : null;
 	const total = {
 		income: 0,
@@ -7758,12 +8903,15 @@ var getCashflowForecast = (ctx, args) => {
 	let cashLow = start ?? 0;
 	let lowest = 1e400;
 	let lowestLow = 1e400;
+	let lowestAll = 1e400;
+	let lowestAllLow = 1e400;
 	let recorded = null;
 	const rows = [];
 	for (let month = from; month <= to; month = shiftMonth$1(month, 1)) {
 		const recurring = recurringIn(month);
-		let income = averages.income;
-		let spent = plus(averages.expense, recurring);
+		const loanDue = loanSchedule.get(month) || 0;
+		let income = estimateForMonth("income", month);
+		let spent = plus(estimateForMonth("expense", month), recurring);
 		let done = 0;
 		if (month === current) {
 			const nowIncome = restOfMonth("income");
@@ -7776,7 +8924,12 @@ var getCashflowForecast = (ctx, args) => {
 			spent = plus(nowSpent.rest, nowSpent.recorded);
 			done = nowIncome.recorded - nowSpent.recorded;
 		}
-		if (extra && month === extraMonth) spent = plus(spent, extra);
+		if (loanDue > 0) spent = plus(spent, loanDue);
+		for (const ev of planned) {
+			if (ev.month !== month) continue;
+			if (ev.kind === "income") income = plus(income, ev.amount);
+			else spent = plus(spent, ev.amount);
+		}
 		total.income += income.expected;
 		total.spent += spent.expected;
 		total.low += income.low - spent.high;
@@ -7784,6 +8937,8 @@ var getCashflowForecast = (ctx, args) => {
 		const counted = start === null ? 0 : done;
 		cash += income.expected - spent.expected - counted;
 		cashLow += income.low - spent.high - counted;
+		lowestAll = Math.min(lowestAll, cash);
+		lowestAllLow = Math.min(lowestAllLow, cashLow);
 		if (!extra || month >= extraMonth) {
 			lowest = Math.min(lowest, cash);
 			lowestLow = Math.min(lowestLow, cashLow);
@@ -7792,7 +8947,7 @@ var getCashflowForecast = (ctx, args) => {
 			month,
 			round(income.expected),
 			round(spent.expected),
-			round(recurring),
+			round(recurring + loanDue),
 			round(spent.low),
 			round(spent.high),
 			round(income.expected - spent.expected),
@@ -7814,7 +8969,7 @@ var getCashflowForecast = (ctx, args) => {
 			recordedIncomeThisMonth: round(recorded.income),
 			recordedSpentThisMonth: round(recorded.spent)
 		},
-		...extra && { extraExpense: {
+		...extra > 0 && { extraExpense: {
 			amount: extra,
 			month: extraMonth,
 			lowestPointAfter: round(lowest),
@@ -7822,6 +8977,24 @@ var getCashflowForecast = (ctx, args) => {
 			coveredExpected: lowest >= 0,
 			coveredInBadCase: lowestLow >= 0
 		} },
+		...Array.isArray(args.plannedEvents) && args.plannedEvents.length > 0 && { plannedEventsSummary: {
+			count: planned.length,
+			totalPlannedExpenses: round(planned.filter((e) => e.kind === "expense").reduce((s, e) => s + e.amount, 0)),
+			totalPlannedIncome: round(planned.filter((e) => e.kind === "income").reduce((s, e) => s + e.amount, 0)),
+			lowestPoint: round(lowestAll),
+			lowestPointInBadCase: round(lowestAllLow),
+			coveredExpected: lowestAll >= 0,
+			coveredInBadCase: lowestAllLow >= 0
+		} },
+		...useSeasonality && {
+			seasonalityApplied: seasonalMonthsUsed > 0,
+			seasonalMonthsUsed
+		},
+		...includeLoanInstallments && {
+			loanInstallmentsIncluded: true,
+			totalLoanInstallmentsAdded: round([...loanSchedule.values()].reduce((s, v) => s + v, 0)),
+			...hasHousingExpenses && { loanDoubleCountWarning: "Housing expenses exist in history. If you already log loan installments under Housing, adding includeLoanInstallments=true may count them twice." }
+		},
 		historyMonthsUsed: months.length,
 		historyFrom: months[0],
 		historyTo: months[months.length - 1],
@@ -7831,7 +9004,7 @@ var getCashflowForecast = (ctx, args) => {
 		recurringColumns: "name|amount|cadence|nextExpected",
 		recurring: active.map((s) => `${s.name}|${round(s.current)}|${s.cadence}|${s.next}`).join("\n"),
 		...installments > 0 && { nextLoanInstallments: round(installments) },
-		assumptions: "Fixed recurring payments are placed on their expected month at the current price; all other income and spending repeats the average of the history months. In the current month ofWhichRecurring is only what is still due. No inflation, seasonality or salary change. Loan installments count only if they are recorded as expenses: nextLoanInstallments is shown for reference and is not added.",
+		assumptions: `Fixed recurring payments are placed on their expected month at the current price; all other income and spending repeats ${useSeasonality && seasonalMonthsUsed > 0 ? "the same calendar month average from prior years where available (otherwise the history average)" : "the average of the history months"}. In the current month ofWhichRecurring is only what is still due. No inflation or unannounced salary change. ${includeLoanInstallments ? "Active loan scheduled installments were added to expectedSpent." : "Loan installments count only if they are recorded as expenses: nextLoanInstallments is shown for reference and is not added unless includeLoanInstallments=true."}`,
 		note: start === null ? "The app stores no account balance. cumulativeNet starts at 0 and only shows how much the period adds or removes; for money left in the account, ask the user for the balance and pass startingBalance. Low/high are the 25th and 75th percentile of past months, not guarantees." : "startingBalance is the balance given by the user: as of today when the forecast starts in the current month, otherwise at the start of the first month. Low/high are the 25th and 75th percentile of past months, not guarantees."
 	});
 };
@@ -7842,26 +9015,17 @@ var roundUp = (value) => {
 	const step = value >= 1e3 ? 50 : 10;
 	return Math.ceil(value / step - 1e-9) * step;
 };
-var getCategoryBudgetRecommendations = (ctx, args) => {
-	const scope = scopeOf(ctx, args);
-	if ("error" in scope) return scope;
-	const { family, wrap } = scope;
-	const only = resolveCategoryArg(args.category);
-	if (args.category && !only) return { error: `Unknown category "${String(args.category).slice(0, 40)}".` };
-	if (only && family && !family.sharedCategoryIds.includes(only)) return { error: `${categoryLabel(only)} is not a shared category. Use scope=personal.` };
-	const entries = scope.entries.filter((e) => e.kind === "expense");
-	const months = completedMonths(entries, localToday().slice(0, 7)).slice(-clampLimit$4(args.lookbackMonths, 12, 36));
-	if (!months.length) return { error: "Recommendations need at least one completed month of expenses." };
+var computeCategoryRecommendations = (expenseEntries, months, family, only = "") => {
 	const index = new Map(months.map((month, i) => [month, i]));
 	const byCat = /* @__PURE__ */ new Map();
-	for (const e of entries) {
+	for (const e of expenseEntries) {
 		const i = index.get(e.month);
 		if (i === void 0 || !categoryLabel(e.cat) || only && e.cat !== only) continue;
 		const values = byCat.get(e.cat) || months.map(() => 0);
 		values[i] += e.amount;
 		byCat.set(e.cat, values);
 	}
-	const list = [...byCat.entries()].flatMap(([id, values]) => {
+	return [...byCat.entries()].flatMap(([id, values]) => {
 		const average = mean(values);
 		if (average <= 0) return [];
 		const regular = values.filter((v) => v > 0).length / values.length >= REGULAR_SHARE;
@@ -7882,6 +9046,18 @@ var getCategoryBudgetRecommendations = (ctx, args) => {
 			current: goal ? Number(goal.monthly_limit) || null : null
 		}];
 	});
+};
+var getCategoryBudgetRecommendations = (ctx, args) => {
+	const scope = scopeOf(ctx, args);
+	if ("error" in scope) return scope;
+	const { family, wrap } = scope;
+	const only = resolveCategoryArg(args.category);
+	if (args.category && !only) return { error: `Unknown category "${String(args.category).slice(0, 40)}".` };
+	if (only && family && !family.sharedCategoryIds.includes(only)) return { error: `${categoryLabel(only)} is not a shared category. Use scope=personal.` };
+	const entries = scope.entries.filter((e) => e.kind === "expense");
+	const months = completedMonths(entries, localToday().slice(0, 7)).slice(-clampLimit$4(args.lookbackMonths, 12, 36));
+	if (!months.length) return { error: "Recommendations need at least one completed month of expenses." };
+	const list = computeCategoryRecommendations(entries, months, family, only);
 	if (!list.length) return { error: "No spending in this period for the requested category." };
 	list.sort((a, b) => b.limit - a.limit);
 	return wrap({
@@ -7895,6 +9071,88 @@ var getCategoryBudgetRecommendations = (ctx, args) => {
 		savingsColumns: "category|monthlySavingAtTighterLimit|yearlySaving|flexible",
 		savings: [...list].filter((c) => c.saving >= 1).sort((a, b) => Number(b.flexible) - Number(a.flexible) || b.saving - a.saving).map((c) => `${c.name}|${round(c.saving)}|${round(c.saving * 12)}|${c.flexible ? "yes" : "no"}`).join("\n"),
 		note: "regular = spending in most months: recommended is the median month, tighter is a cheap month (25th percentile). irregular (travel, gifts): recommended is the average, so plan it as the yearly amount; tighter is 10% less. flexible = leisure, gifts and travel, the easiest to cut. Future price changes are not included. Nothing is saved: limits are set by the user in the app."
+	});
+};
+var planSavingsGoal = (ctx, args) => {
+	const scope = scopeOf(ctx, args);
+	if ("error" in scope) return scope;
+	const { entries, family, wrap } = scope;
+	const targetAmount = Number(args.targetAmount);
+	if (!(targetAmount > 0)) return { error: "targetAmount must be positive." };
+	const currentSaved = typeof args.currentSaved === "number" ? args.currentSaved : 0;
+	if (currentSaved < 0) return { error: "currentSaved must be >= 0." };
+	const remaining = round(Math.max(0, targetAmount - currentSaved));
+	if (remaining === 0) return wrap({
+		targetAmount: round(targetAmount),
+		currentSaved: round(currentSaved),
+		remaining: 0,
+		alreadyMet: true
+	});
+	const current = localToday().slice(0, 7);
+	const rawTargetDate = args.targetDate ? String(args.targetDate).trim().slice(0, 7) : "";
+	if (args.targetDate && !MONTH.test(rawTargetDate)) return { error: "targetDate must be YYYY-MM or YYYY-MM-DD." };
+	if (rawTargetDate && rawTargetDate <= current) return { error: "targetDate must be after the current month." };
+	const monthlySavingArg = args.monthlySaving != null ? Number(args.monthlySaving) : null;
+	if (monthlySavingArg !== null && !(monthlySavingArg > 0)) return { error: "monthlySaving must be positive." };
+	const months = completedMonths(entries, current).slice(-clampLimit$4(args.lookbackMonths, 12, 36));
+	if (!months.length) return { error: "Planning a savings goal needs at least one completed month of records." };
+	const monthSet = new Set(months);
+	const pastRows = entries.filter((e) => monthSet.has(e.month));
+	const avgIncome = pastRows.filter((e) => e.kind === "income").reduce((s, e) => s + e.amount, 0) / months.length;
+	const avgSpent = pastRows.filter((e) => e.kind === "expense").reduce((s, e) => s + e.amount, 0) / months.length;
+	const avgSurplus = avgIncome - avgSpent;
+	const cuts = computeCategoryRecommendations(entries.filter((e) => e.kind === "expense"), months, family).filter((c) => c.saving >= 1).sort((a, b) => Number(b.flexible) - Number(a.flexible) || b.saving - a.saving);
+	const totalFlexibleCuts = cuts.filter((c) => c.flexible).reduce((s, c) => s + c.saving, 0);
+	const totalAllCuts = cuts.reduce((s, c) => s + c.saving, 0);
+	let monthsAvailable = null;
+	let requiredMonthlySaving = null;
+	let estimatedMonths = null;
+	let estimatedCompletionMonth = null;
+	let gapVsSurplus = null;
+	let feasibleAtCurrentSurplus = null;
+	let coveredWithFlexibleCuts = null;
+	let coveredWithAllCuts = null;
+	if (rawTargetDate) {
+		monthsAvailable = monthGap(current, rawTargetDate);
+		requiredMonthlySaving = round(remaining / Math.max(1, monthsAvailable));
+		gapVsSurplus = round(requiredMonthlySaving - Math.max(0, avgSurplus));
+		feasibleAtCurrentSurplus = avgSurplus >= requiredMonthlySaving;
+		coveredWithFlexibleCuts = Math.max(0, avgSurplus) + totalFlexibleCuts >= requiredMonthlySaving;
+		coveredWithAllCuts = Math.max(0, avgSurplus) + totalAllCuts >= requiredMonthlySaving;
+	}
+	const pace = monthlySavingArg ?? (avgSurplus > 0 ? avgSurplus : null);
+	if (pace && pace > 0) {
+		estimatedMonths = round(remaining / pace, 1);
+		estimatedCompletionMonth = shiftMonth$1(current, Math.ceil(remaining / pace));
+	}
+	return wrap({
+		targetAmount: round(targetAmount),
+		currentSaved: round(currentSaved),
+		remaining,
+		...rawTargetDate && {
+			targetDate: rawTargetDate,
+			monthsAvailable,
+			requiredMonthlySaving,
+			gapVsCurrentSurplus: gapVsSurplus,
+			feasibleAtCurrentSurplus,
+			coveredWithFlexibleCuts,
+			coveredWithAllCuts
+		},
+		...monthlySavingArg !== null && { plannedMonthlySaving: round(monthlySavingArg) },
+		...estimatedMonths !== null && {
+			estimatedMonthsAtPace: estimatedMonths,
+			estimatedCompletionMonth,
+			paceBasis: monthlySavingArg !== null ? "given monthlySaving" : "average monthly surplus"
+		},
+		historyMonthsUsed: months.length,
+		avgMonthlyIncome: round(avgIncome),
+		avgMonthlyExpenses: round(avgSpent),
+		avgMonthlySurplus: round(avgSurplus),
+		potentialFlexibleMonthlyCuts: round(totalFlexibleCuts),
+		potentialTotalMonthlyCuts: round(totalAllCuts),
+		cutCandidatesColumns: "category|currentAverage|tighterMonthly|monthlySaving|flexible",
+		cutCandidates: cuts.slice(0, 10).map((c) => `${c.name}|${round(c.average)}|${c.tight}|${round(c.saving)}|${c.flexible ? "yes" : "no"}`).join("\n"),
+		note: "Surplus is average monthly income minus expenses over completed months. Cut candidates come from tighter historical spending per category (flexible = leisure, gifts and travel)."
 	});
 };
 var INCOME_CHANGE = .2;
@@ -7977,9 +9235,10 @@ var loanEvents = (ctx) => [...ctx.loans.flatMap((loan) => [{
 	}] : []
 ])];
 var getFamilyFinancialTimeline = (ctx, args) => {
-	const scope = scopeOf(ctx, { scope: "family" });
+	const defaultScope = hasActiveFamilyMembership(ctx.family) ? "family" : "personal";
+	const scope = scopeOf(ctx, { scope: args.scope === "personal" || args.scope === "family" ? args.scope : defaultScope });
 	if ("error" in scope) return scope;
-	const { entries, wrap } = scope;
+	const { entries, family, wrap } = scope;
 	const today = localToday();
 	const current = today.slice(0, 7);
 	const first = [...entries.map((e) => e.month), ...ctx.items.map((i) => i.month)].filter((month) => month <= current).reduce((a, b) => b < a ? b : a, current);
@@ -8029,11 +9288,11 @@ var getFamilyFinancialTimeline = (ctx, args) => {
 		matched: all.length,
 		truncated: all.length > kept.length,
 		largePurchaseThreshold: round(threshold),
-		yearColumns: "year|sharedIncome|sharedSpend|difference",
+		yearColumns: family ? "year|sharedIncome|sharedSpend|difference" : "year|income|spent|saved",
 		years: [...years.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([year, y]) => `${year}|${round(y.income)}|${round(y.spent)}|${round(y.income - y.spent)}`).join("\n"),
 		columns: "date|type|detail|impact",
 		rows: kept.map((e) => `${e.date}|${e.type}|${cell(e.detail)}|${round(e.impact)}`).join("\n"),
-		note: "Income changes and unusual months use the household totals (shared categories and shared income). Large purchases and loans are the user's own: single purchases of other members are private, so say the list is partial. impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept."
+		note: family ? "Income changes and unusual months use the household totals (shared categories and shared income). Large purchases and loans are the user's own: single purchases of other members are private, so say the list is partial. impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept." : "Chronology of the user's own financial events (income changes, unusual spending months, large purchases and loans). impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept."
 	});
 };
 var scopeProperty = {
@@ -8041,98 +9300,175 @@ var scopeProperty = {
 	enum: ["personal", "family"],
 	description: "Default personal. Use family for \"we\" / \"our\" questions when the user is in a household; it covers shared categories and shared income."
 };
-var planningToolDeclarations = [{
-	name: "get_cashflow_forecast",
-	description: "Expected income, spending and money left until the end of the current month (default) or for future months, e.g. the next 6 months or from=2027-01 to=2027-12. Includes known recurring payments, a low-high range and the assumptions. Pass extraExpense to check if a purchase is affordable. The app stores no account balance, so for \"how much money will we have\" ask for it and pass startingBalance.",
-	parameters: {
-		type: "object",
-		properties: {
-			scope: scopeProperty,
-			from: {
-				type: "string",
-				description: "First month YYYY-MM. Default current month."
-			},
-			to: {
-				type: "string",
-				description: "Last month YYYY-MM. Max 36 months."
-			},
-			startingBalance: {
-				type: "number",
-				description: "Money available today, only if the user gave it."
-			},
-			extraExpense: {
-				type: "number",
-				description: "One-off expense to test, e.g. 10000."
-			},
-			extraExpenseMonth: {
-				type: "string",
-				description: "Month of the extra expense YYYY-MM. Default first month."
-			},
-			lookbackMonths: {
-				type: "integer",
-				description: "Completed months the forecast is based on, default 12, max 36."
+var planningToolDeclarations = [
+	{
+		name: "get_cashflow_forecast",
+		description: "Expected income, spending and money left until the end of the current month (default) or for future months, e.g. the next 6 months or from=2027-01 to=2027-12. Includes known recurring payments, a low-high range and the assumptions. Pass extraExpense or plannedEvents (multiple expenses/incomes) to test affordability, useSeasonality for same-month-of-year patterns, and includeLoanInstallments to add active loan schedules. The app stores no account balance, so for \"how much money will we have\" ask for it and pass startingBalance.",
+		parameters: {
+			type: "object",
+			properties: {
+				scope: scopeProperty,
+				from: {
+					type: "string",
+					description: "First month YYYY-MM. Default current month."
+				},
+				to: {
+					type: "string",
+					description: "Last month YYYY-MM. Max 36 months."
+				},
+				startingBalance: {
+					type: "number",
+					description: "Money available today, only if the user gave it."
+				},
+				extraExpense: {
+					type: "number",
+					description: "Single one-off expense to test, e.g. 10000."
+				},
+				extraExpenseMonth: {
+					type: "string",
+					description: "Month of extraExpense YYYY-MM. Default first month."
+				},
+				plannedEvents: {
+					type: "array",
+					description: "Multiple planned future expenses or incomes to include in the forecast.",
+					items: {
+						type: "object",
+						properties: {
+							month: {
+								type: "string",
+								description: "YYYY-MM inside the forecast range."
+							},
+							amount: {
+								type: "number",
+								description: "Positive amount."
+							},
+							kind: {
+								type: "string",
+								enum: ["expense", "income"],
+								description: "Default expense."
+							},
+							label: {
+								type: "string",
+								description: "Optional short label."
+							}
+						},
+						required: ["month", "amount"]
+					}
+				},
+				useSeasonality: {
+					type: "boolean",
+					description: "Use same calendar month averages from prior years when >=2 years exist. Default false."
+				},
+				includeLoanInstallments: {
+					type: "boolean",
+					description: "Personal scope only: add scheduled unpaid loan installments to expected spending. Default false."
+				},
+				lookbackMonths: {
+					type: "integer",
+					description: "Completed months the forecast is based on, default 12 (36 with seasonality), max 36."
+				}
 			}
 		}
-	}
-}, {
-	name: "get_category_budget_recommendations",
-	description: "Realistic monthly and yearly limits per category from real past spending, a tighter variant, and where money can be saved. Use for \"how much should we allocate for food\", \"a realistic travel budget for 2027\" and \"where can we cut\". For the status of current budgets use get_budget_status.",
-	parameters: {
-		type: "object",
-		properties: {
-			scope: scopeProperty,
-			category: {
-				type: "string",
-				description: "Category id or name. Omit for all."
-			},
-			lookbackMonths: {
-				type: "integer",
-				description: "Completed months used, default 12, max 36. Use 24 or more for travel."
+	},
+	{
+		name: "get_category_budget_recommendations",
+		description: "Realistic monthly and yearly limits per category from real past spending, a tighter variant, and where money can be saved. Use for \"how much should we allocate for food\", \"a realistic travel budget for 2027\" and \"where can we cut\". For the status of current budgets use get_budget_status.",
+		parameters: {
+			type: "object",
+			properties: {
+				scope: scopeProperty,
+				category: {
+					type: "string",
+					description: "Category id or name. Omit for all."
+				},
+				lookbackMonths: {
+					type: "integer",
+					description: "Completed months used, default 12, max 36. Use 24 or more for travel."
+				}
 			}
 		}
-	}
-}];
-/** Offered only to members of a household. */
-var familyPlanningToolDeclarations = [{
-	name: "get_family_financial_timeline",
-	description: "Chronology of financial events: large purchases, loans started, completed, prepaid or repriced, income changes and months with unusual spending, plus totals per year. Use for \"how did our finances change since 2023\" and \"which events affected the budget most\".",
-	parameters: {
-		type: "object",
-		properties: {
-			from: {
-				type: "string",
-				description: "First month YYYY-MM. Default: all history."
-			},
-			to: {
-				type: "string",
-				description: "Last month YYYY-MM. Default current month."
-			},
-			minAmount: {
-				type: "number",
-				description: "Minimum amount of a large purchase. Default 25% of a usual month."
-			},
-			limit: {
-				type: "integer",
-				description: "Max events, default 40, max 150."
+	},
+	{
+		name: "get_family_financial_timeline",
+		description: "Chronology of financial events: large purchases, loans started, completed, prepaid or repriced, income changes and months with unusual spending, plus totals per year. Supports scope=personal (user own finances) and scope=family (household shared finances; default when in a household). Use for \"how did my/our finances change since 2023\" and \"which events affected the budget most\".",
+		parameters: {
+			type: "object",
+			properties: {
+				scope: {
+					type: "string",
+					enum: ["personal", "family"],
+					description: "Defaults to family when in a household, otherwise personal."
+				},
+				from: {
+					type: "string",
+					description: "First month YYYY-MM. Default: all history."
+				},
+				to: {
+					type: "string",
+					description: "Last month YYYY-MM. Default current month."
+				},
+				minAmount: {
+					type: "number",
+					description: "Minimum amount of a large purchase. Default 25% of a usual month."
+				},
+				limit: {
+					type: "integer",
+					description: "Max events, default 40, max 150."
+				}
 			}
 		}
+	},
+	{
+		name: "plan_savings_goal",
+		description: "Plan a purchase or savings goal (\"save 100,000 for a car by 2027-12\" or \"how long to save 50,000 at 3,000/month\"): computes required monthly savings or ETA, compares against average monthly surplus, and lists concrete flexible category cuts to close any gap.",
+		parameters: {
+			type: "object",
+			properties: {
+				scope: scopeProperty,
+				targetAmount: {
+					type: "number",
+					description: "Total target amount, positive."
+				},
+				targetDate: {
+					type: "string",
+					description: "Optional target month YYYY-MM or YYYY-MM-DD (must be after the current month)."
+				},
+				monthlySaving: {
+					type: "number",
+					description: "Optional planned monthly saving to compute ETA. Omit to use real average surplus."
+				},
+				currentSaved: {
+					type: "number",
+					description: "Money already set aside for this goal. Default 0."
+				},
+				lookbackMonths: {
+					type: "integer",
+					description: "Completed months used for surplus and cut candidates, default 12, max 36."
+				}
+			},
+			required: ["targetAmount"]
+		}
 	}
-}];
+];
+/** Kept empty for compatibility; timeline now supports both personal and family scope. */
+var familyPlanningToolDeclarations = [];
 var planningToolExecutors = {
 	get_cashflow_forecast: getCashflowForecast,
 	get_category_budget_recommendations: getCategoryBudgetRecommendations,
-	get_family_financial_timeline: getFamilyFinancialTimeline
+	get_family_financial_timeline: getFamilyFinancialTimeline,
+	plan_savings_goal: planSavingsGoal
 };
 var PLANNING_TOOL_LABELS = {
 	get_cashflow_forecast: "Preparing the forecast",
 	get_category_budget_recommendations: "Preparing budget recommendations",
-	get_family_financial_timeline: "Building the timeline"
+	get_family_financial_timeline: "Building the timeline",
+	plan_savings_goal: "Planning the savings goal"
 };
 // src/ai/tools/netWorthTools.ts
 init_data();
 var ASSET_COLUMNS = "name|kind|value";
 var LOAN_COLUMNS = "name|status|remainingPrincipal|remainingInterest|totalLeft";
-var FORMULA = "netWorth = assets - liabilities. assets = custom assets (+ emergency fund when Goals is enabled). liabilities = remaining principal + remaining interest of every unfinished loan.";
+var FORMULA = "netWorth = assets - liabilities. assets = custom assets (+ emergency fund when Goals is enabled). liabilities = remaining principal of every unfinished loan (remaining interest is added only when the user enabled \"Include future interest\").";
 /** Asset names are free text the user typed, so they follow the description-sharing setting. */
 var assetName = (name, kind, share) => share ? name.replace(/\|/g, "/").replace(/\s+/g, " ") : kind;
 var getNetWorth = (ctx, _args) => {
@@ -8162,7 +9498,7 @@ var formatNetWorthSummary = (snapshot, options) => {
 	const lines = ["NET WORTH", `${[
 		`net worth ${round(snapshot.netWorth)}`,
 		`assets ${round(snapshot.assets)} (${options.goalsEnabled ? `emergency fund ${round(snapshot.emergencyFund)}, ` : "emergency fund not counted because Goals is off, "}custom assets ${round(snapshot.customAssetsTotal)} in ${snapshot.customAssets.length} item${snapshot.customAssets.length === 1 ? "" : "s"})`,
-		`liabilities ${round(snapshot.liabilities)} (remaining loan principal + interest)`
+		`liabilities ${round(snapshot.liabilities)} (${snapshot.includeFutureInterest ? "remaining loan principal + interest" : "remaining loan principal"})`
 	].join("; ")}.`];
 	if (!options.loansLoaded) lines.push("Loans are still loading, so liabilities may be incomplete.");
 	lines.push("For the asset and loan breakdown, call get_net_worth. It matches the Net Worth page.");
@@ -8202,11 +9538,20 @@ var filterProperties = {
 	categories: {
 		type: "array",
 		items: { type: "string" },
-		description: "Category ids from CATEGORIES."
+		description: "Category ids or names from CATEGORIES."
 	},
 	text: {
 		type: "string",
 		description: "Case/diacritics-insensitive substring of the description, e.g. \"kaufland\" or \"#lunch\"."
+	},
+	hashtags: {
+		type: "array",
+		items: { type: "string" },
+		description: "Exact hashtag names (with or without #). Matches rows that carry any of these tags."
+	},
+	onlyRefunds: {
+		type: "boolean",
+		description: "Keep only negative-amount rows (refunds/reimbursements)."
 	},
 	minAmount: { type: "number" },
 	maxAmount: { type: "number" }
@@ -8268,6 +9613,10 @@ var coreToolDeclarations = [
 					type: "integer",
 					description: "Max rows, default 50."
 				},
+				offset: {
+					type: "integer",
+					description: "Skip the first N matching rows for pagination, default 0."
+				},
 				includeIds: {
 					type: "boolean",
 					description: "Add the row id, needed only to open a row with get_transaction_details."
@@ -8277,7 +9626,7 @@ var coreToolDeclarations = [
 	},
 	{
 		name: "get_month_summary",
-		description: "Totals, income, savings, per-category spend vs previous 3/12 month averages, biggest expenses and, for the current month, a projection. Prefer this for month overviews that are not about budget caps. For \"am I on budget\" use get_budget_status instead.",
+		description: "Totals, income by source, savings, per-category spend vs previous 3/12 month averages, same month last year comparison, biggest expenses and, for the current month, both recurring-aware and linear projections. Prefer this for month overviews that are not about budget caps. For \"am I on budget\" use get_budget_status instead.",
 		parameters: {
 			type: "object",
 			properties: { month: {
@@ -8289,7 +9638,7 @@ var coreToolDeclarations = [
 	},
 	{
 		name: "compare_periods",
-		description: "Per-category totals for two date ranges with absolute and % change.",
+		description: "Compare two date ranges with absolute and % change, grouped by category, hashtag or merchant. Use kind=all for income, expenses and savings side by side. Supports optional category, text and hashtag filters.",
 		parameters: {
 			type: "object",
 			properties: {
@@ -8299,7 +9648,34 @@ var coreToolDeclarations = [
 				bTo: { type: "string" },
 				kind: {
 					type: "string",
-					enum: ["expense", "income"]
+					enum: [
+						"expense",
+						"income",
+						"all"
+					]
+				},
+				groupBy: {
+					type: "string",
+					enum: [
+						"category",
+						"hashtag",
+						"merchant"
+					],
+					description: "Grouping dimension, default category."
+				},
+				categories: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional category ids or names to restrict the comparison."
+				},
+				text: {
+					type: "string",
+					description: "Optional case/diacritics-insensitive substring filter."
+				},
+				hashtags: {
+					type: "array",
+					items: { type: "string" },
+					description: "Optional exact hashtags to restrict the comparison."
 				}
 			},
 			required: [
@@ -8313,6 +9689,7 @@ var coreToolDeclarations = [
 	...expenseToolDeclarations,
 	...budgetToolDeclarations,
 	...insightToolDeclarations,
+	...analyticsToolDeclarations,
 	...planningToolDeclarations
 ];
 var loanReadDeclarations = [
@@ -8409,15 +9786,32 @@ var clampLimit = (value, fallback, max) => {
 };
 var startOf = (value) => value && value.length === 7 ? `${value}-01` : value;
 var endOf = (value) => value && value.length === 7 ? `${value}-31` : value;
+var normalizeTagArg = (tag) => normalizeText(String(tag ?? "").replace(/^#+/, ""));
 var applyFilters = (items, args) => {
 	const kind = args.kind || "expense";
 	const from = startOf(args.from);
 	const to = endOf(args.to);
-	const cats = Array.isArray(args.categories) ? args.categories.map(String) : null;
+	const cats = Array.isArray(args.categories) ? args.categories.map((c) => resolveCategoryArg(c) || String(c)) : null;
 	const text = args.text ? normalizeText(String(args.text)) : "";
+	const hashtags = Array.isArray(args.hashtags) ? args.hashtags.map(normalizeTagArg).filter(Boolean) : null;
+	const onlyRefunds = args.onlyRefunds === true;
 	const min = typeof args.minAmount === "number" ? args.minAmount : null;
 	const max = typeof args.maxAmount === "number" ? args.maxAmount : null;
-	return items.filter((i) => (kind === "all" || i.kind === kind) && (!from || i.date >= from) && (!to || i.date <= to) && (!cats || cats.includes(i.cat)) && (!text || i.search.includes(text)) && (min === null || i.amount >= min) && (max === null || i.amount <= max));
+	return items.filter((i) => {
+		if (kind !== "all" && i.kind !== kind) return false;
+		if (from && i.date < from) return false;
+		if (to && i.date > to) return false;
+		if (cats && !cats.includes(i.cat)) return false;
+		if (text && !i.search.includes(text)) return false;
+		if (hashtags && hashtags.length) {
+			const itemTags = extractHashtags(i.desc).map((t) => normalizeText(t));
+			if (!hashtags.some((wanted) => itemTags.includes(wanted))) return false;
+		}
+		if (onlyRefunds && !(i.amount < 0)) return false;
+		if (min !== null && i.amount < min) return false;
+		if (max !== null && i.amount > max) return false;
+		return true;
+	});
 };
 var formatRow = (i, share) => [
 	i.date,
@@ -8434,6 +9828,8 @@ var formatLabeledRow = (i, share) => [
 var queryTransactions = ({ items, shareDescriptions }, args) => {
 	const matched = applyFilters(items, args);
 	const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+	const rawOffset = Math.floor(Number(args.offset));
+	const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
 	const sorted = [...matched];
 	switch (args.sort) {
 		case "date_asc":
@@ -8444,12 +9840,13 @@ var queryTransactions = ({ items, shareDescriptions }, args) => {
 			break;
 		case "amount_asc": sorted.sort((a, b) => a.amount - b.amount);
 	}
-	const rows = sorted.slice(0, limit);
+	const rows = sorted.slice(offset, offset + limit);
 	return {
 		matched: matched.length,
 		total: sumAmounts(matched),
+		...offset > 0 && { offset },
 		shown: rows.length,
-		truncated: matched.length > rows.length,
+		truncated: offset + rows.length < matched.length,
 		columns: `date|amount|category id or income|description${args.includeIds ? "|id" : ""}`,
 		rows: rows.map((i) => formatRow(i, shareDescriptions) + (args.includeIds ? `|${i.id ?? ""}` : "")).join("\n")
 	};
@@ -8510,14 +9907,17 @@ var shiftMonth = (month, delta) => {
 	const d = new Date(y, m - 1 + delta, 1);
 	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
 };
-var monthSummary = ({ items, shareDescriptions }, args) => {
+var pctDelta = (from, to) => from ? `${round((to - from) / Math.abs(from) * 100, 1)}%` : "n/a";
+var monthSummary = (ctx, args) => {
+	const { items, shareDescriptions } = ctx;
 	const month = String(args.month || localToday().slice(0, 7)).slice(0, 7);
 	if (!/^\d{4}-\d{2}$/.test(month)) return { error: "month must be YYYY-MM" };
 	const firstMonth = items.length ? items[items.length - 1].month : month;
 	const inMonth = items.filter((i) => i.month === month);
 	const expenses = inMonth.filter((i) => i.kind === "expense");
+	const incomeRows = inMonth.filter((i) => i.kind === "income");
 	const spent = sumAmounts(expenses);
-	const income = sumAmounts(inMonth.filter((i) => i.kind === "income"));
+	const income = sumAmounts(incomeRows);
 	const averageOfPrevious = (count) => {
 		const months = [];
 		for (let i = 1; i <= count; i++) {
@@ -8538,6 +9938,24 @@ var monthSummary = ({ items, shareDescriptions }, args) => {
 	};
 	const avg3 = averageOfPrevious(3);
 	const avg12 = averageOfPrevious(12);
+	const prevYearMonth = shiftMonth(month, -12);
+	const prevYearItems = items.filter((i) => i.month === prevYearMonth);
+	const hasPrevYear = prevYearItems.length > 0;
+	const prevYearSpent = sumAmounts(prevYearItems.filter((i) => i.kind === "expense"));
+	const prevYearIncome = sumAmounts(prevYearItems.filter((i) => i.kind === "income"));
+	const incomeSources = /* @__PURE__ */ new Map();
+	for (const row of incomeRows) {
+		const tags = new Set(extractHashtags(row.desc).map((t) => `#${normalizeText(t)}`));
+		for (const key of tags.size ? tags : ["(no tag)"]) {
+			const cur = incomeSources.get(key) || {
+				total: 0,
+				count: 0
+			};
+			cur.total += row.amount;
+			cur.count += 1;
+			incomeSources.set(key, cur);
+		}
+	}
 	const byCat = /* @__PURE__ */ new Map();
 	for (const e of expenses) byCat.set(e.cat, (byCat.get(e.cat) || 0) + e.amount);
 	const [y, m] = month.split("-").map(Number);
@@ -8545,6 +9963,37 @@ var monthSummary = ({ items, shareDescriptions }, args) => {
 	const daysInMonth = new Date(y, m, 0).getDate();
 	const isCurrent = today.slice(0, 7) === month;
 	const daysElapsed = isCurrent ? parseInt(today.slice(8, 10)) : daysInMonth;
+	let currentProjection = {};
+	if (isCurrent) {
+		const linearProjection = round(spent / Math.max(daysElapsed, 1) * daysInMonth);
+		const fixedSubs = findSubscriptions(ctx, 24, 3).filter((s) => s.type === "fixed" && s.status !== "stopped");
+		const fixedPaidItems = /* @__PURE__ */ new Set();
+		let fixedRemaining = 0;
+		for (const sub of fixedSubs) {
+			const paidThisMonth = sub.items.filter((i) => i.month === month);
+			for (const paid of paidThisMonth) fixedPaidItems.add(paid);
+			if (!paidThisMonth.length && sub.next) for (let step = 0; step < 3; step++) {
+				const due = addMonths(sub.next, step * sub.interval).slice(0, 7);
+				if (due > month) break;
+				if (due === month || due < month) {
+					fixedRemaining += sub.current;
+					break;
+				}
+			}
+		}
+		const fixedPaid = sumAmounts([...fixedPaidItems]);
+		const variableSpent = round(spent - fixedPaid);
+		currentProjection = {
+			daysElapsed,
+			daysInMonth,
+			linearProjection,
+			projectedMonth: round(fixedPaid + fixedRemaining + variableSpent / Math.max(daysElapsed, 1) * daysInMonth),
+			...fixedPaid > 0 || fixedRemaining > 0 ? {
+				fixedRecurringPaid: fixedPaid,
+				fixedRecurringRemaining: round(fixedRemaining)
+			} : {}
+		};
+	}
 	return {
 		month: `${monthNames[m - 1]} ${y}`,
 		spent,
@@ -8553,10 +10002,18 @@ var monthSummary = ({ items, shareDescriptions }, args) => {
 		expenseCount: expenses.length,
 		avgSpentPrev3Months: avg3.total,
 		avgSpentPrev12Months: avg12.total,
-		...isCurrent && {
-			daysElapsed,
-			daysInMonth,
-			linearProjection: round(spent / Math.max(daysElapsed, 1) * daysInMonth)
+		...hasPrevYear && { sameMonthLastYear: {
+			month: prevYearMonth,
+			spent: prevYearSpent,
+			income: prevYearIncome,
+			saved: round(prevYearIncome - prevYearSpent),
+			spentChange: round(spent - prevYearSpent),
+			spentChangePct: pctDelta(prevYearSpent, spent)
+		} },
+		...currentProjection,
+		...incomeRows.length > 0 && {
+			incomeSourcesColumns: "source|total|count",
+			incomeSources: [...incomeSources.entries()].sort((a, b) => b[1].total - a[1].total).map(([source, s]) => `${source}|${round(s.total)}|${s.count}`).join("\n")
 		},
 		categoriesColumns: "category|spent|avgPrev3|avgPrev12",
 		categories: [...byCat.entries()].sort((a, b) => b[1] - a[1]).map(([cat, total]) => `${cat}=${categoryLabel(cat)}|${round(total)}|${avg3.perCat(cat)}|${avg12.perCat(cat)}`).join("\n"),
@@ -8564,31 +10021,81 @@ var monthSummary = ({ items, shareDescriptions }, args) => {
 		biggestExpenses: [...expenses].sort((a, b) => b.amount - a.amount).slice(0, 5).map((i) => formatLabeledRow(i, shareDescriptions)).join("\n")
 	};
 };
-var comparePeriods = ({ items }, args) => {
-	const kind = args.kind === "income" ? "income" : "expense";
+var compareGroupKeys = (item, groupBy) => {
+	if (groupBy === "hashtag") {
+		const tags = extractHashtags(item.desc).map((t) => `#${normalizeText(t)}`);
+		return tags.length ? tags : ["(no tag)"];
+	}
+	if (groupBy === "merchant") {
+		const ref = merchantOf(item);
+		return [ref ? ref.key : "(unidentified)"];
+	}
+	return [item.kind === "income" ? "income" : `${item.cat}=${categoryLabel(item.cat)}`];
+};
+var comparePeriods = ({ items, shareDescriptions }, args) => {
+	const kind = args.kind === "income" || args.kind === "all" ? args.kind : "expense";
+	const groupBy = args.groupBy === "hashtag" || args.groupBy === "merchant" ? args.groupBy : "category";
+	if (groupBy === "merchant" && !shareDescriptions) return { error: "The user disabled sharing descriptions. Use category or hashtag instead." };
+	const sharedFilters = {
+		...args.categories && { categories: args.categories },
+		...args.text && { text: args.text },
+		...args.hashtags && { hashtags: args.hashtags }
+	};
 	const a = applyFilters(items, {
 		kind,
 		from: args.aFrom,
-		to: args.aTo
+		to: args.aTo,
+		...sharedFilters
 	});
 	const b = applyFilters(items, {
 		kind,
 		from: args.bFrom,
-		to: args.bTo
+		to: args.bTo,
+		...sharedFilters
 	});
-	const keyOf = (i) => kind === "income" ? "income" : `${i.cat}=${categoryLabel(i.cat)}`;
 	const totals = /* @__PURE__ */ new Map();
 	const add = (item, period) => {
-		const entry = totals.get(keyOf(item)) || {
-			a: 0,
-			b: 0
-		};
-		entry[period] += item.amount;
-		totals.set(keyOf(item), entry);
+		for (const key of compareGroupKeys(item, groupBy)) {
+			const entry = totals.get(key) || {
+				a: 0,
+				b: 0
+			};
+			entry[period] += item.amount;
+			totals.set(key, entry);
+		}
 	};
-	a.forEach((item) => add(item, "a"));
-	b.forEach((item) => add(item, "b"));
-	const pct = (from, to) => from ? `${round((to - from) / from * 100, 1)}%` : "n/a";
+	const rowsA = kind === "all" ? a.filter((i) => i.kind === "expense") : a;
+	const rowsB = kind === "all" ? b.filter((i) => i.kind === "expense") : b;
+	rowsA.forEach((item) => add(item, "a"));
+	rowsB.forEach((item) => add(item, "b"));
+	const breakdownRows = [...totals.entries()].sort((x, y) => Math.abs(y[1].b - y[1].a) - Math.abs(x[1].b - x[1].a)).map(([key, v]) => `${key}|${round(v.a)}|${round(v.b)}|${round(v.b - v.a)}|${pctDelta(v.a, v.b)}`).join("\n");
+	if (kind === "all") {
+		const spentA = sumAmounts(rowsA);
+		const spentB = sumAmounts(rowsB);
+		const incomeA = sumAmounts(a.filter((i) => i.kind === "income"));
+		const incomeB = sumAmounts(b.filter((i) => i.kind === "income"));
+		const savedA = round(incomeA - spentA);
+		const savedB = round(incomeB - spentB);
+		return {
+			periodA: `${args.aFrom}..${args.aTo}`,
+			periodB: `${args.bFrom}..${args.bTo}`,
+			kind: "all",
+			spentA,
+			spentB,
+			spentChange: round(spentB - spentA),
+			spentChangePct: pctDelta(spentA, spentB),
+			incomeA,
+			incomeB,
+			incomeChange: round(incomeB - incomeA),
+			incomeChangePct: pctDelta(incomeA, incomeB),
+			savedA,
+			savedB,
+			savedChange: round(savedB - savedA),
+			savedChangePct: pctDelta(savedA, savedB),
+			columns: `${groupBy}|A|B|B-A|change%`,
+			rows: breakdownRows
+		};
+	}
 	const totalA = sumAmounts(a);
 	const totalB = sumAmounts(b);
 	return {
@@ -8597,9 +10104,9 @@ var comparePeriods = ({ items }, args) => {
 		totalA,
 		totalB,
 		change: round(totalB - totalA),
-		changePct: pct(totalA, totalB),
-		columns: "category|A|B|B-A|change%",
-		rows: [...totals.entries()].sort((x, y) => Math.abs(y[1].b - y[1].a) - Math.abs(x[1].b - x[1].a)).map(([key, v]) => `${key}|${round(v.a)}|${round(v.b)}|${round(v.b - v.a)}|${pct(v.a, v.b)}`).join("\n")
+		changePct: pctDelta(totalA, totalB),
+		columns: `${groupBy}|A|B|B-A|change%`,
+		rows: breakdownRows
 	};
 };
 var loanDetail = (ctx, args) => {
@@ -8677,6 +10184,7 @@ var executors = {
 	...expenseToolExecutors,
 	...budgetToolExecutors,
 	...insightToolExecutors,
+	...analyticsToolExecutors,
 	...planningToolExecutors,
 	...loanToolExecutors,
 	...goalToolExecutors,
@@ -8696,6 +10204,7 @@ var executeTool = async (name, args, ctx) => {
 	...EXPENSE_TOOL_LABELS,
 	...BUDGET_TOOL_LABELS,
 	...INSIGHT_TOOL_LABELS,
+	...ANALYTICS_TOOL_LABELS,
 	...PLANNING_TOOL_LABELS,
 	...LOAN_TOOL_LABELS,
 	...GOAL_TOOL_LABELS,
@@ -8811,7 +10320,9 @@ var FAMILY_AWARE_TOOLS = /* @__PURE__ */ new Set([
 	CONTEXT_TOOL,
 	"get_category_details",
 	"get_cashflow_forecast",
-	"get_category_budget_recommendations"
+	"get_category_budget_recommendations",
+	"get_family_financial_timeline",
+	"plan_savings_goal"
 ]);
 var contextDeclaration = {
 	name: CONTEXT_TOOL,

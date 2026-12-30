@@ -155,7 +155,12 @@ const prefillFromSuggest = (
   const payload = result.prefill;
   if (!payload || typeof payload !== 'object') return undefined;
   const raw = payload as Record<string, unknown>;
-  const categoryId = String(raw.categoryId || result.categoryId || '').trim();
+  const kind =
+    raw.kind === 'income' || result.kind === 'income' ? 'income' : 'expense';
+  const categoryId =
+    kind === 'income'
+      ? ''
+      : String(raw.categoryId || result.categoryId || '').trim();
   let description = String(raw.description || result.query || '').trim();
   const tags = Array.isArray(raw.tags)
     ? raw.tags.map((tag) => String(tag).trim()).filter(Boolean)
@@ -170,6 +175,7 @@ const prefillFromSuggest = (
   const date = String(raw.date || '').trim();
   if (!categoryId && !description && !(amount > 0)) return undefined;
   return {
+    kind,
     field_category: categoryId,
     field_description: description,
     ...(amount > 0 ? { field_amount: String(amount) } : {}),

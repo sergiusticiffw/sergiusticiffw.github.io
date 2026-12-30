@@ -51,12 +51,23 @@ const to = daysAgo(0)
 
 /** Arguments for every tool, so a newly added tool fails the test until it is covered. */
 const CASES = {
-  aggregate: [{ groupBy: 'month' }, { groupBy: 'category', from, to, kind: 'all' }, { groupBy: 'hashtag' }],
-  query_transactions: [{ limit: 20 }, { text: 'kaufland', minAmount: 12, sort: 'amount_desc' }],
+  aggregate: [
+    { groupBy: 'month' },
+    { groupBy: 'category', from, to, kind: 'all' },
+    { groupBy: 'hashtag', hashtags: ['groceries'] },
+  ],
+  query_transactions: [
+    { limit: 20 },
+    { text: 'kaufland', minAmount: 12, sort: 'amount_desc', offset: 1 },
+    { onlyRefunds: true },
+  ],
   get_month_summary: [{ month }],
-  compare_periods: [{ aFrom: from, aTo: daysAgo(100), bFrom: daysAgo(99), bTo: to }],
+  compare_periods: [
+    { aFrom: from, aTo: daysAgo(100), bFrom: daysAgo(99), bTo: to },
+    { aFrom: from, aTo: daysAgo(100), bFrom: daysAgo(99), bTo: to, kind: 'all', groupBy: 'hashtag' },
+  ],
   suggest_category: [{ query: 'kaufland' }],
-  list_category_tags: [{}, { category: '1' }],
+  list_category_tags: [{}, { category: '1' }, { category: 'income' }],
   find_similar_expenses: [{ query: 'kaufland' }],
   detect_recurring: [{}],
   find_spending_gaps: [{ from, to }],
@@ -84,6 +95,7 @@ const CASES = {
   get_amortization_schedule: [{ groupBy: 'year' }],
   get_loan_progress: [{}],
   allocate_extra_payment: [{ amount: 800 }],
+  simulate_debt_payoff_plan: [{ monthlyExtraBudget: 500 }, { monthlyExtraBudget: 500, strategy: 'avalanche' }],
   compare_prepay_vs_invest: [{ amount: 1000, annualReturn: 5 }],
   get_emergency_fund: [{}],
   query_fund_movements: [{}],
@@ -104,12 +116,31 @@ const CASES = {
   get_income_sources: [{}],
   get_subscription_details: [{ includeStopped: true }],
   get_data_quality_report: [{ from, to }],
-  get_cashflow_forecast: [{}, { to: daysAgo(-150).slice(0, 7), startingBalance: 1000, extraExpense: 500 }],
+  get_upcoming_obligations: [{}, { days: 90 }],
+  get_year_summary: [{ year: month.slice(0, 4) }],
+  get_financial_health: [{}],
+  get_tag_statistics: [{}, { tag: 'salary', kind: 'income' }],
+  get_spending_patterns: [{}],
+  get_cashflow_forecast: [
+    {},
+    {
+      to: daysAgo(-150).slice(0, 7),
+      startingBalance: 1000,
+      extraExpense: 500,
+      plannedEvents: [{ month: daysAgo(-60).slice(0, 7), amount: 250, kind: 'income', label: 'bonus' }],
+      useSeasonality: true,
+      includeLoanInstallments: true,
+    },
+  ],
   get_category_budget_recommendations: [{}, { category: '1', lookbackMonths: 6 }],
+  plan_savings_goal: [
+    { targetAmount: 20000, targetDate: daysAgo(-365).slice(0, 7), currentSaved: 2000 },
+    { targetAmount: 10000, monthlySaving: 1000 },
+  ],
   get_financial_goals_history: [{}],
   get_family_member_details: [{ member: 'me' }],
   query_member_transactions: [{ member: 'me', limit: 10 }, { from: month }],
-  get_family_financial_timeline: [{}],
+  get_family_financial_timeline: [{}, { scope: 'personal' }],
 }
 
 /** The context `useAiChat` builds, from the original modules. */

@@ -13,10 +13,12 @@ import {
   visibleDescription,
 } from '../data';
 import type { AiLoanPayment, AiLoanSnapshot } from '../loans';
+import { getLoanSimulator, type LoanSource } from '../loanScenarios';
 import { median, shiftMonth } from './budgetTools';
 import { clampLimit, monthGap, resolveCategoryArg } from './expenseTools';
 import {
   categoryName,
+  hasActiveFamilyMembership,
   requireFamily,
   withSource,
   type FamilyAiSnapshot,
@@ -29,6 +31,7 @@ export interface PlanningToolContext {
   family: FamilyAiSnapshot | null;
   loans: AiLoanSnapshot[];
   loanPayments: AiLoanPayment[];
+  loanSources?: Map<string, LoanSource>;
 }
 
 type Args = Record<string, any>;
@@ -128,7 +131,46 @@ const completedMonths = (entries: Entry[], current: string) => {
 // ---------------------------------------------------------------------------
 
 const MAX_FORECAST_MONTHS = 36;
+const MAX_PLANNED_EVENTS = 24;
 const RECURRING_LOOKBACK = 36;
+
+interface PlannedEvent {
+  month: string;
+  amount: number;
+  kind: 'expense' | 'income';
+  label: string;
+}
+
+/** Scheduled unpaid loan installments per month (from simulator when available). */
+const loanInstallmentsByMonth = (
+  ctx: PlanningToolContext,
+  from: string,
+  to: string,
+  today: string
+): Map<string, number> => {
+  const byMonth = new Map<string, number>();
+  for (const loan of ctx.loans) {
+    if (loan.status !== 'active') continue;
+    const source = ctx.loanSources?.get(loan.id);
+    const sim = source ? getLoanSimulator(source) : null;
+    if (sim) {
+      const base = sim.baseline();
+      for (const row of base.rows) {
+        if (row.paid || row.extra) continue;
+        const m = row.date.slice(0, 7);
+        if (m < from || m > to) continue;
+        if (m === today.slice(0, 7) && row.date <= today) continue;
+        byMonth.set(m, (byMonth.get(m) || 0) + row.installment);
+      }
+    } else if (loan.nextInstallment > 0) {
+      for (let m = from; m <= to; m = shiftMonth(m, 1)) {
+        if (loan.projectedEnd && m > loan.projectedEnd.slice(0, 7)) break;
+        byMonth.set(m, (byMonth.get(m) || 0) + loan.nextInstallment);
+      }
+    }
+  }
+  return byMonth;
+};
 
 const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult => {
   const scope = scopeOf(ctx, args);
@@ -152,17 +194,49 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     return { error: 'extraExpenseMonth must be a YYYY-MM inside the forecast.' };
   }
 
+  const planned: PlannedEvent[] = [];
+  if (Array.isArray(args.plannedEvents)) {
+    if (args.plannedEvents.length > MAX_PLANNED_EVENTS) {
+      return { error: `At most ${MAX_PLANNED_EVENTS} plannedEvents are allowed.` };
+    }
+    for (const raw of args.plannedEvents) {
+      if (!raw || typeof raw !== 'object') {
+        return { error: 'Each planned event must be an object with month and amount.' };
+      }
+      const eventMonth = String(raw.month || '').slice(0, 7);
+      const amount = Number(raw.amount);
+      const kind = raw.kind === 'income' ? 'income' : 'expense';
+      if (!MONTH.test(eventMonth) || eventMonth < from || eventMonth > to) {
+        return { error: `plannedEvents month "${eventMonth}" must be a YYYY-MM inside ${from}..${to}.` };
+      }
+      if (!(amount > 0)) return { error: 'Each planned event amount must be positive.' };
+      planned.push({
+        month: eventMonth,
+        amount,
+        kind,
+        label: cell(String(raw.label || (kind === 'income' ? 'planned income' : 'planned expense'))).slice(0, 60),
+      });
+    }
+  }
+  if (extra > 0) {
+    planned.push({ month: extraMonth, amount: extra, kind: 'expense', label: 'extra expense' });
+  }
+
+  const useSeasonality = args.useSeasonality === true;
+  const includeLoanInstallments = args.includeLoanInstallments === true && !family;
+
   const months = completedMonths(entries, current).slice(
-    -clampLimit(args.lookbackMonths, 12, 36)
+    -clampLimit(args.lookbackMonths, useSeasonality ? 36 : 12, 36)
   );
   if (!months.length) {
     return { error: 'A forecast needs at least one completed month of records.' };
   }
 
-  // Fixed payments are placed on their own dates; everything else is averaged.
-  const fixed = findSubscriptions(ctx, RECURRING_LOOKBACK, 3).filter(
-    (s) => s.type === 'fixed' && (!family || family.sharedCategoryIds.includes(s.categoryId))
-  );
+  // Fixed payments are placed on their own dates for personal scope. For family scope,
+  // partner subscriptions cannot be separated from household aggregates, so keep them averaged.
+  const fixed = family
+    ? []
+    : findSubscriptions(ctx, RECURRING_LOOKBACK, 3).filter((s) => s.type === 'fixed');
   const active = fixed.filter((s) => s.status !== 'stopped');
   const recurringRows = fixed.flatMap((s) => s.items);
   const recurringIn = (month: string) =>
@@ -178,7 +252,7 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     }, 0);
 
   const day = today.slice(8, 10);
-  const perMonth = (kind: Kind, afterToday: boolean) => {
+  const monthlyTotalsMap = (kind: Kind, afterToday: boolean) => {
     const totals = new Map(months.map((month) => [month, 0]));
     const add = (e: Entry, sign: number) => {
       const total = totals.get(e.month);
@@ -188,11 +262,28 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     };
     entries.forEach((e) => add(e, 1));
     recurringRows.forEach((e) => add(e, -1));
-    return estimate([...totals.values()]);
+    return totals;
   };
+  const incomeMap = monthlyTotalsMap('income', false);
+  const expenseMap = monthlyTotalsMap('expense', false);
   const averages = {
-    income: perMonth('income', false),
-    expense: perMonth('expense', false),
+    income: estimate([...incomeMap.values()]),
+    expense: estimate([...expenseMap.values()]),
+  };
+
+  let seasonalMonthsUsed = 0;
+  const estimateForMonth = (kind: Kind, targetMonth: string): Estimate => {
+    if (!useSeasonality) return averages[kind];
+    const calMonth = targetMonth.slice(5, 7);
+    const sourceMap = kind === 'income' ? incomeMap : expenseMap;
+    const sameCalValues = [...sourceMap.entries()]
+      .filter(([m]) => m.slice(5, 7) === calMonth)
+      .map(([, v]) => v);
+    if (sameCalValues.length >= 2) {
+      if (kind === 'expense') seasonalMonthsUsed += 1;
+      return estimate(sameCalValues);
+    }
+    return averages[kind];
   };
 
   /** What is still to come this month, on top of `recorded`. */
@@ -200,16 +291,16 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     const rows = entries.filter((e) => e.month === current && e.kind === kind);
     const amountOf = (list: Entry[]) => list.reduce((sum, e) => sum + e.amount, 0);
     const recorded = amountOf(rows.filter((e) => !e.date || e.date <= today));
-    const planned = amountOf(rows.filter((e) => e.date && e.date > today));
+    const plannedRows = amountOf(rows.filter((e) => e.date && e.date > today));
     const left = 1 - Number(day) / daysInMonth(current);
     let rest: Estimate = { expected: 0, low: 0, high: 0 };
     if (left > 0) {
-      if (!family) rest = perMonth(kind, true);
+      if (!family) rest = estimate([...monthlyTotalsMap(kind, true).values()]);
       else {
         // Family totals have no dates: spend is spread evenly, income is topped up.
         const of = (value: number) =>
           kind === 'income' ? Math.max(0, value - recorded) : value * left;
-        const month = averages[kind];
+        const month = estimateForMonth(kind, current);
         rest = { expected: of(month.expected), low: of(month.low), high: of(month.high) };
       }
     }
@@ -217,12 +308,19 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     return {
       recorded,
       rest: {
-        expected: Math.max(rest.expected, planned),
-        low: Math.max(rest.low, planned),
-        high: Math.max(rest.high, planned),
+        expected: Math.max(rest.expected, plannedRows),
+        low: Math.max(rest.low, plannedRows),
+        high: Math.max(rest.high, plannedRows),
       },
     };
   };
+
+  const loanSchedule = includeLoanInstallments
+    ? loanInstallmentsByMonth(ctx, from, to, today)
+    : new Map<string, number>();
+  const hasHousingExpenses =
+    includeLoanInstallments &&
+    entries.some((e) => e.kind === 'expense' && e.cat === '6' && e.amount > 0);
 
   const start = typeof args.startingBalance === 'number' ? args.startingBalance : null;
   const total = { income: 0, spent: 0, low: 0, high: 0 };
@@ -231,12 +329,15 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
   let cashLow = start ?? 0;
   let lowest = Infinity;
   let lowestLow = Infinity;
+  let lowestAll = Infinity;
+  let lowestAllLow = Infinity;
   let recorded: { income: number; spent: number } | null = null;
   const rows: string[] = [];
   for (let month = from; month <= to; month = shiftMonth(month, 1)) {
     const recurring = recurringIn(month);
-    let income = averages.income;
-    let spent = plus(averages.expense, recurring);
+    const loanDue = loanSchedule.get(month) || 0;
+    let income = estimateForMonth('income', month);
+    let spent = plus(estimateForMonth('expense', month), recurring);
     let done = 0;
     if (month === current) {
       const nowIncome = restOfMonth('income');
@@ -246,7 +347,12 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
       spent = plus(nowSpent.rest, nowSpent.recorded);
       done = nowIncome.recorded - nowSpent.recorded;
     }
-    if (extra && month === extraMonth) spent = plus(spent, extra);
+    if (loanDue > 0) spent = plus(spent, loanDue);
+    for (const ev of planned) {
+      if (ev.month !== month) continue;
+      if (ev.kind === 'income') income = plus(income, ev.amount);
+      else spent = plus(spent, ev.amount);
+    }
     total.income += income.expected;
     total.spent += spent.expected;
     total.low += income.low - spent.high;
@@ -255,6 +361,8 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
     const counted = start === null ? 0 : done;
     cash += income.expected - spent.expected - counted;
     cashLow += income.low - spent.high - counted;
+    lowestAll = Math.min(lowestAll, cash);
+    lowestAllLow = Math.min(lowestAllLow, cashLow);
     if (!extra || month >= extraMonth) {
       lowest = Math.min(lowest, cash);
       lowestLow = Math.min(lowestLow, cashLow);
@@ -264,7 +372,7 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
         month,
         round(income.expected),
         round(spent.expected),
-        round(recurring),
+        round(recurring + loanDue),
         round(spent.low),
         round(spent.high),
         round(income.expected - spent.expected),
@@ -293,7 +401,7 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
       recordedIncomeThisMonth: round(recorded.income),
       recordedSpentThisMonth: round(recorded.spent),
     }),
-    ...(extra && {
+    ...(extra > 0 && {
       extraExpense: {
         amount: extra,
         month: extraMonth,
@@ -302,6 +410,33 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
         coveredExpected: lowest >= 0,
         coveredInBadCase: lowestLow >= 0,
       },
+    }),
+    ...(Array.isArray(args.plannedEvents) && args.plannedEvents.length > 0 && {
+      plannedEventsSummary: {
+        count: planned.length,
+        totalPlannedExpenses: round(
+          planned.filter((e) => e.kind === 'expense').reduce((s, e) => s + e.amount, 0)
+        ),
+        totalPlannedIncome: round(
+          planned.filter((e) => e.kind === 'income').reduce((s, e) => s + e.amount, 0)
+        ),
+        lowestPoint: round(lowestAll),
+        lowestPointInBadCase: round(lowestAllLow),
+        coveredExpected: lowestAll >= 0,
+        coveredInBadCase: lowestAllLow >= 0,
+      },
+    }),
+    ...(useSeasonality && {
+      seasonalityApplied: seasonalMonthsUsed > 0,
+      seasonalMonthsUsed,
+    }),
+    ...(includeLoanInstallments && {
+      loanInstallmentsIncluded: true,
+      totalLoanInstallmentsAdded: round([...loanSchedule.values()].reduce((s, v) => s + v, 0)),
+      ...(hasHousingExpenses && {
+        loanDoubleCountWarning:
+          'Housing expenses exist in history. If you already log loan installments under Housing, adding includeLoanInstallments=true may count them twice.',
+      }),
     }),
     historyMonthsUsed: months.length,
     historyFrom: months[0],
@@ -315,7 +450,15 @@ const getCashflowForecast = (ctx: PlanningToolContext, args: Args): ToolResult =
       .join('\n'),
     ...(installments > 0 && { nextLoanInstallments: round(installments) }),
     assumptions:
-      'Fixed recurring payments are placed on their expected month at the current price; all other income and spending repeats the average of the history months. In the current month ofWhichRecurring is only what is still due. No inflation, seasonality or salary change. Loan installments count only if they are recorded as expenses: nextLoanInstallments is shown for reference and is not added.',
+      `Fixed recurring payments are placed on their expected month at the current price; all other income and spending repeats ${
+        useSeasonality && seasonalMonthsUsed > 0
+          ? 'the same calendar month average from prior years where available (otherwise the history average)'
+          : 'the average of the history months'
+      }. In the current month ofWhichRecurring is only what is still due. No inflation or unannounced salary change. ${
+        includeLoanInstallments
+          ? 'Active loan scheduled installments were added to expectedSpent.'
+          : 'Loan installments count only if they are recorded as expenses: nextLoanInstallments is shown for reference and is not added unless includeLoanInstallments=true.'
+      }`,
     note:
       start === null
         ? 'The app stores no account balance. cumulativeNet starts at 0 and only shows how much the period adds or removes; for money left in the account, ask the user for the balance and pass startingBalance. Low/high are the 25th and 75th percentile of past months, not guarantees.'
@@ -336,32 +479,15 @@ const roundUp = (value: number) => {
   return Math.ceil(value / step - 1e-9) * step;
 };
 
-const getCategoryBudgetRecommendations = (
-  ctx: PlanningToolContext,
-  args: Args
-): ToolResult => {
-  const scope = scopeOf(ctx, args);
-  if ('error' in scope) return scope;
-  const { family, wrap } = scope;
-  const only = resolveCategoryArg(args.category);
-  if (args.category && !only) {
-    return { error: `Unknown category "${String(args.category).slice(0, 40)}".` };
-  }
-  if (only && family && !family.sharedCategoryIds.includes(only)) {
-    return { error: `${categoryLabel(only)} is not a shared category. Use scope=personal.` };
-  }
-
-  const entries = scope.entries.filter((e) => e.kind === 'expense');
-  const months = completedMonths(entries, localToday().slice(0, 7)).slice(
-    -clampLimit(args.lookbackMonths, 12, 36)
-  );
-  if (!months.length) {
-    return { error: 'Recommendations need at least one completed month of expenses.' };
-  }
-
+const computeCategoryRecommendations = (
+  expenseEntries: Entry[],
+  months: string[],
+  family: FamilyAiSnapshot | null,
+  only = ''
+) => {
   const index = new Map(months.map((month, i) => [month, i]));
   const byCat = new Map<string, number[]>();
-  for (const e of entries) {
+  for (const e of expenseEntries) {
     const i = index.get(e.month);
     if (i === undefined || !categoryLabel(e.cat) || (only && e.cat !== only)) continue;
     const values = byCat.get(e.cat) || months.map(() => 0);
@@ -369,7 +495,7 @@ const getCategoryBudgetRecommendations = (
     byCat.set(e.cat, values);
   }
 
-  const list = [...byCat.entries()].flatMap(([id, values]) => {
+  return [...byCat.entries()].flatMap(([id, values]) => {
     const average = mean(values);
     if (average <= 0) return [];
     const regular = values.filter((v) => v > 0).length / values.length >= REGULAR_SHARE;
@@ -396,6 +522,32 @@ const getCategoryBudgetRecommendations = (
       },
     ];
   });
+};
+
+const getCategoryBudgetRecommendations = (
+  ctx: PlanningToolContext,
+  args: Args
+): ToolResult => {
+  const scope = scopeOf(ctx, args);
+  if ('error' in scope) return scope;
+  const { family, wrap } = scope;
+  const only = resolveCategoryArg(args.category);
+  if (args.category && !only) {
+    return { error: `Unknown category "${String(args.category).slice(0, 40)}".` };
+  }
+  if (only && family && !family.sharedCategoryIds.includes(only)) {
+    return { error: `${categoryLabel(only)} is not a shared category. Use scope=personal.` };
+  }
+
+  const entries = scope.entries.filter((e) => e.kind === 'expense');
+  const months = completedMonths(entries, localToday().slice(0, 7)).slice(
+    -clampLimit(args.lookbackMonths, 12, 36)
+  );
+  if (!months.length) {
+    return { error: 'Recommendations need at least one completed month of expenses.' };
+  }
+
+  const list = computeCategoryRecommendations(entries, months, family, only);
   if (!list.length) return { error: 'No spending in this period for the requested category.' };
   list.sort((a, b) => b.limit - a.limit);
 
@@ -420,6 +572,135 @@ const getCategoryBudgetRecommendations = (
       .map((c) => `${c.name}|${round(c.saving)}|${round(c.saving * 12)}|${c.flexible ? 'yes' : 'no'}`)
       .join('\n'),
     note: 'regular = spending in most months: recommended is the median month, tighter is a cheap month (25th percentile). irregular (travel, gifts): recommended is the average, so plan it as the yearly amount; tighter is 10% less. flexible = leisure, gifts and travel, the easiest to cut. Future price changes are not included. Nothing is saved: limits are set by the user in the app.',
+  });
+};
+
+// ---------------------------------------------------------------------------
+// Savings goal planner
+// ---------------------------------------------------------------------------
+
+const planSavingsGoal = (ctx: PlanningToolContext, args: Args): ToolResult => {
+  const scope = scopeOf(ctx, args);
+  if ('error' in scope) return scope;
+  const { entries, family, wrap } = scope;
+
+  const targetAmount = Number(args.targetAmount);
+  if (!(targetAmount > 0)) return { error: 'targetAmount must be positive.' };
+  const currentSaved = typeof args.currentSaved === 'number' ? args.currentSaved : 0;
+  if (currentSaved < 0) return { error: 'currentSaved must be >= 0.' };
+
+  const remaining = round(Math.max(0, targetAmount - currentSaved));
+  if (remaining === 0) {
+    return wrap({
+      targetAmount: round(targetAmount),
+      currentSaved: round(currentSaved),
+      remaining: 0,
+      alreadyMet: true,
+    });
+  }
+
+  const today = localToday();
+  const current = today.slice(0, 7);
+  const rawTargetDate = args.targetDate ? String(args.targetDate).trim().slice(0, 7) : '';
+  if (args.targetDate && !MONTH.test(rawTargetDate)) {
+    return { error: 'targetDate must be YYYY-MM or YYYY-MM-DD.' };
+  }
+  if (rawTargetDate && rawTargetDate <= current) {
+    return { error: 'targetDate must be after the current month.' };
+  }
+
+  const monthlySavingArg =
+    args.monthlySaving != null ? Number(args.monthlySaving) : null;
+  if (monthlySavingArg !== null && !(monthlySavingArg > 0)) {
+    return { error: 'monthlySaving must be positive.' };
+  }
+
+  const months = completedMonths(entries, current).slice(
+    -clampLimit(args.lookbackMonths, 12, 36)
+  );
+  if (!months.length) {
+    return { error: 'Planning a savings goal needs at least one completed month of records.' };
+  }
+
+  const monthSet = new Set(months);
+  const pastRows = entries.filter((e) => monthSet.has(e.month));
+  const avgIncome =
+    pastRows.filter((e) => e.kind === 'income').reduce((s, e) => s + e.amount, 0) /
+    months.length;
+  const avgSpent =
+    pastRows.filter((e) => e.kind === 'expense').reduce((s, e) => s + e.amount, 0) /
+    months.length;
+  const avgSurplus = avgIncome - avgSpent;
+
+  const expenseEntries = entries.filter((e) => e.kind === 'expense');
+  const cuts = computeCategoryRecommendations(expenseEntries, months, family)
+    .filter((c) => c.saving >= 1)
+    .sort((a, b) => Number(b.flexible) - Number(a.flexible) || b.saving - a.saving);
+  const totalFlexibleCuts = cuts
+    .filter((c) => c.flexible)
+    .reduce((s, c) => s + c.saving, 0);
+  const totalAllCuts = cuts.reduce((s, c) => s + c.saving, 0);
+
+  let monthsAvailable: number | null = null;
+  let requiredMonthlySaving: number | null = null;
+  let estimatedMonths: number | null = null;
+  let estimatedCompletionMonth: string | null = null;
+  let gapVsSurplus: number | null = null;
+  let feasibleAtCurrentSurplus: boolean | null = null;
+  let coveredWithFlexibleCuts: boolean | null = null;
+  let coveredWithAllCuts: boolean | null = null;
+
+  if (rawTargetDate) {
+    monthsAvailable = monthGap(current, rawTargetDate);
+    requiredMonthlySaving = round(remaining / Math.max(1, monthsAvailable));
+    gapVsSurplus = round(requiredMonthlySaving - Math.max(0, avgSurplus));
+    feasibleAtCurrentSurplus = avgSurplus >= requiredMonthlySaving;
+    coveredWithFlexibleCuts =
+      Math.max(0, avgSurplus) + totalFlexibleCuts >= requiredMonthlySaving;
+    coveredWithAllCuts =
+      Math.max(0, avgSurplus) + totalAllCuts >= requiredMonthlySaving;
+  }
+
+  const pace = monthlySavingArg ?? (avgSurplus > 0 ? avgSurplus : null);
+  if (pace && pace > 0) {
+    estimatedMonths = round(remaining / pace, 1);
+    estimatedCompletionMonth = shiftMonth(current, Math.ceil(remaining / pace));
+  }
+
+  return wrap({
+    targetAmount: round(targetAmount),
+    currentSaved: round(currentSaved),
+    remaining,
+    ...(rawTargetDate && {
+      targetDate: rawTargetDate,
+      monthsAvailable,
+      requiredMonthlySaving,
+      gapVsCurrentSurplus: gapVsSurplus,
+      feasibleAtCurrentSurplus,
+      coveredWithFlexibleCuts,
+      coveredWithAllCuts,
+    }),
+    ...(monthlySavingArg !== null && { plannedMonthlySaving: round(monthlySavingArg) }),
+    ...(estimatedMonths !== null && {
+      estimatedMonthsAtPace: estimatedMonths,
+      estimatedCompletionMonth,
+      paceBasis: monthlySavingArg !== null ? 'given monthlySaving' : 'average monthly surplus',
+    }),
+    historyMonthsUsed: months.length,
+    avgMonthlyIncome: round(avgIncome),
+    avgMonthlyExpenses: round(avgSpent),
+    avgMonthlySurplus: round(avgSurplus),
+    potentialFlexibleMonthlyCuts: round(totalFlexibleCuts),
+    potentialTotalMonthlyCuts: round(totalAllCuts),
+    cutCandidatesColumns: 'category|currentAverage|tighterMonthly|monthlySaving|flexible',
+    cutCandidates: cuts
+      .slice(0, 10)
+      .map(
+        (c) =>
+          `${c.name}|${round(c.average)}|${c.tight}|${round(c.saving)}|${c.flexible ? 'yes' : 'no'}`
+      )
+      .join('\n'),
+    note: 'Surplus is average monthly income minus expenses over completed months. Cut candidates come from tighter historical spending per category (flexible = leisure, gifts and travel).',
   });
 };
 
@@ -549,9 +830,12 @@ const loanEvents = (ctx: PlanningToolContext): TimelineEvent[] => [
 ];
 
 const getFamilyFinancialTimeline = (ctx: PlanningToolContext, args: Args): ToolResult => {
-  const scope = scopeOf(ctx, { scope: 'family' });
+  const defaultScope = hasActiveFamilyMembership(ctx.family) ? 'family' : 'personal';
+  const requestedScope =
+    args.scope === 'personal' || args.scope === 'family' ? args.scope : defaultScope;
+  const scope = scopeOf(ctx, { scope: requestedScope });
   if ('error' in scope) return scope;
-  const { entries, wrap } = scope;
+  const { entries, family, wrap } = scope;
   const today = localToday();
   const current = today.slice(0, 7);
 
@@ -625,14 +909,16 @@ const getFamilyFinancialTimeline = (ctx: PlanningToolContext, args: Args): ToolR
     matched: all.length,
     truncated: all.length > kept.length,
     largePurchaseThreshold: round(threshold),
-    yearColumns: 'year|sharedIncome|sharedSpend|difference',
+    yearColumns: family ? 'year|sharedIncome|sharedSpend|difference' : 'year|income|spent|saved',
     years: [...years.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
       .map(([year, y]) => `${year}|${round(y.income)}|${round(y.spent)}|${round(y.income - y.spent)}`)
       .join('\n'),
     columns: 'date|type|detail|impact',
     rows: kept.map((e) => `${e.date}|${e.type}|${cell(e.detail)}|${round(e.impact)}`).join('\n'),
-    note: "Income changes and unusual months use the household totals (shared categories and shared income). Large purchases and loans are the user's own: single purchases of other members are private, so say the list is partial. impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept.",
+    note: family
+      ? "Income changes and unusual months use the household totals (shared categories and shared income). Large purchases and loans are the user's own: single purchases of other members are private, so say the list is partial. impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept."
+      : "Chronology of the user's own financial events (income changes, unusual spending months, large purchases and loans). impact ranks events within a type and is not comparable between a loan principal and a purchase. When truncated, the biggest events are kept.",
   });
 };
 
@@ -649,7 +935,7 @@ export const planningToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_cashflow_forecast',
     description:
-      'Expected income, spending and money left until the end of the current month (default) or for future months, e.g. the next 6 months or from=2027-01 to=2027-12. Includes known recurring payments, a low-high range and the assumptions. Pass extraExpense to check if a purchase is affordable. The app stores no account balance, so for "how much money will we have" ask for it and pass startingBalance.',
+      'Expected income, spending and money left until the end of the current month (default) or for future months, e.g. the next 6 months or from=2027-01 to=2027-12. Includes known recurring payments, a low-high range and the assumptions. Pass extraExpense or plannedEvents (multiple expenses/incomes) to test affordability, useSeasonality for same-month-of-year patterns, and includeLoanInstallments to add active loan schedules. The app stores no account balance, so for "how much money will we have" ask for it and pass startingBalance.',
     parameters: {
       type: 'object',
       properties: {
@@ -660,14 +946,36 @@ export const planningToolDeclarations: GeminiFunctionDeclaration[] = [
           type: 'number',
           description: 'Money available today, only if the user gave it.',
         },
-        extraExpense: { type: 'number', description: 'One-off expense to test, e.g. 10000.' },
+        extraExpense: { type: 'number', description: 'Single one-off expense to test, e.g. 10000.' },
         extraExpenseMonth: {
           type: 'string',
-          description: 'Month of the extra expense YYYY-MM. Default first month.',
+          description: 'Month of extraExpense YYYY-MM. Default first month.',
+        },
+        plannedEvents: {
+          type: 'array',
+          description: 'Multiple planned future expenses or incomes to include in the forecast.',
+          items: {
+            type: 'object',
+            properties: {
+              month: { type: 'string', description: 'YYYY-MM inside the forecast range.' },
+              amount: { type: 'number', description: 'Positive amount.' },
+              kind: { type: 'string', enum: ['expense', 'income'], description: 'Default expense.' },
+              label: { type: 'string', description: 'Optional short label.' },
+            },
+            required: ['month', 'amount'],
+          },
+        },
+        useSeasonality: {
+          type: 'boolean',
+          description: 'Use same calendar month averages from prior years when >=2 years exist. Default false.',
+        },
+        includeLoanInstallments: {
+          type: 'boolean',
+          description: 'Personal scope only: add scheduled unpaid loan installments to expected spending. Default false.',
         },
         lookbackMonths: {
           type: 'integer',
-          description: 'Completed months the forecast is based on, default 12, max 36.',
+          description: 'Completed months the forecast is based on, default 12 (36 with seasonality), max 36.',
         },
       },
     },
@@ -688,17 +996,18 @@ export const planningToolDeclarations: GeminiFunctionDeclaration[] = [
       },
     },
   },
-];
-
-/** Offered only to members of a household. */
-export const familyPlanningToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'get_family_financial_timeline',
     description:
-      'Chronology of financial events: large purchases, loans started, completed, prepaid or repriced, income changes and months with unusual spending, plus totals per year. Use for "how did our finances change since 2023" and "which events affected the budget most".',
+      'Chronology of financial events: large purchases, loans started, completed, prepaid or repriced, income changes and months with unusual spending, plus totals per year. Supports scope=personal (user own finances) and scope=family (household shared finances; default when in a household). Use for "how did my/our finances change since 2023" and "which events affected the budget most".',
     parameters: {
       type: 'object',
       properties: {
+        scope: {
+          type: 'string',
+          enum: ['personal', 'family'],
+          description: 'Defaults to family when in a household, otherwise personal.',
+        },
         from: { type: 'string', description: 'First month YYYY-MM. Default: all history.' },
         to: { type: 'string', description: 'Last month YYYY-MM. Default current month.' },
         minAmount: {
@@ -709,7 +1018,39 @@ export const familyPlanningToolDeclarations: GeminiFunctionDeclaration[] = [
       },
     },
   },
+  {
+    name: 'plan_savings_goal',
+    description:
+      'Plan a purchase or savings goal ("save 100,000 for a car by 2027-12" or "how long to save 50,000 at 3,000/month"): computes required monthly savings or ETA, compares against average monthly surplus, and lists concrete flexible category cuts to close any gap.',
+    parameters: {
+      type: 'object',
+      properties: {
+        scope: scopeProperty,
+        targetAmount: { type: 'number', description: 'Total target amount, positive.' },
+        targetDate: {
+          type: 'string',
+          description: 'Optional target month YYYY-MM or YYYY-MM-DD (must be after the current month).',
+        },
+        monthlySaving: {
+          type: 'number',
+          description: 'Optional planned monthly saving to compute ETA. Omit to use real average surplus.',
+        },
+        currentSaved: {
+          type: 'number',
+          description: 'Money already set aside for this goal. Default 0.',
+        },
+        lookbackMonths: {
+          type: 'integer',
+          description: 'Completed months used for surplus and cut candidates, default 12, max 36.',
+        },
+      },
+      required: ['targetAmount'],
+    },
+  },
 ];
+
+/** Kept empty for compatibility; timeline now supports both personal and family scope. */
+export const familyPlanningToolDeclarations: GeminiFunctionDeclaration[] = [];
 
 export const planningToolExecutors: Record<
   string,
@@ -718,10 +1059,12 @@ export const planningToolExecutors: Record<
   get_cashflow_forecast: getCashflowForecast,
   get_category_budget_recommendations: getCategoryBudgetRecommendations,
   get_family_financial_timeline: getFamilyFinancialTimeline,
+  plan_savings_goal: planSavingsGoal,
 };
 
 export const PLANNING_TOOL_LABELS: Record<string, string> = {
   get_cashflow_forecast: 'Preparing the forecast',
   get_category_budget_recommendations: 'Preparing budget recommendations',
   get_family_financial_timeline: 'Building the timeline',
+  plan_savings_goal: 'Planning the savings goal',
 };

@@ -231,4 +231,248 @@ describe('family', () => {
     expect(result.rows).toMatch(/2026-08\|high_spending\|5000 vs usual 2000, mostly Food \(\+3000\)/)
     expect(result.rows).toMatch(/2026-09-15\|large_purchase\|6000, Travel, vacanta grecia/)
   })
+
+  it('supports personal scope in the financial timeline', async () => {
+    const result = await run('get_family_financial_timeline', { scope: 'personal', from: '2026-01' })
+    expect(result.scope).toBe('personal')
+    expect(result.yearColumns).toBe('year|income|spent|saved')
+    expect(result.rows).toMatch(/2026-09-15\|large_purchase\|6000, Travel, vacanta grecia/)
+  })
+})
+
+describe('phase 1 tool upgrades', () => {
+  it('filters exact hashtags, refunds, and paginates query_transactions', async () => {
+    const rows = [
+      ...history(),
+      row('2026-12-02', 50, 'pranz #lunch', '3'),
+      row('2026-12-03', 80, 'cutie #lunchbox', '3'),
+      row('2026-12-04', -40, 'retur #lunch', '3'),
+    ]
+    const exact = await run('query_transactions', { hashtags: ['lunch'] }, rows)
+    expect(exact.matched).toBe(2)
+    expect(exact.total).toBe(10)
+
+    const refunds = await run('query_transactions', { onlyRefunds: true }, rows)
+    expect(refunds.matched).toBe(1)
+    expect(refunds.total).toBe(-40)
+
+    const page2 = await run('query_transactions', { limit: 1, offset: 1, hashtags: ['#lunch'] }, rows)
+    expect(page2.offset).toBe(1)
+    expect(page2.shown).toBe(1)
+    expect(page2.truncated).toBe(false)
+  })
+
+  it('compares periods with kind=all, filters, and hashtag grouping', async () => {
+    const result = await run('compare_periods', {
+      aFrom: '2026-01',
+      aTo: '2026-03',
+      bFrom: '2026-09',
+      bTo: '2026-11',
+      kind: 'all',
+    })
+    expect(result.kind).toBe('all')
+    expect(result.incomeA).toBe(30000)
+    expect(result.incomeB).toBe(30000)
+    expect(result.spentB).toBeGreaterThan(result.spentA)
+    expect(result.savedB).toBeLessThan(result.savedA)
+
+    const foodOnly = await run('compare_periods', {
+      aFrom: '2026-01',
+      aTo: '2026-03',
+      bFrom: '2026-09',
+      bTo: '2026-11',
+      categories: ['Food'],
+    })
+    expect(foodOnly.totalA).toBe(3000)
+    expect(foodOnly.totalB).toBe(3000)
+  })
+
+  it('adds YoY comparison, income sources, and recurring-aware projection to get_month_summary', async () => {
+    const result = await run('get_month_summary', { month: '2026-12' })
+    expect(result.sameMonthLastYear).toMatchObject({ month: '2025-12', spent: 1300, income: 10000 })
+    expect(result.incomeSources).toContain('#salary|10000|1')
+    expect(result.fixedRecurringPaid).toBe(130)
+    expect(result.projectedMonth).toBeLessThan(result.linearProjection)
+  })
+
+  it('supports plannedEvents and seasonality in get_cashflow_forecast', async () => {
+    const result = await run('get_cashflow_forecast', {
+      from: '2027-01',
+      to: '2027-03',
+      startingBalance: 5000,
+      plannedEvents: [
+        { month: '2027-01', amount: 2000, kind: 'income', label: 'bonus' },
+        { month: '2027-02', amount: 4000, kind: 'expense', label: 'repair' },
+      ],
+    })
+    expect(result.plannedEventsSummary).toMatchObject({
+      count: 2,
+      totalPlannedIncome: 2000,
+      totalPlannedExpenses: 4000,
+      coveredExpected: true,
+    })
+  })
+
+  it('detects annual subscriptions by default and flags near duplicates and untagged income', async () => {
+    const rows = [
+      ...history(),
+      row('2025-03-10', 1200, 'Asigurare RCA', '9'),
+      row('2026-03-10', 1200, 'Asigurare RCA', '9'),
+      row('2026-12-03', 77, 'taxi', '9'),
+      row('2026-12-04', 77, 'taxi', '9'),
+      row('2026-12-06', 500, 'bonus cash', null),
+    ]
+    const subs = await run('get_subscription_details', {}, rows)
+    expect(subs.rows).toContain('Asigurare RCA|Transportation|fixed|1200|yearly|1200|2|2026-03-10|2027-03-10|active')
+
+    const rec = await run('detect_recurring', {}, rows)
+    expect(rec.rows).toContain('Asigurare RCA|Transportation|2|2|1200|1200|true|yearly|2026-03-10')
+
+    const dq = await run('get_data_quality_report', {}, rows)
+    expect(dq.nearDuplicatePairs).toBe(1)
+    expect(dq.untaggedIncomeCount).toBe(1)
+    expect(dq.untaggedIncome).toContain('bonus cash')
+
+    const incomeTags = await run('list_category_tags', { category: 'income' }, rows)
+    expect(incomeTags.groups[0].category).toBe('Income')
+    expect(incomeTags.groups[0].tags.length).toBeGreaterThan(0)
+  })
+})
+
+describe('phase 2 new analytics tools', () => {
+  it('lists upcoming subscriptions and loan installments in get_upcoming_obligations', async () => {
+    const result = await run('get_upcoming_obligations', { days: 60 })
+    expect(result.subscriptionsTotal).toBe(260)
+    expect(result.rows).toContain('2027-01-05|subscription|Netflix|Personal|130|monthly|expected')
+    expect(result.rows).toContain('2027-02-05|subscription|Netflix|Personal|130|monthly|expected')
+    expect(result.totalDue).toBeGreaterThanOrEqual(260)
+  })
+
+  it('builds a full annual review with YoY comparison in get_year_summary', async () => {
+    const result = await run('get_year_summary', { year: '2026' })
+    expect(result.year).toBe('2026')
+    expect(result.monthsWithData).toBe(12)
+    expect(result.income).toBe(120000)
+    expect(result.previousYear).toMatchObject({ year: '2025', spent: 1300, income: 10000 })
+    expect(result.topMerchants).toContain('kaufland|')
+    expect(result.categories).toContain('3=Food|11500|1000|10500|')
+  })
+
+  it('computes deterministic financial health ratios in get_financial_health', async () => {
+    const result = await run('get_financial_health', { lookbackMonths: 12 })
+    expect(result.completedMonthsAnalyzed).toBe(12)
+    expect(result.cashFlow.avgMonthlyIncome).toBe(10000)
+    expect(result.cashFlow.savingsRatePercent).toBeGreaterThan(70)
+    expect(result.spendingSplit.essentialSharePercent).toBeGreaterThan(0)
+    expect(result.subscriptions.estimatedMonthlyCost).toBe(130)
+    expect(result.emergencyFund).toBeDefined()
+    expect(result.netWorth).toBeDefined()
+  })
+
+  it('ranks hashtags and drills into one tag in get_tag_statistics', async () => {
+    const rows = [
+      ...history(),
+      row('2026-06-10', 400, 'service #masina', '9'),
+      row('2026-10-12', 600, 'cauciucuri #masina', '9'),
+    ]
+    const all = await run('get_tag_statistics', {}, rows)
+    expect(all.rows).toContain('#masina|1000|2|500|2|2026-10-12')
+
+    const one = await run('get_tag_statistics', { tag: '#masina' }, rows)
+    expect(one).toMatchObject({ tag: '#masina', matched: 2, total: 1000, average: 500 })
+    expect(one.years).toBe('2026|1000|2')
+    expect(one.categories).toContain('9=Transportation|1000|2')
+  })
+
+  it('computes seasonality, weekday/weekend, month periods and ticket trend in get_spending_patterns', async () => {
+    const result = await run('get_spending_patterns', {})
+    expect(result.highestSeasonMonth).toMatch(/^September\|/)
+    expect(result.weekdayVsWeekend.weekdayTotal + result.weekdayVsWeekend.weekendTotal).toBe(result.total)
+    expect(result.monthPeriods).toContain('01-10|')
+    expect(result.ticketTrend).toContain('2026|')
+  })
+})
+
+describe('phase 3 planning and multi-loan tools', () => {
+  it('plans a savings goal with target date, surplus gap, ETA, and flexible cut candidates', async () => {
+    const tight = await run('plan_savings_goal', {
+      targetAmount: 120000,
+      currentSaved: 20000,
+      targetDate: '2027-12',
+    })
+    expect(tight.remaining).toBe(100000)
+    expect(tight.monthsAvailable).toBe(12)
+    expect(tight.requiredMonthlySaving).toBe(8333.33)
+    expect(tight.feasibleAtCurrentSurplus).toBe(false)
+    expect(tight.gapVsCurrentSurplus).toBeGreaterThan(0)
+    expect(tight.potentialFlexibleMonthlyCuts).toBeGreaterThan(0)
+    expect(tight.cutCandidates).toContain('Travel|')
+
+    const eta = await run('plan_savings_goal', {
+      targetAmount: 24000,
+      currentSaved: 4000,
+      monthlySaving: 2000,
+    })
+    expect(eta.remaining).toBe(20000)
+    expect(eta.estimatedMonthsAtPace).toBe(10)
+    expect(eta.estimatedCompletionMonth).toBe('2027-10')
+    expect(eta.paceBasis).toBe('given monthlySaving')
+  })
+
+  it('compares Avalanche vs Snowball multi-loan payoff plans with rolling freed installments', async () => {
+    const fixture = accountFixture(USER_A, 'alice', { count: 0 })
+    fixture.tables.transactions = history()
+    fixture.tables.loans = [
+      {
+        id: 'loan-high-rate',
+        user_id: USER_A,
+        title: 'Consumer Loan',
+        fp: '40000',
+        sdt: '2026-01-05',
+        edt: '2029-01-05',
+        fr: '15',
+        fpm: 'equal_installment',
+        fif: '0',
+        pdt: '2026-02-05',
+        frpd: '5',
+        fls: 'in_progress',
+        encrypted_payload: null,
+        created_at: '2026-01-01T00:00:00Z',
+      },
+      {
+        id: 'loan-small',
+        user_id: USER_A,
+        title: 'Small Equipment Loan',
+        fp: '8000',
+        sdt: '2026-06-05',
+        edt: '2028-06-05',
+        fr: '5',
+        fpm: 'equal_installment',
+        fif: '0',
+        pdt: '2026-07-05',
+        frpd: '5',
+        fls: 'in_progress',
+        encrypted_payload: null,
+        created_at: '2026-06-01T00:00:00Z',
+      },
+    ]
+    fixture.tables.payments = []
+
+    const runtime = await createAssistantRuntime({ supabase: fakeSupabase(fixture), uid: USER_A })
+    const result = await runtime.callTool('simulate_debt_payoff_plan', {
+      monthlyExtraBudget: 1000,
+      strategy: 'compare',
+    })
+
+    expect(result.error).toBeUndefined()
+    expect(result.activeLoans).toBe(2)
+    expect(result.avalanche.interestSaved).toBeGreaterThan(0)
+    expect(result.snowball.interestSaved).toBeGreaterThan(0)
+    expect(result.avalanche.interestSaved).toBeGreaterThan(result.snowball.interestSaved)
+    expect(result.avalanche.payoffOrder.split('\n')[0]).toContain('Consumer Loan')
+    expect(result.snowball.payoffOrder.split('\n')[0]).toContain('Small Equipment Loan')
+    expect(result.betterForInterest).toBe('avalanche')
+    expect(result.interestDifference).toBeGreaterThan(0)
+    expect(result.fasterFirstPayoff).toBe('snowball')
+  })
 })

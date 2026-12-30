@@ -571,7 +571,10 @@ const Chat: React.FC<{
                   message.prefill
                     ? () =>
                         navigate({
-                          to: '/expenses',
+                          to:
+                            message.prefill?.kind === 'income'
+                              ? '/expenses/income'
+                              : '/expenses',
                           state: { prefill: message.prefill },
                         })
                     : undefined

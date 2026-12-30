@@ -6,6 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
+import { useLocation, useNavigate } from '@tanstack/react-router';
 import IncomeForm from '@features/incomes/components/Income/IncomeForm';
 import VoiceEntryButton from '@features/expenses/components/Home/VoiceEntryButton';
 import {
@@ -93,7 +94,39 @@ const Income = () => {
   const [showDeleteModal, setShowDeleteModal] = useState<string | false>(false);
   const [showEditModal, setShowEditModal] = useState(false);
   const [isNewModal, setIsNewModal] = useState(false);
+  const [addFormValues, setAddFormValues] = useState<Record<string, string>>({});
   const [incomeFormSubmitting, setIncomeFormSubmitting] = useState(false);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routePrefill = (
+    location.state as
+      | {
+          prefill?: {
+            field_description?: string;
+            field_amount?: string;
+            field_date?: string;
+          };
+        }
+      | undefined
+  )?.prefill;
+
+  useEffect(() => {
+    if (!routePrefill) return;
+    setAddFormValues({
+      ...(routePrefill.field_description
+        ? { field_description: routePrefill.field_description }
+        : {}),
+      ...(routePrefill.field_amount
+        ? { field_amount: routePrefill.field_amount }
+        : {}),
+      ...(routePrefill.field_date
+        ? { field_date: routePrefill.field_date }
+        : {}),
+    });
+    setIsNewModal(true);
+    setShowEditModal(true);
+    navigate({ to: location.pathname, replace: true, state: {} });
+  }, [routePrefill, navigate, location.pathname]);
   const { data, dataDispatch } = useExpenseData();
   const noData = data.groupedData === null;
   const loading = data.loading;
@@ -645,6 +678,7 @@ const Income = () => {
           e.preventDefault();
           setShowEditModal(false);
           setIsNewModal(false);
+          setAddFormValues({});
         }}
         title={
           !isNewModal ? t('incomeForm.editIncome') : t('incomeForm.addIncome')
@@ -677,8 +711,8 @@ const Income = () => {
         <IncomeForm
           formType={!isNewModal ? 'edit' : 'add'}
           // Pentru „Add income” nu vrem să preluăm datele ultimei intrări selectate.
-          // Când isNewModal === true, trimitem valori goale ca să folosim initialState (data = azi).
-          values={isNewModal ? {} : focusedItem}
+          // Când isNewModal === true, trimitem valorile prefill (sau goale pentru initialState).
+          values={isNewModal ? (addFormValues as any) : focusedItem}
           hideSubmitButton={true}
           onFormReady={(_submitHandler, isSubmitting) => {
             setIncomeFormSubmitting(isSubmitting);
@@ -686,6 +720,7 @@ const Income = () => {
           onSuccess={() => {
             setShowEditModal(false);
             setIsNewModal(false);
+            setAddFormValues({});
             // Optimistic UI already applied by useFormSubmit; refetch not needed
           }}
         />
@@ -696,6 +731,7 @@ const Income = () => {
         <>
           <button
             onClick={() => {
+              setAddFormValues({});
               setShowEditModal(true);
               setIsNewModal(true);
             }}

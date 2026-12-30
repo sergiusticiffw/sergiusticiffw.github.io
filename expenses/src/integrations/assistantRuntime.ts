@@ -68,6 +68,8 @@ const FAMILY_AWARE_TOOLS = new Set([
   'get_category_details',
   'get_cashflow_forecast',
   'get_category_budget_recommendations',
+  'get_family_financial_timeline',
+  'plan_savings_goal',
 ]);
 
 const contextDeclaration: GeminiFunctionDeclaration = {

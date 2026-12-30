@@ -236,10 +236,11 @@ export const resolveCategoryArg = (raw: unknown): string => {
 };
 
 /**
- * Builds a prefill for the Add Transaction form. Nothing is saved: the user
- * taps "Add with category" and confirms the form.
+ * Builds a prefill for the Add Transaction or Add Income form. Nothing is saved:
+ * the user taps the add button and confirms the form.
  */
 const prepareTransaction = (ctx: ExpenseToolContext, args: Args): ToolResult => {
+  const kind = args.kind === 'income' ? 'income' : 'expense';
   const description = String(args.description || '').trim().slice(0, 120);
   const amountRaw = Number(args.amount);
   const amount = Number.isFinite(amountRaw) && amountRaw > 0 ? round(amountRaw) : null;
@@ -252,26 +253,40 @@ const prepareTransaction = (ctx: ExpenseToolContext, args: Args): ToolResult => 
     return { error: 'Give at least a description or an amount.' };
   }
 
-  let categoryId = resolveCategoryArg(args.category);
-  let tags: string[] = [];
+  const explicitTags = Array.isArray(args.tags)
+    ? args.tags
+        .map((t) => normalizeTag(String(t ?? '').replace(/^#+/, '')))
+        .filter(Boolean)
+    : [];
+
+  let categoryId = kind === 'income' ? '' : resolveCategoryArg(args.category);
+  let tags: string[] = [...explicitTags];
   let finalDescription = description;
-  let confidence: unknown = categoryId ? 'given' : null;
-  if (!categoryId && description.length >= 2) {
-    const suggestion = suggestCategory(ctx, { query: description });
-    categoryId = String(suggestion.categoryId || '');
-    confidence = suggestion.confidence;
-    const prefill = suggestion.prefill as
-      | { description?: string; tags?: string[] }
-      | undefined;
-    tags = prefill?.tags ?? [];
-    finalDescription = prefill?.description || description;
+  let confidence: unknown = kind === 'income' ? null : categoryId ? 'given' : null;
+  if (kind === 'expense') {
+    if (!categoryId && description.length >= 2) {
+      const suggestion = suggestCategory(ctx, { query: description });
+      categoryId = String(suggestion.categoryId || '');
+      confidence = suggestion.confidence;
+      const prefill = suggestion.prefill as
+        | { description?: string; tags?: string[] }
+        | undefined;
+      if (!tags.length) tags = prefill?.tags ?? [];
+      finalDescription = prefill?.description || description;
+    } else if (categoryId && !tags.length && description.length >= 2) {
+      tags = pickTagsForQuery(description, categoryId);
+    }
+  } else if (!tags.length && description.length >= 2) {
+    tags = pickTagsForQuery(description, INCOME_TAG_KEY);
   }
 
   return {
+    kind,
     categoryId: categoryId || null,
     category: categoryId ? categoryLabel(categoryId) || categoryId : null,
     categoryConfidence: confidence,
     description: finalDescription,
+    tags,
     amount,
     date,
     missing: [
@@ -279,6 +294,7 @@ const prepareTransaction = (ctx: ExpenseToolContext, args: Args): ToolResult => 
       ...(date ? [] : ['date (the form defaults to today)']),
     ],
     prefill: {
+      kind,
       categoryId,
       description: finalDescription,
       tags,
@@ -291,15 +307,28 @@ const prepareTransaction = (ctx: ExpenseToolContext, args: Args): ToolResult => 
 
 const listCategoryTags = (_ctx: ExpenseToolContext, args: Args): ToolResult => {
   const catalog = getTagCatalog();
-  const only = args.category ? String(args.category) : '';
+  const rawCategory = args.category ? String(args.category).trim() : '';
+  const wantIncomeOnly =
+    rawCategory &&
+    (normalizeText(rawCategory) === 'income' || rawCategory === INCOME_TAG_KEY);
+  const only = wantIncomeOnly
+    ? INCOME_TAG_KEY
+    : rawCategory
+      ? resolveCategoryArg(rawCategory) || rawCategory
+      : '';
+  const includeIncome = args.includeIncome === true || wantIncomeOnly;
+
   const groups = tagGroups()
-    .filter((group) => group.key !== INCOME_TAG_KEY)
+    .filter((group) => includeIncome || group.key !== INCOME_TAG_KEY)
     .filter((group) => !only || group.key === only)
     .map((group) => {
       const tags = activeTags(catalog, group.key).map((tag) => normalizeTag(tag));
       return {
         categoryId: group.key,
-        category: categoryLabel(group.key) || group.label,
+        category:
+          group.key === INCOME_TAG_KEY
+            ? 'Income'
+            : categoryLabel(group.key) || group.label,
         tags,
       };
     })
@@ -308,7 +337,8 @@ const listCategoryTags = (_ctx: ExpenseToolContext, args: Args): ToolResult => {
   if (only && !groups.length) {
     return {
       categoryId: only,
-      category: categoryLabel(only) || only,
+      category:
+        only === INCOME_TAG_KEY ? 'Income' : categoryLabel(only) || only,
       tags: [],
       note: 'No tags configured for this category.',
     };
@@ -421,12 +451,13 @@ export const recurringBuckets = (
 };
 
 const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
+  const explicitMin = args.minMonths != null;
   const minMonths = clampLimit(args.minMonths, 3, 12);
-  const lookback = clampLimit(args.months, 18, 60);
+  const lookback = clampLimit(args.months, 24, 60);
   const limit = clampLimit(args.limit, 15, 40);
 
   const candidates = recurringBuckets(ctx, lookback)
-    .filter((b) => b.months.size >= minMonths)
+    .filter((b) => b.months.size >= (explicitMin ? minMonths : 2))
     .map((b) => {
       const amounts = [...b.amounts].sort((a, c) => a - c);
       const median = amounts[Math.floor(amounts.length / 2)] || 0;
@@ -439,7 +470,15 @@ const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
       for (let i = 1; i < months.length; i++) gaps.push(monthGap(months[i - 1], months[i]));
       const avgGap = gaps.length ? gaps.reduce((s, g) => s + g, 0) / gaps.length : 0;
       const cadence =
-        avgGap > 0 && avgGap <= 1.4 ? 'monthly' : avgGap <= 3.5 ? 'quarterly' : 'irregular';
+        avgGap > 0 && avgGap <= 1.4
+          ? 'monthly'
+          : avgGap <= 3.5
+            ? 'quarterly'
+            : avgGap >= 5 && avgGap <= 7
+              ? 'half-yearly'
+              : avgGap >= 10.5 && avgGap <= 13.5
+                ? 'yearly'
+                : 'irregular';
       return {
         description: b.label.replace(/\|/g, '/').replace(/\s+/g, ' ').slice(0, 80),
         categoryId: b.cat,
@@ -451,10 +490,17 @@ const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
         stableAmount,
         cadence,
         lastDate: b.lastDate,
-        score: b.months.size * (stableAmount ? 1.4 : 1) * (cadence === 'monthly' ? 1.3 : 1),
+        score:
+          b.months.size *
+          (stableAmount ? 1.4 : 1) *
+          (cadence === 'monthly' ? 1.3 : cadence === 'yearly' || cadence === 'half-yearly' ? 1.2 : 1),
       };
     })
-    .filter((c) => c.stableAmount || c.cadence === 'monthly')
+    .filter((c) => {
+      const longCadence = c.cadence === 'half-yearly' || c.cadence === 'yearly';
+      if (c.months < minMonths && !(longCadence && !explicitMin && c.stableAmount)) return false;
+      return c.stableAmount || c.cadence === 'monthly';
+    })
     .sort((a, b) => b.score - a.score || b.avgAmount - a.avgAmount)
     .slice(0, limit)
     .map(({ score: _score, ...rest }) => rest);
@@ -471,7 +517,7 @@ const detectRecurring = (ctx: ExpenseToolContext, args: Args): ToolResult => {
           `${c.description}|${c.category}|${c.count}|${c.months}|${c.avgAmount}|${c.medianAmount}|${c.stableAmount}|${c.cadence}|${c.lastDate}`
       )
       .join('\n'),
-    note: 'Candidates with similar amounts across multiple months — likely subscriptions or repeating bills.',
+    note: 'Candidates with similar amounts across multiple months — likely subscriptions or repeating bills (monthly, quarterly, half-yearly or yearly).',
   };
 };
 
@@ -869,16 +915,26 @@ export const expenseToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'prepare_transaction',
     description:
-      'Prepare an expense for the Add Transaction form from what the user said ("add 150 for lunch yesterday"). Pass amount, date (YYYY-MM-DD, resolve "today"/"yesterday" from TODAY in DATA SUMMARY), description and optionally a category id or name; the category is suggested from history when omitted. This never saves anything: it shows an add button the user must tap and confirm. Use it only when the user asks to add or record an expense.',
+      'Prepare an expense or income for the Add Transaction / Add Income form from what the user said ("add 150 for lunch yesterday" or "add 15000 salary today"). Pass kind (expense or income), amount, date (YYYY-MM-DD, resolve "today"/"yesterday" from TODAY in DATA SUMMARY), description, optional tags and optionally a category id or name (for expenses; suggested from history when omitted). This never saves anything: it shows an add button the user must tap and confirm. Use it only when the user asks to add or record an expense or income.',
     parameters: {
       type: 'object',
       properties: {
+        kind: {
+          type: 'string',
+          enum: ['expense', 'income'],
+          description: 'Default expense. Use income for salary/bonus/income.',
+        },
         amount: { type: 'number', description: 'Amount in the user currency, positive.' },
         date: { type: 'string', description: 'YYYY-MM-DD. Omit to use today.' },
-        description: { type: 'string', description: 'Short description, e.g. "lunch".' },
+        description: { type: 'string', description: 'Short description, e.g. "lunch" or "salary".' },
         category: {
           type: 'string',
-          description: 'Optional category id from CATEGORIES or its name.',
+          description: 'Optional expense category id from CATEGORIES or its name. Ignored for income.',
+        },
+        tags: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Optional hashtags (with or without #) to attach to the description.',
         },
       },
     },
@@ -886,13 +942,17 @@ export const expenseToolDeclarations: GeminiFunctionDeclaration[] = [
   {
     name: 'list_category_tags',
     description:
-      'Active hashtag/tag suggestions per expense category (or one category). Use when suggesting tags to attach, or when the user asks which tags exist for a category.',
+      'Active hashtag/tag suggestions per expense category (or one category, or income tags). Use when suggesting tags to attach, or when the user asks which tags exist for a category or for income.',
     parameters: {
       type: 'object',
       properties: {
         category: {
           type: 'string',
-          description: 'Optional category id from CATEGORIES. Omit for every category that has tags.',
+          description: 'Optional category id/name from CATEGORIES, or "income" for income tags. Omit for all.',
+        },
+        includeIncome: {
+          type: 'boolean',
+          description: 'Include income tags alongside expense categories when category is omitted. Default false.',
         },
       },
     },
@@ -1097,6 +1157,20 @@ const describeToolCall = (
       return `get_emergency_fund -> balance=${result.balance ?? '?'}`;
     case 'query_fund_movements':
       return `query_fund_movements -> ${result.shown ?? '?'}/${result.matched ?? '?'} rows`;
+    case 'get_upcoming_obligations':
+      return `get_upcoming_obligations(${args?.days || 30}d) -> ${result.count ?? 0} items, total=${result.totalDue ?? '?'}`;
+    case 'get_year_summary':
+      return `get_year_summary(${args?.year || ''}) -> spent=${result.spent ?? '?'} income=${result.income ?? '?'}`;
+    case 'get_financial_health':
+      return `get_financial_health -> analyzed ${result.completedMonthsAnalyzed ?? '?'} months`;
+    case 'get_tag_statistics':
+      return `get_tag_statistics(${args?.tag || 'all'}) -> ${args?.tag ? `total=${result.total ?? '?'}` : `${result.tagCount ?? 0} tags`}`;
+    case 'get_spending_patterns':
+      return `get_spending_patterns(${args?.kind || 'expense'}) -> ${result.matched ?? 0} rows`;
+    case 'plan_savings_goal':
+      return `plan_savings_goal(target=${args?.targetAmount ?? '?'}) -> remaining=${result.remaining ?? '?'}`;
+    case 'simulate_debt_payoff_plan':
+      return `simulate_debt_payoff_plan(extra=${args?.monthlyExtraBudget ?? '?'}) -> ${result.activeLoans ?? '?'} loans`;
     default:
       if (name.startsWith('simulate_') || name.startsWith('get_') || name.startsWith('solve_') || name.startsWith('allocate_') || name.startsWith('compare_') || name.startsWith('list_') || name.startsWith('query_')) {
         const loan = args?.loan ? ` loan=${args.loan}` : '';

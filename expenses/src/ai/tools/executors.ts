@@ -20,15 +20,29 @@ import {
 } from '../loans';
 import type { LoanSource } from '../loanScenarios';
 import type { EmergencyFundState } from '@features/goals/model';
+import {
+  ANALYTICS_TOOL_LABELS,
+  analyticsToolExecutors,
+} from './analyticsTools';
 import { BUDGET_TOOL_LABELS, budgetToolExecutors } from './budgetTools';
-import { EXPENSE_TOOL_LABELS, expenseToolExecutors } from './expenseTools';
+import {
+  EXPENSE_TOOL_LABELS,
+  expenseToolExecutors,
+  resolveCategoryArg,
+} from './expenseTools';
 import {
   FAMILY_TOOL_LABELS,
   familyToolExecutors,
   type FamilyAiSnapshot,
 } from './familyTools';
 import { GOAL_TOOL_LABELS, goalToolExecutors } from './goalTools';
-import { INSIGHT_TOOL_LABELS, insightToolExecutors } from './insightTools';
+import {
+  INSIGHT_TOOL_LABELS,
+  addMonths,
+  findSubscriptions,
+  insightToolExecutors,
+  merchantOf,
+} from './insightTools';
 import { LOAN_TOOL_LABELS, loanToolExecutors } from './loanTools';
 import { PLANNING_TOOL_LABELS, planningToolExecutors } from './planningTools';
 import {
@@ -60,25 +74,39 @@ const clampLimit = (value: unknown, fallback: number, max: number) => {
 const startOf = (value?: string) => (value && value.length === 7 ? `${value}-01` : value);
 const endOf = (value?: string) => (value && value.length === 7 ? `${value}-31` : value);
 
+const normalizeTagArg = (tag: unknown) =>
+  normalizeText(String(tag ?? '').replace(/^#+/, ''));
+
 const applyFilters = (items: AiItem[], args: Args): AiItem[] => {
   const kind = args.kind || 'expense';
   const from = startOf(args.from);
   const to = endOf(args.to);
-  const cats = Array.isArray(args.categories) ? args.categories.map(String) : null;
+  const cats = Array.isArray(args.categories)
+    ? args.categories.map((c) => resolveCategoryArg(c) || String(c))
+    : null;
   const text = args.text ? normalizeText(String(args.text)) : '';
+  const hashtags = Array.isArray(args.hashtags)
+    ? args.hashtags.map(normalizeTagArg).filter(Boolean)
+    : null;
+  const onlyRefunds = args.onlyRefunds === true;
   const min = typeof args.minAmount === 'number' ? args.minAmount : null;
   const max = typeof args.maxAmount === 'number' ? args.maxAmount : null;
 
-  return items.filter(
-    (i) =>
-      (kind === 'all' || i.kind === kind) &&
-      (!from || i.date >= from) &&
-      (!to || i.date <= to) &&
-      (!cats || cats.includes(i.cat)) &&
-      (!text || i.search.includes(text)) &&
-      (min === null || i.amount >= min) &&
-      (max === null || i.amount <= max)
-  );
+  return items.filter((i) => {
+    if (kind !== 'all' && i.kind !== kind) return false;
+    if (from && i.date < from) return false;
+    if (to && i.date > to) return false;
+    if (cats && !cats.includes(i.cat)) return false;
+    if (text && !i.search.includes(text)) return false;
+    if (hashtags && hashtags.length) {
+      const itemTags = extractHashtags(i.desc).map((t) => normalizeText(t));
+      if (!hashtags.some((wanted) => itemTags.includes(wanted))) return false;
+    }
+    if (onlyRefunds && !(i.amount < 0)) return false;
+    if (min !== null && i.amount < min) return false;
+    if (max !== null && i.amount > max) return false;
+    return true;
+  });
 };
 
 const formatRow = (i: AiItem, share: boolean) =>
@@ -92,6 +120,8 @@ const formatLabeledRow = (i: AiItem, share: boolean) =>
 const queryTransactions = ({ items, shareDescriptions }: ToolContext, args: Args) => {
   const matched = applyFilters(items, args);
   const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
+  const rawOffset = Math.floor(Number(args.offset));
+  const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
   const sorted = [...matched];
   switch (args.sort) {
     case 'date_asc':
@@ -104,12 +134,13 @@ const queryTransactions = ({ items, shareDescriptions }: ToolContext, args: Args
       sorted.sort((a, b) => a.amount - b.amount);
       break;
   }
-  const rows = sorted.slice(0, limit);
+  const rows = sorted.slice(offset, offset + limit);
   return {
     matched: matched.length,
     total: sumAmounts(matched),
+    ...(offset > 0 && { offset }),
     shown: rows.length,
-    truncated: matched.length > rows.length,
+    truncated: offset + rows.length < matched.length,
     columns: `date|amount|category id or income|description${args.includeIds ? '|id' : ''}`,
     rows: rows
       .map((i) => formatRow(i, shareDescriptions) + (args.includeIds ? `|${i.id ?? ''}` : ''))
@@ -189,15 +220,20 @@ const shiftMonth = (month: string, delta: number) => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 };
 
-const monthSummary = ({ items, shareDescriptions }: ToolContext, args: Args) => {
+const pctDelta = (from: number, to: number) =>
+  from ? `${round(((to - from) / Math.abs(from)) * 100, 1)}%` : 'n/a';
+
+const monthSummary = (ctx: ToolContext, args: Args) => {
+  const { items, shareDescriptions } = ctx;
   const month = String(args.month || localToday().slice(0, 7)).slice(0, 7);
   if (!/^\d{4}-\d{2}$/.test(month)) return { error: 'month must be YYYY-MM' };
 
   const firstMonth = items.length ? items[items.length - 1].month : month;
   const inMonth = items.filter((i) => i.month === month);
   const expenses = inMonth.filter((i) => i.kind === 'expense');
+  const incomeRows = inMonth.filter((i) => i.kind === 'income');
   const spent = sumAmounts(expenses);
-  const income = sumAmounts(inMonth.filter((i) => i.kind === 'income'));
+  const income = sumAmounts(incomeRows);
 
   const averageOfPrevious = (count: number) => {
     const months: string[] = [];
@@ -219,6 +255,25 @@ const monthSummary = ({ items, shareDescriptions }: ToolContext, args: Args) => 
   const avg3 = averageOfPrevious(3);
   const avg12 = averageOfPrevious(12);
 
+  // Same month last year comparison (YoY)
+  const prevYearMonth = shiftMonth(month, -12);
+  const prevYearItems = items.filter((i) => i.month === prevYearMonth);
+  const hasPrevYear = prevYearItems.length > 0;
+  const prevYearSpent = sumAmounts(prevYearItems.filter((i) => i.kind === 'expense'));
+  const prevYearIncome = sumAmounts(prevYearItems.filter((i) => i.kind === 'income'));
+
+  // Income breakdown by hashtag source
+  const incomeSources = new Map<string, { total: number; count: number }>();
+  for (const row of incomeRows) {
+    const tags = new Set(extractHashtags(row.desc).map((t) => `#${normalizeText(t)}`));
+    for (const key of tags.size ? tags : ['(no tag)']) {
+      const cur = incomeSources.get(key) || { total: 0, count: 0 };
+      cur.total += row.amount;
+      cur.count += 1;
+      incomeSources.set(key, cur);
+    }
+  }
+
   const byCat = new Map<string, number>();
   for (const e of expenses) byCat.set(e.cat, (byCat.get(e.cat) || 0) + e.amount);
 
@@ -228,6 +283,49 @@ const monthSummary = ({ items, shareDescriptions }: ToolContext, args: Args) => 
   const isCurrent = today.slice(0, 7) === month;
   const daysElapsed = isCurrent ? parseInt(today.slice(8, 10)) : daysInMonth;
 
+  // Recurring-aware projection for the current month: separate already-paid fixed
+  // subscriptions and still-due fixed subscriptions from daily variable spend.
+  let currentProjection: Record<string, unknown> = {};
+  if (isCurrent) {
+    const linearProjection = round((spent / Math.max(daysElapsed, 1)) * daysInMonth);
+    const fixedSubs = findSubscriptions(ctx, 24, 3).filter(
+      (s) => s.type === 'fixed' && s.status !== 'stopped'
+    );
+    const fixedPaidItems = new Set<AiItem>();
+    let fixedRemaining = 0;
+    for (const sub of fixedSubs) {
+      const paidThisMonth = sub.items.filter((i) => i.month === month);
+      for (const paid of paidThisMonth) fixedPaidItems.add(paid);
+      if (!paidThisMonth.length && sub.next) {
+        for (let step = 0; step < 3; step++) {
+          const due = addMonths(sub.next, step * sub.interval).slice(0, 7);
+          if (due > month) break;
+          if (due === month || due < month) {
+            fixedRemaining += sub.current;
+            break;
+          }
+        }
+      }
+    }
+    const fixedPaid = sumAmounts([...fixedPaidItems]);
+    const variableSpent = round(spent - fixedPaid);
+    const projectedMonth = round(
+      fixedPaid + fixedRemaining + (variableSpent / Math.max(daysElapsed, 1)) * daysInMonth
+    );
+    currentProjection = {
+      daysElapsed,
+      daysInMonth,
+      linearProjection,
+      projectedMonth,
+      ...(fixedPaid > 0 || fixedRemaining > 0
+        ? {
+            fixedRecurringPaid: fixedPaid,
+            fixedRecurringRemaining: round(fixedRemaining),
+          }
+        : {}),
+    };
+  }
+
   return {
     month: `${monthNames[m - 1]} ${y}`,
     spent,
@@ -236,10 +334,23 @@ const monthSummary = ({ items, shareDescriptions }: ToolContext, args: Args) => 
     expenseCount: expenses.length,
     avgSpentPrev3Months: avg3.total,
     avgSpentPrev12Months: avg12.total,
-    ...(isCurrent && {
-      daysElapsed,
-      daysInMonth,
-      linearProjection: round((spent / Math.max(daysElapsed, 1)) * daysInMonth),
+    ...(hasPrevYear && {
+      sameMonthLastYear: {
+        month: prevYearMonth,
+        spent: prevYearSpent,
+        income: prevYearIncome,
+        saved: round(prevYearIncome - prevYearSpent),
+        spentChange: round(spent - prevYearSpent),
+        spentChangePct: pctDelta(prevYearSpent, spent),
+      },
+    }),
+    ...currentProjection,
+    ...(incomeRows.length > 0 && {
+      incomeSourcesColumns: 'source|total|count',
+      incomeSources: [...incomeSources.entries()]
+        .sort((a, b) => b[1].total - a[1].total)
+        .map(([source, s]) => `${source}|${round(s.total)}|${s.count}`)
+        .join('\n'),
     }),
     categoriesColumns: 'category|spent|avgPrev3|avgPrev12',
     categories: [...byCat.entries()]
@@ -255,21 +366,82 @@ const monthSummary = ({ items, shareDescriptions }: ToolContext, args: Args) => 
   };
 };
 
-const comparePeriods = ({ items }: ToolContext, args: Args) => {
-  const kind = args.kind === 'income' ? 'income' : 'expense';
-  const a = applyFilters(items, { kind, from: args.aFrom, to: args.aTo });
-  const b = applyFilters(items, { kind, from: args.bFrom, to: args.bTo });
-  const keyOf = (i: AiItem) => (kind === 'income' ? 'income' : `${i.cat}=${categoryLabel(i.cat)}`);
+const compareGroupKeys = (item: AiItem, groupBy: string): string[] => {
+  if (groupBy === 'hashtag') {
+    const tags = extractHashtags(item.desc).map((t) => `#${normalizeText(t)}`);
+    return tags.length ? tags : ['(no tag)'];
+  }
+  if (groupBy === 'merchant') {
+    const ref = merchantOf(item);
+    return [ref ? ref.key : '(unidentified)'];
+  }
+  return [item.kind === 'income' ? 'income' : `${item.cat}=${categoryLabel(item.cat)}`];
+};
+
+const comparePeriods = ({ items, shareDescriptions }: ToolContext, args: Args) => {
+  const kind = args.kind === 'income' || args.kind === 'all' ? args.kind : 'expense';
+  const groupBy =
+    args.groupBy === 'hashtag' || args.groupBy === 'merchant' ? args.groupBy : 'category';
+  if (groupBy === 'merchant' && !shareDescriptions) {
+    return { error: 'The user disabled sharing descriptions. Use category or hashtag instead.' };
+  }
+  const sharedFilters = {
+    ...(args.categories && { categories: args.categories }),
+    ...(args.text && { text: args.text }),
+    ...(args.hashtags && { hashtags: args.hashtags }),
+  };
+  const a = applyFilters(items, { kind, from: args.aFrom, to: args.aTo, ...sharedFilters });
+  const b = applyFilters(items, { kind, from: args.bFrom, to: args.bTo, ...sharedFilters });
+
   const totals = new Map<string, { a: number; b: number }>();
   const add = (item: AiItem, period: 'a' | 'b') => {
-    const entry = totals.get(keyOf(item)) || { a: 0, b: 0 };
-    entry[period] += item.amount;
-    totals.set(keyOf(item), entry);
+    for (const key of compareGroupKeys(item, groupBy)) {
+      const entry = totals.get(key) || { a: 0, b: 0 };
+      entry[period] += item.amount;
+      totals.set(key, entry);
+    }
   };
-  a.forEach((item) => add(item, 'a'));
-  b.forEach((item) => add(item, 'b'));
+  const rowsA = kind === 'all' ? a.filter((i) => i.kind === 'expense') : a;
+  const rowsB = kind === 'all' ? b.filter((i) => i.kind === 'expense') : b;
+  rowsA.forEach((item) => add(item, 'a'));
+  rowsB.forEach((item) => add(item, 'b'));
 
-  const pct = (from: number, to: number) => (from ? `${round(((to - from) / from) * 100, 1)}%` : 'n/a');
+  const breakdownRows = [...totals.entries()]
+    .sort((x, y) => Math.abs(y[1].b - y[1].a) - Math.abs(x[1].b - x[1].a))
+    .map(
+      ([key, v]) =>
+        `${key}|${round(v.a)}|${round(v.b)}|${round(v.b - v.a)}|${pctDelta(v.a, v.b)}`
+    )
+    .join('\n');
+
+  if (kind === 'all') {
+    const spentA = sumAmounts(rowsA);
+    const spentB = sumAmounts(rowsB);
+    const incomeA = sumAmounts(a.filter((i) => i.kind === 'income'));
+    const incomeB = sumAmounts(b.filter((i) => i.kind === 'income'));
+    const savedA = round(incomeA - spentA);
+    const savedB = round(incomeB - spentB);
+    return {
+      periodA: `${args.aFrom}..${args.aTo}`,
+      periodB: `${args.bFrom}..${args.bTo}`,
+      kind: 'all',
+      spentA,
+      spentB,
+      spentChange: round(spentB - spentA),
+      spentChangePct: pctDelta(spentA, spentB),
+      incomeA,
+      incomeB,
+      incomeChange: round(incomeB - incomeA),
+      incomeChangePct: pctDelta(incomeA, incomeB),
+      savedA,
+      savedB,
+      savedChange: round(savedB - savedA),
+      savedChangePct: pctDelta(savedA, savedB),
+      columns: `${groupBy}|A|B|B-A|change%`,
+      rows: breakdownRows,
+    };
+  }
+
   const totalA = sumAmounts(a);
   const totalB = sumAmounts(b);
   return {
@@ -278,12 +450,9 @@ const comparePeriods = ({ items }: ToolContext, args: Args) => {
     totalA,
     totalB,
     change: round(totalB - totalA),
-    changePct: pct(totalA, totalB),
-    columns: 'category|A|B|B-A|change%',
-    rows: [...totals.entries()]
-      .sort((x, y) => Math.abs(y[1].b - y[1].a) - Math.abs(x[1].b - x[1].a))
-      .map(([key, v]) => `${key}|${round(v.a)}|${round(v.b)}|${round(v.b - v.a)}|${pct(v.a, v.b)}`)
-      .join('\n'),
+    changePct: pctDelta(totalA, totalB),
+    columns: `${groupBy}|A|B|B-A|change%`,
+    rows: breakdownRows,
   };
 };
 
@@ -385,6 +554,7 @@ const executors: Record<
   ...expenseToolExecutors,
   ...budgetToolExecutors,
   ...insightToolExecutors,
+  ...analyticsToolExecutors,
   ...planningToolExecutors,
   ...loanToolExecutors,
   ...goalToolExecutors,
@@ -417,6 +587,7 @@ export const TOOL_LABELS: Record<string, string> = {
   ...EXPENSE_TOOL_LABELS,
   ...BUDGET_TOOL_LABELS,
   ...INSIGHT_TOOL_LABELS,
+  ...ANALYTICS_TOOL_LABELS,
   ...PLANNING_TOOL_LABELS,
   ...LOAN_TOOL_LABELS,
   ...GOAL_TOOL_LABELS,
