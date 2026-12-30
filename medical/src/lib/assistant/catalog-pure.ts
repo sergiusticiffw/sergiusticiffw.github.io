@@ -233,6 +233,16 @@ export function excerptAround(text: string, terms: string[]) {
   return `${start > 0 ? "…" : ""}${slice}${end < text.length ? "…" : ""}`;
 }
 
+export function allergyStatus(person: CatalogPerson): "documented" | "none_known" | "unknown" {
+  if (person.allergies?.trim()) {
+    return "documented";
+  }
+  if (person.no_known_allergies) {
+    return "none_known";
+  }
+  return "unknown";
+}
+
 function healthCardPayload(person: CatalogPerson, record?: CatalogRecord) {
   const allergies =
     person.allergies?.trim() ||
@@ -244,6 +254,7 @@ function healthCardPayload(person: CatalogPerson, record?: CatalogRecord) {
     href: record?.href ?? `/profiles/${person.id}`,
     birthDate: person.birth_date ?? null,
     bloodType: person.blood_type ?? null,
+    allergyStatus: allergyStatus(person),
     allergies: allergies ? redactIndex(allergies) : null,
     chronicConditions: person.chronic_conditions
       ? redactIndex(person.chronic_conditions)
@@ -398,13 +409,73 @@ export function compareLabs(
     return left.name.localeCompare(right.name, "ro");
   });
 
+  const enriched = points.map((point, index) => {
+    const previous = [...points]
+      .slice(0, index)
+      .reverse()
+      .find(
+        (item) =>
+          item.profile === point.profile &&
+          fold(item.name) === fold(point.name) &&
+          fold(item.unit ?? "") === fold(point.unit ?? ""),
+      );
+    const currentValue = numericValue(point.value);
+    const previousValue = previous ? numericValue(previous.value) : null;
+    const sameUnit = Boolean(previous) && fold(previous?.unit ?? "") === fold(point.unit ?? "");
+    let changePercent: number | null = null;
+    let trend: "up" | "down" | "stable" | "insufficient" = "insufficient";
+    if (
+      sameUnit &&
+      currentValue !== null &&
+      previousValue !== null &&
+      previousValue !== 0
+    ) {
+      changePercent = Number((((currentValue - previousValue) / previousValue) * 100).toFixed(2));
+      trend = currentValue > previousValue ? "up" : currentValue < previousValue ? "down" : "stable";
+    } else if (sameUnit && currentValue !== null && previousValue !== null) {
+      trend = currentValue > previousValue ? "up" : currentValue < previousValue ? "down" : "stable";
+    }
+    return {
+      ...point,
+      previousValue: previous?.value ?? null,
+      previousDate: previous?.date ?? null,
+      previousUnit: previous?.unit ?? null,
+      changePercent,
+      trend,
+    };
+  });
+
+  const seriesTrend =
+    enriched.length < 2
+      ? "insufficient"
+      : (enriched.at(-1)?.trend ?? "insufficient");
+
   return {
-    total: points.length,
-    results: points.slice(0, limit),
+    total: enriched.length,
+    seriesTrend,
+    results: enriched.slice(0, limit),
   };
 }
 
+function numericValue(value: number | string | null | undefined) {
+  const numeric = typeof value === "number" ? value : Number(String(value ?? "").replace(",", "."));
+  return Number.isFinite(numeric) ? numeric : null;
+}
+
+function recordKind(category: string | null) {
+  const value = fold(category ?? "");
+  if (value.includes("analiz")) return "lab";
+  if (value.includes("consulta")) return "consultation";
+  if (value.includes("retet") || value.includes("prescrip")) return "prescription";
+  if (value.includes("investiga")) return "investigation";
+  if (value.includes("internar") || value.includes("externar")) return "hospitalization";
+  if (value.includes("trimiter")) return "referral";
+  if (value.includes("urg")) return "health_card";
+  return "document";
+}
+
 export function readRecordPayload(record: CatalogRecord) {
+  const kind = recordKind(record.category);
   return {
     id: record.id,
     profile: record.profileName,
@@ -413,6 +484,14 @@ export function readRecordPayload(record: CatalogRecord) {
     category: record.category,
     href: record.href,
     fields: redactSensitive(record.fields),
+    structured: {
+      kind,
+      doctor: fieldValue(record.fields, "Medic"),
+      clinic: fieldValue(record.fields, "Clinică"),
+      specialty: fieldValue(record.fields, "Specialitate"),
+      summary: fieldValue(record.fields, "Rezumat"),
+      recommendations: fieldValue(record.fields, "Recomandări"),
+    },
     labs: record.labs.map((lab) => ({
       name: lab.name,
       value: lab.value,
@@ -437,9 +516,12 @@ export function searchCatalog(
     query?: string;
     profile?: string;
     category?: string;
+    doctor?: string;
+    clinic?: string;
     from?: string;
     to?: string;
     limit?: number;
+    offset?: number;
   },
   people: CatalogPerson[] = [],
 ) {
@@ -468,6 +550,8 @@ export function searchCatalog(
     profileFilter = fold(resolved.match!.display_name);
   }
   const category = (filters.category ?? "").trim();
+  const doctor = fold(filters.doctor ?? "").trim();
+  const clinic = fold(filters.clinic ?? "").trim();
   const from = /^\d{4}-\d{2}-\d{2}$/.test(filters.from ?? "")
     ? filters.from!
     : period.from ?? "";
@@ -479,6 +563,7 @@ export function searchCatalog(
     Math.max(Number(filters.limit) || defaultLimit, 1),
     30,
   );
+  const offset = Math.max(Number(filters.offset) || 0, 0);
 
   const scored = records
     .map((record) => {
@@ -486,6 +571,12 @@ export function searchCatalog(
         return null;
       }
       if (category && !matchesCategory(record.category, record.title, category)) {
+        return null;
+      }
+      if (doctor && !fold(fieldValue(record.fields, "Medic") ?? "").includes(doctor)) {
+        return null;
+      }
+      if (clinic && !fold(fieldValue(record.fields, "Clinică") ?? "").includes(clinic)) {
         return null;
       }
       if ((from || to) && !matchesPeriod(record, from, to)) {
@@ -518,7 +609,9 @@ export function searchCatalog(
 
   return {
     total: scored.length,
-    records: scored.slice(0, limit).map(({ record }) => ({
+    offset,
+    limit,
+    records: scored.slice(offset, offset + limit).map(({ record }) => ({
       id: record.id,
       profile: record.profileName,
       date: record.date,

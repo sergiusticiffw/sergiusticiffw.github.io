@@ -35,6 +35,12 @@ describe("MCP tool mapping", () => {
         "read_record",
         "compare_labs",
         "read_health_card",
+        "get_medical_timeline",
+        "get_active_medications",
+        "get_lab_anomalies",
+        "get_upcoming_medical_tasks",
+        "find_related_records",
+        "get_preventive_care_status",
       ],
     );
     const tool = toMcpTool(TOOL_DECLARATIONS[0]!);

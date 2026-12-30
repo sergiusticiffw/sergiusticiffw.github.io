@@ -93,6 +93,14 @@ describe("readHealthCard", () => {
     assert.equal(card.emergencyContactName, "Maria Pop");
     assert.match(card.allergies ?? "", /Penicilin/);
     assert.equal((card.allergies ?? "").includes("1234567890123"), false);
+    assert.equal(card.allergyStatus, "documented");
+  });
+
+  it("marks missing allergy data as unknown", () => {
+    const result = readHealthCard(records, [{ id: "p2", display_name: "Ion Pop" }], "Ion");
+    assert.equal("records" in result, true);
+    if (!("records" in result)) return;
+    assert.equal(result.records[0]?.allergyStatus, "unknown");
   });
 });
 
@@ -101,6 +109,7 @@ describe("readRecordPayload", () => {
     const payload = readRecordPayload(records[1]!);
     assert.equal(payload.labs[0]?.flag, "low");
     assert.equal(payload.labs[0]?.laboratory, "Synevo");
+    assert.equal(payload.structured.kind, "lab");
     assert.equal((payload.text ?? "").includes("1234567890123"), false);
   });
 });
@@ -112,6 +121,12 @@ describe("searchCatalog", () => {
     assert.equal(result.records[0]?.doctor, "Dr. Rusu");
     assert.equal(result.records[0]?.hasFullText, true);
   });
+
+  it("filters by doctor and paginates", () => {
+    const result = searchCatalog(records, { doctor: "Rusu", limit: 1, offset: 0 }, people);
+    assert.equal(result.records[0]?.doctor, "Dr. Rusu");
+    assert.equal(result.offset, 0);
+  });
 });
 
 describe("compareLabs", () => {
@@ -121,12 +136,38 @@ describe("compareLabs", () => {
     if (!("results" in result)) return;
     assert.equal(result.results[0]?.flag, "low");
     assert.equal(result.results[0]?.laboratory, "Synevo");
+    assert.equal(result.results[0]?.trend, "insufficient");
+  });
+
+  it("adds previous value and percent change when units match", () => {
+    const history: CatalogRecord[] = [
+      records[1]!,
+      {
+        ...records[1]!,
+        id: "22222222-2222-2222-2222-222222222222",
+        date: "2025-01-08",
+        labs: [
+          {
+            ...records[1]!.labs[0]!,
+            value: 12.6,
+            date: "2025-01-08",
+          },
+        ],
+      },
+    ];
+    const result = compareLabs(history, { query: "hemoglobină" }, people);
+    assert.equal("results" in result, true);
+    if (!("results" in result)) return;
+    assert.equal(result.results[1]?.previousValue, 11.2);
+    assert.equal(result.results[1]?.trend, "up");
+    assert.equal(typeof result.results[1]?.changePercent, "number");
   });
 });
 
 describe("shared tool declarations", () => {
   it("includes get_medical_context and Gemini uppercase types", () => {
     assert.equal(TOOL_DECLARATIONS[0]?.name, "get_medical_context");
+    assert.equal(TOOL_DECLARATIONS.some((tool) => tool.name === "get_medical_timeline"), true);
     const gemini = geminiDeclarations();
     assert.equal(gemini[0]?.parameters.type, "OBJECT");
   });

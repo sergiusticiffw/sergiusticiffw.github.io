@@ -13,6 +13,21 @@ import {
   type CatalogPerson,
   type CatalogRecord,
 } from "@/lib/assistant/catalog";
+import {
+  activeMedications,
+  findRelatedRecords,
+  labAnomalies,
+  medicalTimeline,
+  preventiveCareStatus,
+  upcomingMedicalTasks,
+  type TimelineItem,
+} from "@/lib/assistant/clinical-pure";
+import {
+  loadConsultationRows,
+  loadDocumentLinks,
+  loadHealthLists,
+  loadLabRows,
+} from "@/lib/assistant/health-catalog";
 import { fold, matchesCategory, parsePeriodHints, resolveProfiles } from "@/lib/assistant/query";
 import type { AssistantSource } from "@/lib/assistant/types";
 import { RECORD_CATEGORIES } from "@/lib/record-category";
@@ -67,6 +82,36 @@ function argString(args: Record<string, unknown>, key: string) {
 
 function argLimit(args: Record<string, unknown>, fallback: number) {
   return typeof args.limit === "number" ? args.limit : fallback;
+}
+
+function argOffset(args: Record<string, unknown>) {
+  return typeof args.offset === "number" ? args.offset : 0;
+}
+
+function scopedIds(people: CatalogPerson[]) {
+  return people.map((person) => person.id);
+}
+
+function timelineFromIndex(
+  records: {
+    id: string;
+    profileId: string;
+    profileName: string;
+    date: string | null;
+    title: string;
+    category: string | null;
+  }[],
+): TimelineItem[] {
+  return records.map((record) => ({
+    id: record.id,
+    profileId: record.profileId,
+    profile: record.profileName,
+    date: record.date,
+    kind: record.category || "document",
+    title: record.title,
+    sourceId: record.id,
+    category: record.category,
+  }));
 }
 
 async function loadCatalog(
@@ -140,7 +185,10 @@ async function getMedicalContext(runtime: ToolRuntime) {
   const records = index.records.filter(
     (record) => !runtime.profileId || record.profileId === runtime.profileId,
   );
-  const labs = await fetchAllLabs(runtime.supabase);
+  const [labs, health] = await Promise.all([
+    fetchAllLabs(runtime.supabase),
+    loadHealthLists(runtime.supabase, scopedIds(people)),
+  ]);
   const labNames = [
     ...new Set(
       (labs.data ?? [])
@@ -156,6 +204,7 @@ async function getMedicalContext(runtime: ToolRuntime) {
     people: people.map((person) => {
       const own = records.filter((record) => record.profileId === person.id);
       const dates = own.map((record) => record.date).filter((date): date is string => Boolean(date)).sort();
+      const categories = [...new Set(own.map((record) => record.category).filter(Boolean))];
       return {
         id: person.id,
         name: person.display_name,
@@ -163,11 +212,20 @@ async function getMedicalContext(runtime: ToolRuntime) {
         recordCount: own.length,
         from: dates[0] ?? null,
         to: dates.at(-1) ?? null,
+        latestRecordDate: dates.at(-1) ?? null,
+        categories,
+        health: {
+          appointments: health.appointments.filter((row) => row.profile_id === person.id).length,
+          vaccinations: health.vaccinations.filter((row) => row.profile_id === person.id).length,
+          measurements: health.measurements.filter((row) => row.profile_id === person.id).length,
+          medications: health.medications.filter((row) => row.profile_id === person.id).length,
+        },
       };
     }),
     categories: [...RECORD_CATEGORIES],
     labNames: labNames.slice(0, 80),
     recordCount: records.length,
+    healthListsAvailable: health.available,
   };
 }
 
@@ -175,6 +233,8 @@ async function searchRecords(runtime: ToolRuntime, args: Record<string, unknown>
   const query = argString(args, "query");
   const profile = argString(args, "profile");
   const category = argString(args, "category");
+  const doctor = argString(args, "doctor");
+  const clinic = argString(args, "clinic");
   const from = argString(args, "from");
   const to = argString(args, "to");
   const period = parsePeriodHints(`${query} ${from} ${to}`);
@@ -218,6 +278,8 @@ async function searchRecords(runtime: ToolRuntime, args: Record<string, unknown>
   const matchedIds = index.records
     .filter((record) => !profileId || record.profileId === profileId)
     .filter((record) => !category || matchesCategory(record.category, record.title, category))
+    .filter((record) => !doctor.trim() || fold(record.doctorName ?? "").includes(fold(doctor)))
+    .filter((record) => !clinic.trim() || fold(record.clinicName ?? "").includes(fold(clinic)))
     .filter((record) => {
       const start = /^\d{4}-\d{2}-\d{2}$/.test(from) ? from : period.from ?? "";
       const end = /^\d{4}-\d{2}-\d{2}$/.test(to) ? to : period.to ?? "";
@@ -230,7 +292,7 @@ async function searchRecords(runtime: ToolRuntime, args: Record<string, unknown>
           (term.length >= 6 && record.search.includes(term.slice(0, 5))),
       );
     })
-    .slice(0, 40)
+    .slice(0, Math.max(40, argOffset(args) + argLimit(args, 12)))
     .map((record) => record.id);
 
   const catalog = await loadCatalog(runtime, {
@@ -250,9 +312,12 @@ async function searchRecords(runtime: ToolRuntime, args: Record<string, unknown>
       query,
       profile,
       category,
+      doctor,
+      clinic,
       from,
       to,
       limit: argLimit(args, 12),
+      offset: argOffset(args),
     },
     catalog.people,
   );
@@ -399,7 +464,236 @@ export async function executeTool(
   if (name === "read_health_card") {
     return healthCard(runtime, args);
   }
+  if (name === "get_medical_timeline") {
+    return timelineTool(runtime, args);
+  }
+  if (name === "get_active_medications") {
+    return medicationsTool(runtime, args);
+  }
+  if (name === "get_lab_anomalies") {
+    return anomaliesTool(runtime, args);
+  }
+  if (name === "get_upcoming_medical_tasks") {
+    return tasksTool(runtime, args);
+  }
+  if (name === "find_related_records") {
+    return relatedTool(runtime, args);
+  }
+  if (name === "get_preventive_care_status") {
+    return preventiveTool(runtime, args);
+  }
   return { result: { error: "Unealtă necunoscută." }, sources: [] };
+}
+
+async function dossierPeople(runtime: ToolRuntime) {
+  const profiles = await loadAccessibleProfiles(runtime.supabase, runtime.familyId);
+  if (profiles.error) {
+    return { people: [] as CatalogPerson[], error: "Persoanele din dosar nu au putut fi încărcate." };
+  }
+  return { people: scopedPeople(profiles.people, runtime.profileId), error: null };
+}
+
+async function timelineTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const [index, peopleResult] = await Promise.all([
+    loadRecordsIndexWithClient(runtime.supabase, runtime.familyId),
+    dossierPeople(runtime),
+  ]);
+  if (index.error) {
+    return { result: { error: index.error }, sources: [] };
+  }
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const health = await loadHealthLists(runtime.supabase, scopedIds(peopleResult.people));
+  const names = new Map(peopleResult.people.map((person) => [person.id, person.display_name]));
+  const items: TimelineItem[] = [
+    ...timelineFromIndex(
+      index.records.filter((record) => names.has(record.profileId)),
+    ),
+    ...health.appointments.map((row) => ({
+      id: row.id,
+      profileId: row.profile_id,
+      profile: names.get(row.profile_id) ?? "Profil",
+      date: row.starts_at.slice(0, 10),
+      kind: "Programare",
+      title: row.title,
+      sourceId: row.source_document_id || row.id,
+      category: "Programare",
+    })),
+    ...health.vaccinations.map((row) => ({
+      id: row.id,
+      profileId: row.profile_id,
+      profile: names.get(row.profile_id) ?? "Profil",
+      date: row.given_on,
+      kind: "Vaccin",
+      title: row.vaccine_name,
+      sourceId: row.source_document_id || row.id,
+      category: "Vaccin",
+    })),
+    ...health.measurements.map((row) => ({
+      id: row.id,
+      profileId: row.profile_id,
+      profile: names.get(row.profile_id) ?? "Profil",
+      date: row.measured_on,
+      kind: "Măsurătoare",
+      title: row.label || row.kind,
+      sourceId: row.source_document_id || row.id,
+      category: "Măsurătoare",
+    })),
+  ];
+  const result = medicalTimeline(items, peopleResult.people, {
+    profile: argString(args, "profile"),
+    category: argString(args, "category"),
+    from: argString(args, "from"),
+    to: argString(args, "to"),
+    limit: argLimit(args, 20),
+    offset: argOffset(args),
+  });
+  return {
+    result: {
+      ...(result as Record<string, unknown>),
+      healthListsAvailable: health.available,
+    },
+    sources: [],
+  };
+}
+
+async function medicationsTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const peopleResult = await dossierPeople(runtime);
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const [health, index] = await Promise.all([
+    loadHealthLists(runtime.supabase, scopedIds(peopleResult.people)),
+    loadRecordsIndexWithClient(runtime.supabase, runtime.familyId),
+  ]);
+  const prescriptions = timelineFromIndex(
+    (index.records ?? []).filter((record) => matchesCategory(record.category, record.title, "Rețetă")),
+  );
+  const result = activeMedications(
+    health.medications,
+    peopleResult.people,
+    prescriptions,
+    medicalToday(),
+    argString(args, "profile"),
+  );
+  return {
+    result: {
+      ...(result as Record<string, unknown>),
+      healthListsAvailable: health.available,
+    },
+    sources: [],
+  };
+}
+
+async function anomaliesTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const peopleResult = await dossierPeople(runtime);
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const labs = await loadLabRows(runtime.supabase, scopedIds(peopleResult.people));
+  if (labs.error) {
+    return { result: { error: "Analizele nu au putut fi încărcate." }, sources: [] };
+  }
+  const result = labAnomalies(labs.data, peopleResult.people, {
+    query: argString(args, "query"),
+    profile: argString(args, "profile"),
+    from: argString(args, "from"),
+    to: argString(args, "to"),
+    limit: argLimit(args, 20),
+    offset: argOffset(args),
+  });
+  return { result: result as Record<string, unknown>, sources: [] };
+}
+
+async function tasksTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const peopleResult = await dossierPeople(runtime);
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const ids = scopedIds(peopleResult.people);
+  const [health, consultations] = await Promise.all([
+    loadHealthLists(runtime.supabase, ids),
+    loadConsultationRows(runtime.supabase, ids),
+  ]);
+  if (consultations.error) {
+    return { result: { error: "Consultațiile nu au putut fi încărcate." }, sources: [] };
+  }
+  const result = upcomingMedicalTasks(
+    {
+      appointments: health.appointments,
+      vaccinations: health.vaccinations,
+      consultations: consultations.data,
+    },
+    peopleResult.people,
+    medicalToday(),
+    {
+      profile: argString(args, "profile"),
+      from: argString(args, "from"),
+      to: argString(args, "to"),
+      limit: argLimit(args, 20),
+      offset: argOffset(args),
+    },
+  );
+  return {
+    result: {
+      ...(result as Record<string, unknown>),
+      healthListsAvailable: health.available,
+    },
+    sources: [],
+  };
+}
+
+async function relatedTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const peopleResult = await dossierPeople(runtime);
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const ids = scopedIds(peopleResult.people);
+  const [documents, consultations, labs, health] = await Promise.all([
+    loadDocumentLinks(runtime.supabase, ids),
+    loadConsultationRows(runtime.supabase, ids),
+    loadLabRows(runtime.supabase, ids),
+    loadHealthLists(runtime.supabase, ids),
+  ]);
+  if (documents.error || consultations.error || labs.error) {
+    return { result: { error: "Legăturile dintre înregistrări nu au putut fi încărcate." }, sources: [] };
+  }
+  const result = findRelatedRecords(
+    argString(args, "id"),
+    {
+      documents: documents.data,
+      consultations: consultations.data,
+      labs: labs.data,
+      appointments: health.appointments,
+      vaccinations: health.vaccinations,
+      measurements: health.measurements,
+      medications: health.medications,
+    },
+    peopleResult.people,
+  );
+  return { result: result as Record<string, unknown>, sources: [] };
+}
+
+async function preventiveTool(runtime: ToolRuntime, args: Record<string, unknown>) {
+  const peopleResult = await dossierPeople(runtime);
+  if (peopleResult.error) {
+    return { result: { error: peopleResult.error }, sources: [] };
+  }
+  const health = await loadHealthLists(runtime.supabase, scopedIds(peopleResult.people));
+  const result = preventiveCareStatus(
+    health.vaccinations,
+    peopleResult.people,
+    medicalToday(),
+    argString(args, "profile"),
+  );
+  return {
+    result: {
+      ...(result as Record<string, unknown>),
+      healthListsAvailable: health.available,
+    },
+    sources: [],
+  };
 }
 
 export async function resolveFamilyId(
