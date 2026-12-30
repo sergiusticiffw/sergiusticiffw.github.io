@@ -10,12 +10,13 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/lib/*.test.ts src/lib/assistant/*.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/*.test.ts src/lib/assistant/*.test.ts src/lib/integrations/*.test.ts",
     "check:schema": "node scripts/check-drive-schema.mjs"
   },
   "dependencies": {
     "@base-ui/react": "^1.10.0",
     "@hookform/resolvers": "^7.0.37",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@napi-rs/canvas": "^1.1.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.121.0",

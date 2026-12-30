@@ -2,6 +2,7 @@ import "server-only";
 
 import { answerMedicalQuestion } from "@/lib/assistant/chat";
 import {
+  loadAccessibleProfiles,
   loadMedicalCatalog,
   parsePeriodHints,
 } from "@/lib/assistant/catalog";
@@ -67,11 +68,11 @@ export async function askMedicalAssistant(
     const scope = profileScope?.trim() ?? "";
     let scopeId: string | null = null;
     if (scope) {
-      const { data } = await supabase
-        .from("profiles")
-        .select("id, display_name")
-        .eq("family_id", family.familyId);
-      const rows = (data ?? []) as { id: string; display_name: string }[];
+      const loaded = await loadAccessibleProfiles(supabase, family.familyId);
+      const rows = loaded.people.map((person) => ({
+        id: person.id,
+        display_name: person.display_name,
+      }));
       const needle = scope.toLocaleLowerCase("ro");
       const match =
         rows.find((row) => row.id === scope) ??
@@ -103,6 +104,8 @@ export async function askMedicalAssistant(
     const result = await answerMedicalQuestion({
       apiKey,
       familyId: family.familyId,
+      supabase,
+      profileId: scopeId,
       messages: turns,
       records,
       people,

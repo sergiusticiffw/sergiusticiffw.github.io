@@ -1,14 +1,15 @@
 import "server-only";
 
-import {
-  compareLabs,
-  readHealthCard,
-  searchCatalog,
-  type CatalogPerson,
-  type CatalogRecord,
-} from "./catalog";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+import type { CatalogPerson, CatalogRecord } from "./catalog";
 import { polishAnswer } from "./format-answer";
 import { AI_MODELS } from "./models";
+import {
+  executeTool,
+  geminiDeclarations,
+  type ToolRuntime,
+} from "./tools";
 import type { AssistantSource } from "./types";
 import {
   getModelCooldown,
@@ -49,87 +50,7 @@ type Part = {
 
 type Content = { role: "user" | "model"; parts: Part[]; model?: string };
 
-const declarations = [
-  {
-    name: "search_records",
-    description:
-      "Caută în câmpurile din dosar și în textul scanat al înregistrării: persoană, dată, titlu, medic, clinică, rezumat, analize, conținut extras. Apelează înainte să afirmi că o informație există.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        query: {
-          type: "STRING",
-          description:
-            "Cuvinte medicale din întrebare (simptom, analiză, medic). Fără lună/an și fără „rapoarte/documente”. Gol pentru listă pe interval.",
-        },
-        profile: { type: "STRING", description: "Numele persoanei, parțial" },
-        category: {
-          type: "STRING",
-          description:
-            "Categorie opțională: Analiză, Consultație, Investigație, Rețetă, Internare / Externare, Trimitere, Urgență",
-        },
-        from: {
-          type: "STRING",
-          description: "Data de început, YYYY-MM-DD (ex. 2024-10-01 pentru octombrie)",
-        },
-        to: {
-          type: "STRING",
-          description: "Data de sfârșit, YYYY-MM-DD (ex. 2024-10-31 pentru octombrie)",
-        },
-        limit: { type: "INTEGER" },
-      },
-    },
-  },
-  {
-    name: "read_record",
-    description:
-      "Citește câmpurile și textul scanat din dosar pentru înregistrările găsite. Trimite ids cu toate id-urile, nu doar primul.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        id: { type: "STRING", description: "Id-ul unei înregistrări" },
-        ids: {
-          type: "ARRAY",
-          items: { type: "STRING" },
-          description: "Id-urile tuturor înregistrărilor găsite",
-        },
-      },
-    },
-  },
-  {
-    name: "compare_labs",
-    description:
-      "Compară aceeași analiză în timp (valori pe date). Folosește pentru evoluție, trend, „cum a fost hemoglobina”.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        query: {
-          type: "STRING",
-          description: "Numele analizei (ex. hemoglobină, glicemie, TSH)",
-        },
-        profile: { type: "STRING", description: "Numele persoanei, parțial" },
-        from: { type: "STRING", description: "Data de început, YYYY-MM-DD" },
-        to: { type: "STRING", description: "Data de sfârșit, YYYY-MM-DD" },
-        limit: { type: "INTEGER" },
-      },
-      required: ["query"],
-    },
-  },
-  {
-    name: "read_health_card",
-    description:
-      "Citește cardul de urgență (alergii, boli cronice, grup sanguin). Folosește pentru întrebări despre alergii/urgență.",
-    parameters: {
-      type: "OBJECT",
-      properties: {
-        profile: {
-          type: "STRING",
-          description: "Numele persoanei; gol = toate cardurile din dosar",
-        },
-      },
-    },
-  },
-];
+const declarations = geminiDeclarations();
 
 function systemInstruction(
   count: number,
@@ -145,9 +66,9 @@ function systemInstruction(
     "Formatează răspunsul curat: paragrafe scurte; liste cu - pentru mai multe înregistrări sau valori; ## doar pentru un titlu de secțiune; **evidențiere** doar pentru nume, date și valori.",
     "Fără tabele, fără blocuri de cod, fără emoji, fără IDNP.",
     "Nu inventa analize, valori, medici, clinici sau date. Dacă nu găsești nimic, spune asta.",
-    "Caută mai întâi cu search_records. Dacă sunt rezultate, citește-le cu read_record.",
+    "Apelează get_medical_context la început, apoi caută cu search_records. Dacă sunt rezultate, citește-le cu read_record.",
     "Pentru evoluția unei analize folosește compare_labs.",
-    "Pentru alergii, boli cronice sau grup sanguin folosește read_health_card.",
+    "Pentru alergii, boli cronice, medicamente sau grup sanguin folosește read_health_card.",
     "Pentru întrebări pe lună/an (ex. octombrie 2024), folosește from/to ca YYYY-MM-DD și lasă query gol sau fără numele lunii — datele din dosar sunt ISO, nu „octombrie”.",
     "„Rapoarte/documente/înregistrări” înseamnă tot dosarul din interval, nu un cuvânt de căutat în text.",
     "Poți filtra cu category: Analiză, Consultație, Investigație, Rețetă, Internare / Externare, Trimitere.",
@@ -178,105 +99,17 @@ function asSource(record: CatalogRecord): AssistantSource {
   };
 }
 
-function runTool(
-  records: CatalogRecord[],
-  people: CatalogPerson[],
+async function runTool(
+  runtime: ToolRuntime,
   name: string,
   args: Record<string, unknown>,
   cited: Map<string, AssistantSource>,
 ) {
-  if (name === "search_records") {
-    const result = searchCatalog(
-      records,
-      {
-        query: typeof args.query === "string" ? args.query : "",
-        profile: typeof args.profile === "string" ? args.profile : "",
-        category: typeof args.category === "string" ? args.category : "",
-        from: typeof args.from === "string" ? args.from : "",
-        to: typeof args.to === "string" ? args.to : "",
-        limit: typeof args.limit === "number" ? args.limit : 12,
-      },
-      people,
-    );
-    for (const item of result.records) {
-      const record = records.find((row) => row.id === item.id);
-      if (record) {
-        cited.set(record.id, asSource(record));
-      }
-    }
-    return result;
+  const outcome = await executeTool(runtime, name, args);
+  for (const source of outcome.sources) {
+    cited.set(source.id, source);
   }
-
-  if (name === "read_record") {
-    const ids = [
-      ...(Array.isArray(args.ids) ? args.ids : []),
-      args.id,
-    ].filter((id): id is string => typeof id === "string" && id.length > 0);
-    const found = ids
-      .map((id) => records.find((record) => record.id === id))
-      .filter((record): record is CatalogRecord => Boolean(record));
-    if (found.length === 0) {
-      return { error: "Înregistrarea nu este în dosar." };
-    }
-    for (const record of found) {
-      cited.set(record.id, asSource(record));
-    }
-    return {
-      records: found.map((record) => ({
-        id: record.id,
-        profile: record.profileName,
-        date: record.date,
-        title: record.title,
-        href: record.href,
-        fields: record.fields,
-        ...((record.fullText || record.text)
-          ? { text: record.fullText || record.text }
-          : {}),
-      })),
-    };
-  }
-
-  if (name === "compare_labs") {
-    const result = compareLabs(
-      records,
-      {
-        query: typeof args.query === "string" ? args.query : "",
-        profile: typeof args.profile === "string" ? args.profile : "",
-        from: typeof args.from === "string" ? args.from : "",
-        to: typeof args.to === "string" ? args.to : "",
-        limit: typeof args.limit === "number" ? args.limit : 20,
-      },
-      people,
-    );
-    if ("results" in result && Array.isArray(result.results)) {
-      for (const item of result.results) {
-        const record = records.find((row) => row.id === item.id);
-        if (record) {
-          cited.set(record.id, asSource(record));
-        }
-      }
-    }
-    return result;
-  }
-
-  if (name === "read_health_card") {
-    const result = readHealthCard(
-      records,
-      people,
-      typeof args.profile === "string" ? args.profile : "",
-    );
-    if ("records" in result && Array.isArray(result.records)) {
-      for (const item of result.records) {
-        const record = records.find((row) => row.id === item.id);
-        if (record) {
-          cited.set(record.id, asSource(record));
-        }
-      }
-    }
-    return result;
-  }
-
-  return { error: "Unealtă necunoscută." };
+  return outcome.result;
 }
 
 function contentsFor(contents: Content[], model: string) {
@@ -574,6 +407,8 @@ async function generate(
 export async function answerMedicalQuestion(input: {
   apiKey: string;
   familyId: string;
+  supabase: SupabaseClient;
+  profileId?: string | null;
   messages: ChatTurn[];
   records: CatalogRecord[];
   people: CatalogPerson[];
@@ -629,24 +464,25 @@ export async function answerMedicalQuestion(input: {
     }
 
     contents.push({ role: "model", parts: step.parts, model: step.model });
+    const runtime: ToolRuntime = {
+      supabase: input.supabase,
+      familyId: input.familyId,
+      profileId: input.profileId,
+    };
+    const toolParts = [];
+    for (const part of calls) {
+      const call = part.functionCall!;
+      toolParts.push({
+        functionResponse: {
+          ...(call.id ? { id: call.id } : {}),
+          name: call.name,
+          response: await runTool(runtime, call.name, call.args ?? {}, cited),
+        },
+      });
+    }
     contents.push({
       role: "user",
-      parts: calls.map((part) => {
-        const call = part.functionCall!;
-        return {
-          functionResponse: {
-            ...(call.id ? { id: call.id } : {}),
-            name: call.name,
-            response: runTool(
-              input.records,
-              input.people,
-              call.name,
-              call.args ?? {},
-              cited,
-            ),
-          },
-        };
-      }),
+      parts: toolParts,
     });
 
     if (text && round === MAX_ROUNDS - 1) {

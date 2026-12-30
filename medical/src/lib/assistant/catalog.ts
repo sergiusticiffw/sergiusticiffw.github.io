@@ -2,13 +2,19 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import {
+  contentTerms,
+  fieldLines,
+  matchesPeriod,
+  redactIndex,
+  type CatalogLab,
+  type CatalogPerson,
+  type CatalogRecord,
+} from "@/lib/assistant/catalog-pure";
 import { buildMedicalDigest } from "@/lib/assistant/medical-digest";
 import {
   MONTHS,
   fold,
-  matchesCategory,
-  parsePeriodHints,
-  resolveProfiles,
 } from "@/lib/assistant/query";
 import { applyRecordsIndexCache } from "@/lib/data-cache";
 import { manualNote } from "@/lib/manual-note";
@@ -16,64 +22,94 @@ import { parseRecordCategory } from "@/lib/record-category";
 import { createClient } from "@/lib/supabase/server";
 
 export { parsePeriodHints, resolveProfiles } from "@/lib/assistant/query";
-
-export type CatalogPerson = {
-  id: string;
-  display_name: string;
-  allergies?: string | null;
-  chronic_conditions?: string | null;
-  blood_type?: string | null;
-  emergency_notes?: string | null;
-  no_known_allergies?: boolean | null;
-  family_doctor?: string | null;
-};
-
-export type CatalogLab = {
-  name: string;
-  value: number | string | null;
-  unit: string | null;
-  text: string | null;
-  date: string | null;
-};
-
-export type CatalogRecord = {
-  id: string;
-  profileId: string;
-  profileName: string;
-  date: string | null;
-  category: string | null;
-  title: string;
-  fields: string;
-  /** Short OCR preview used for search matching. */
-  text: string;
-  /** Longer OCR payload returned by read_record. */
-  fullText: string;
-  files: string[];
-  href: string | null;
-  labs: CatalogLab[];
-};
+export {
+  compareLabs,
+  labFlag,
+  readHealthCard,
+  readRecordPayload,
+  redactSensitive,
+  searchCatalog,
+  type CatalogLab,
+  type CatalogPerson,
+  type CatalogRecord,
+} from "@/lib/assistant/catalog-pure";
 
 function missingColumn(code: string | undefined) {
   return code === "42703" || code === "PGRST204";
 }
 
-function redactIndex(value: string) {
-  return value
-    .replace(/\bIDNP\s*:?\s*\d{13}\b/gi, " ")
-    .replace(/\b\d{13}\b/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+function missingFunction(code: string | undefined, message?: string) {
+  return (
+    code === "PGRST202" ||
+    code === "42883" ||
+    /could not find the function/i.test(message ?? "")
+  );
 }
 
-function fieldLines(entries: [string, string | number | null | undefined][]) {
-  return entries
-    .map(([label, value]) => {
-      const text = redactIndex(String(value ?? "").trim()).slice(0, 280);
-      return text ? `${label}: ${text}` : "";
-    })
-    .filter(Boolean)
-    .join("\n");
+const PROFILE_SELECT =
+  "id, family_id, display_name, birth_date, allergies, no_known_allergies, chronic_conditions, current_medications, blood_type, emergency_notes, emergency_contact_name, emergency_contact_phone, family_doctor, family_doctor_phone";
+
+const PROFILE_SELECT_BASIC =
+  "id, family_id, display_name, allergies, chronic_conditions, blood_type, emergency_notes";
+
+/**
+ * People the caller may see. Prefers the safe RPC so OAuth tokens (blocked from
+ * `profiles` by restrictive RLS) still work; falls back to the table before that
+ * migration is applied.
+ */
+export async function loadAccessibleProfiles(
+  supabase: SupabaseClient,
+  familyId: string,
+): Promise<{ people: CatalogPerson[]; error: { code?: string; message?: string } | null }> {
+  const rpc = await supabase.rpc("integration_profiles");
+  if (!rpc.error) {
+    const people = ((rpc.data ?? []) as (CatalogPerson & { family_id?: string })[])
+      .filter((row) => !row.family_id || row.family_id === familyId)
+      .map((row) => {
+        const { family_id: _familyId, ...person } = row;
+        void _familyId;
+        return person;
+      });
+    return { people, error: null };
+  }
+  if (!missingFunction(rpc.error.code, rpc.error.message)) {
+    console.error("loadAccessibleProfiles", rpc.error.code);
+    return { people: [], error: rpc.error };
+  }
+
+  const full = await supabase
+    .from("profiles")
+    .select(PROFILE_SELECT)
+    .eq("family_id", familyId)
+    .order("display_name", { ascending: true });
+  if (!full.error) {
+    return { people: (full.data ?? []) as CatalogPerson[], error: null };
+  }
+  if (!missingColumn(full.error.code)) {
+    return { people: [], error: full.error };
+  }
+  const basic = await supabase
+    .from("profiles")
+    .select(PROFILE_SELECT_BASIC)
+    .eq("family_id", familyId)
+    .order("display_name", { ascending: true });
+  if (basic.error && !missingColumn(basic.error.code)) {
+    return { people: [], error: basic.error };
+  }
+  if (!basic.error) {
+    return { people: (basic.data ?? []) as CatalogPerson[], error: null };
+  }
+  const names = await supabase
+    .from("profiles")
+    .select("id, display_name")
+    .eq("family_id", familyId)
+    .order("display_name", { ascending: true });
+  return {
+    people: (names.data ?? []) as CatalogPerson[],
+    error: names.error,
+  };
 }
+
 
 /** Cap OCR digest used when searching the catalog. */
 const MAX_SEARCH_TEXT = 3500;
@@ -134,6 +170,8 @@ export type CatalogOptions = {
   question?: string;
   /** A record that must be in the catalog. */
   recordId?: string | null;
+  /** Extra record IDs that must be loaded even when older than the recent window. */
+  recordIds?: string[];
 };
 
 export async function loadMedicalCatalog(
@@ -189,7 +227,7 @@ export async function loadMedicalCatalog(
   const consultationSelect =
     "id, profile_id, source_document_id, consultation_date, doctor_name, clinic_name, specialty, summary, recommendations";
   const labSelect =
-    "id, profile_id, source_document_id, test_name, sample_date, result_value, result_text, unit, reference_text, laboratory";
+    "id, profile_id, source_document_id, test_name, sample_date, result_value, result_text, unit, reference_min, reference_max, reference_text, laboratory";
 
   const recentConsultationsQuery = scoped(
     supabase.from("consultations").select(consultationSelect),
@@ -244,13 +282,7 @@ export async function loadMedicalCatalog(
     labsResult,
     periodLabsResult,
   ] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select(
-        "id, display_name, allergies, chronic_conditions, blood_type, emergency_notes",
-      )
-      .eq("family_id", familyId)
-      .order("display_name", { ascending: true }),
+    loadAccessibleProfiles(supabase, familyId),
     recentDocumentsQuery,
     periodDocumentsQuery ?? emptyResult,
     recentConsultationsQuery,
@@ -272,7 +304,7 @@ export async function loadMedicalCatalog(
   }
 
   // Older records that match the question, plus a pinned record.
-  const index = await loadRecordsIndex(familyId).catch(() => ({
+  const index = await loadRecordsIndexWithClient(supabase, familyId).catch(() => ({
     records: [] as RecordIndexItem[],
     people: [] as CatalogPerson[],
     error: "index",
@@ -306,6 +338,11 @@ export async function loadMedicalCatalog(
   if (pinnedId) {
     matchedIds.add(pinnedId);
   }
+  for (const extraId of options.recordIds ?? []) {
+    if (/^[0-9a-f-]{36}$/i.test(extraId)) {
+      matchedIds.add(extraId);
+    }
+  }
   const extraIds = [...matchedIds];
   const [extraDocuments, extraConsultations, extraLabs] =
     extraIds.length > 0
@@ -337,23 +374,8 @@ export async function loadMedicalCatalog(
     };
   }
 
-  let profilesError = profilesResult.error;
-  let profilesData = profilesResult.data;
-  if (missingColumn(profilesError?.code)) {
-    const retry = await supabase
-      .from("profiles")
-      .select("id, display_name")
-      .eq("family_id", familyId)
-      .order("display_name", { ascending: true });
-    profilesError = retry.error;
-    profilesData = (retry.data ?? []).map((row) => ({
-      ...row,
-      allergies: null,
-      chronic_conditions: null,
-      blood_type: null,
-      emergency_notes: null,
-    }));
-  }
+  const profilesError = profilesResult.error;
+  const profilesData = profilesResult.people;
 
   let consultationsError =
     consultationsResult.error ?? periodConsultationsResult.error;
@@ -392,6 +414,8 @@ export async function loadMedicalCatalog(
       ...row,
       result_value: null,
       unit: null,
+      reference_min: null,
+      reference_max: null,
       reference_text: null,
       laboratory: null,
     }));
@@ -411,20 +435,8 @@ export async function loadMedicalCatalog(
     };
   }
 
-  const extraProfile = await supabase
-    .from("profiles")
-    .select("id, no_known_allergies, family_doctor")
-    .eq("family_id", familyId);
-  const extraById = new Map(
-    ((extraProfile.error ? [] : (extraProfile.data ?? [])) as {
-      id: string;
-      no_known_allergies: boolean | null;
-      family_doctor: string | null;
-    }[]).map((row) => [row.id, row]),
-  );
   const profiles = ((profilesData ?? []) as CatalogPerson[])
-    .filter((profile) => !scopeId || profile.id === scopeId)
-    .map((profile) => ({ ...profile, ...extraById.get(profile.id) }));
+    .filter((profile) => !scopeId || profile.id === scopeId);
   const names = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
   const profileIds = new Set(profiles.map((profile) => profile.id));
 
@@ -456,6 +468,8 @@ export async function loadMedicalCatalog(
     result_value: number | string | null;
     result_text: string | null;
     unit: string | null;
+    reference_min: number | string | null;
+    reference_max: number | string | null;
     reference_text: string | null;
     laboratory: string | null;
   }[]).filter((item) => profileIds.has(item.profile_id));
@@ -477,12 +491,17 @@ export async function loadMedicalCatalog(
   for (const person of profiles) {
     const fields = fieldLines([
       ["Persoană", person.display_name],
+      ["Data nașterii", person.birth_date],
       ["Grup sanguin", person.blood_type],
       [
         "Alergii",
         person.allergies || (person.no_known_allergies ? "Fără alergii cunoscute" : null),
       ],
+      ["Medicamente curente", person.current_medications],
       ["Medic de familie", person.family_doctor],
+      ["Telefon medic", person.family_doctor_phone],
+      ["Contact urgență", person.emergency_contact_name],
+      ["Telefon urgență", person.emergency_contact_phone],
       ["Boli cronice", person.chronic_conditions],
       ["Note urgență", person.emergency_notes],
     ]);
@@ -536,6 +555,10 @@ export async function loadMedicalCatalog(
       unit: lab.unit,
       text: lab.result_text,
       date: lab.sample_date || date,
+      referenceMin: lab.reference_min,
+      referenceMax: lab.reference_max,
+      referenceText: lab.reference_text,
+      laboratory: lab.laboratory,
     }));
     records.push({
       id: item.id,
@@ -635,6 +658,10 @@ export async function loadMedicalCatalog(
           unit: item.unit,
           text: item.result_text,
           date: item.sample_date,
+          referenceMin: item.reference_min,
+          referenceMax: item.reference_max,
+          referenceText: item.reference_text,
+          laboratory: item.laboratory,
         },
       ],
     });
@@ -813,13 +840,20 @@ export async function loadRecordsIndex(familyId: string): Promise<{
   "use cache: private";
   applyRecordsIndexCache();
   const supabase = await createClient();
+  return loadRecordsIndexWithClient(supabase, familyId);
+}
+
+export async function loadRecordsIndexWithClient(
+  supabase: SupabaseClient,
+  familyId: string,
+): Promise<{
+  records: RecordIndexItem[];
+  people: CatalogPerson[];
+  error: string | null;
+}> {
   const [profilesResult, documentsResult, consultationsResult, labsResult] =
     await Promise.all([
-      supabase
-        .from("profiles")
-        .select("id, display_name")
-        .eq("family_id", familyId)
-        .order("display_name", { ascending: true }),
+      loadAccessibleProfiles(supabase, familyId),
       fetchAll<IndexDocument>((from, to) =>
         supabase
           .from("medical_documents")
@@ -876,7 +910,7 @@ export async function loadRecordsIndex(familyId: string): Promise<{
     };
   }
 
-  const profiles = (profilesResult.data ?? []) as CatalogPerson[];
+  const profiles = profilesResult.people;
   const names = new Map(profiles.map((profile) => [profile.id, profile.display_name]));
 
   const consultations = consultationsResult.data.filter((item) =>
@@ -1445,138 +1479,6 @@ export async function loadRecentRecords(
   return { records, error: null };
 }
 
-const STOP_WORDS = new Set([
-  "din",
-  "in",
-  "de",
-  "la",
-  "pe",
-  "cu",
-  "si",
-  "sau",
-  "ce",
-  "care",
-  "sunt",
-  "este",
-  "pentru",
-  "despre",
-  "document",
-  "documentul",
-  "documentele",
-  "raport",
-  "rapoarte",
-  "inregistrare",
-  "inregistrari",
-  "analize",
-  "analiza",
-  "consultatie",
-  "consultatii",
-  "lista",
-  "toate",
-  "tot",
-  "am",
-  "avem",
-  "avut",
-  "arata",
-  "cauta",
-  "rezuma",
-  "ultimele",
-  "luna",
-  "anul",
-  "an",
-  "dosar",
-  "dosarul",
-  "scrie",
-  "text",
-  "textul",
-  "lui",
-  "ei",
-  "lor",
-  "informatie",
-  "informatii",
-  "exista",
-  "afla",
-  "spune",
-  ...Object.keys(MONTHS),
-]);
-
-/** Undated rows stay if OCR/fields mention the period; dated rows use ISO bounds. */
-function matchesPeriod(record: CatalogRecord, from: string, to: string) {
-  if (record.date) {
-    if (from && record.date < from) {
-      return false;
-    }
-    if (to && record.date > to) {
-      return false;
-    }
-    return true;
-  }
-  if (!from && !to) {
-    return true;
-  }
-  const haystack = fold(
-    `${record.title}\n${record.fields}\n${record.text}\n${record.fullText}`,
-  );
-  const anchor = from || to;
-  const year = anchor.slice(0, 4);
-  if (year && !haystack.includes(year)) {
-    return false;
-  }
-  const monthNum = anchor.slice(5, 7);
-  const month = Number(monthNum);
-  if (!month) {
-    return true;
-  }
-  if (haystack.includes(`${year}-${monthNum}`)) {
-    return true;
-  }
-  if (
-    haystack.includes(`${monthNum}.${year}`) ||
-    haystack.includes(`${monthNum}/${year}`) ||
-    haystack.includes(`${Number(monthNum)}.${year}`) ||
-    haystack.includes(`${Number(monthNum)}/${year}`)
-  ) {
-    return true;
-  }
-  for (const [name, value] of Object.entries(MONTHS)) {
-    if (value === month && name.length > 3 && haystack.includes(name)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function contentTerms(query: string) {
-  return fold(query)
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter(
-      (term) =>
-        term.length >= 3 &&
-        !STOP_WORDS.has(term) &&
-        !/^20\d{2}$/.test(term) &&
-        !/^\d{1,2}$/.test(term),
-    )
-    .slice(0, 8);
-}
-
-function excerptAround(text: string, terms: string[]) {
-  const folded = fold(text);
-  let index = -1;
-  for (const term of terms) {
-    const found = folded.indexOf(term);
-    if (found >= 0 && (index < 0 || found < index)) {
-      index = found;
-    }
-  }
-  if (index < 0) {
-    return text.slice(0, 700);
-  }
-  const start = Math.max(0, index - 180);
-  const end = Math.min(text.length, index + 520);
-  const slice = text.slice(start, end).trim();
-  return `${start > 0 ? "…" : ""}${slice}${end < text.length ? "…" : ""}`;
-}
-
 function topicFromText(text: string) {
   const cleaned = text
     .replace(/\bIDNP\s*:?\s*\d{13}\b/gi, " ")
@@ -1680,238 +1582,3 @@ export function suggestFromIndex(
   return questions.slice(0, 4);
 }
 
-export function readHealthCard(
-  records: CatalogRecord[],
-  people: CatalogPerson[],
-  profile?: string,
-) {
-  const cards = records.filter((record) => record.id.startsWith("health:"));
-  if (!profile?.trim()) {
-    return {
-      total: cards.length,
-      records: cards.map((record) => ({
-        id: record.id,
-        profile: record.profileName,
-        title: record.title,
-        href: record.href,
-        fields: record.fields,
-      })),
-    };
-  }
-
-  const resolved = resolveProfiles(people, profile);
-  if (resolved.ambiguous) {
-    return {
-      ambiguous: true,
-      message: "Mai multe persoane se potrivesc. Clarifică despre cine întrebi.",
-      candidates: resolved.ambiguous.map((person) => person.display_name),
-    };
-  }
-  if (resolved.none) {
-    return { error: `Nu am găsit persoana „${profile.trim()}” în familie.` };
-  }
-  const match = resolved.match!;
-  const card =
-    cards.find((record) => record.profileId === match.id) ??
-    cards.find((record) => fold(record.profileName).includes(fold(match.display_name)));
-  if (!card) {
-    return { error: `Nu există card de urgență pentru ${match.display_name}.` };
-  }
-  return {
-    total: 1,
-    records: [
-      {
-        id: card.id,
-        profile: card.profileName,
-        title: card.title,
-        href: card.href,
-        fields: card.fields,
-      },
-    ],
-  };
-}
-
-export function compareLabs(
-  records: CatalogRecord[],
-  filters: {
-    query?: string;
-    profile?: string;
-    from?: string;
-    to?: string;
-    limit?: number;
-  },
-  people: CatalogPerson[] = [],
-) {
-  const query = fold((filters.query ?? "").trim()).slice(0, 80);
-  if (!query) {
-    return { error: "Indică numele analizei (ex. hemoglobină, TSH)." };
-  }
-  const terms = query
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((term) => term.length >= 2)
-    .slice(0, 6);
-  let profileFilter = fold(filters.profile ?? "").trim();
-  if (filters.profile?.trim() && people.length > 0) {
-    const resolved = resolveProfiles(people, filters.profile);
-    if (resolved.ambiguous) {
-      return {
-        ambiguous: true,
-        message: "Mai multe persoane se potrivesc. Clarifică despre cine întrebi.",
-        candidates: resolved.ambiguous.map((person) => person.display_name),
-      };
-    }
-    if (resolved.none) {
-      return { error: `Nu am găsit persoana „${filters.profile.trim()}” în familie.` };
-    }
-    profileFilter = fold(resolved.match!.display_name);
-  }
-  const period = parsePeriodHints(filters.query ?? "");
-  const from = /^\d{4}-\d{2}-\d{2}$/.test(filters.from ?? "")
-    ? filters.from!
-    : period.from ?? "";
-  const to = /^\d{4}-\d{2}-\d{2}$/.test(filters.to ?? "")
-    ? filters.to!
-    : period.to ?? "";
-  const limit = Math.min(Math.max(Number(filters.limit) || 20, 1), 40);
-
-  const points = records.flatMap((record) => {
-    if (profileFilter && !fold(record.profileName).includes(profileFilter)) {
-      return [];
-    }
-    if ((from || to) && !matchesPeriod(record, from, to)) {
-      return [];
-    }
-    return record.labs
-      .filter((lab) => {
-        const name = fold(lab.name);
-        return terms.every((term) => name.includes(term) || term.includes(name.slice(0, 5)));
-      })
-      .map((lab) => ({
-        id: record.id,
-        profile: record.profileName,
-        date: lab.date || record.date,
-        title: record.title,
-        href: record.href,
-        name: lab.name,
-        value: lab.value,
-        unit: lab.unit,
-        text: lab.text,
-      }));
-  });
-
-  points.sort((left, right) => {
-    const leftDate = left.date ?? "";
-    const rightDate = right.date ?? "";
-    if (leftDate !== rightDate) {
-      return leftDate.localeCompare(rightDate);
-    }
-    return left.name.localeCompare(right.name, "ro");
-  });
-
-  return {
-    total: points.length,
-    results: points.slice(0, limit),
-  };
-}
-
-export function searchCatalog(
-  records: CatalogRecord[],
-  filters: {
-    query?: string;
-    profile?: string;
-    category?: string;
-    from?: string;
-    to?: string;
-    limit?: number;
-  },
-  people: CatalogPerson[] = [],
-) {
-  const query = (filters.query ?? "").trim().slice(0, 160);
-  const period = parsePeriodHints(query);
-  const terms = contentTerms(query);
-  let profileFilter = fold(filters.profile ?? "").trim();
-  if (filters.profile?.trim() && people.length > 0) {
-    const resolved = resolveProfiles(people, filters.profile);
-    if (resolved.ambiguous) {
-      return {
-        total: 0,
-        ambiguous: true as const,
-        message: "Mai multe persoane se potrivesc. Clarifică despre cine întrebi.",
-        candidates: resolved.ambiguous.map((person) => person.display_name),
-        records: [],
-      };
-    }
-    if (resolved.none) {
-      return {
-        total: 0,
-        error: `Nu am găsit persoana „${filters.profile.trim()}” în familie.`,
-        records: [],
-      };
-    }
-    profileFilter = fold(resolved.match!.display_name);
-  }
-  const category = (filters.category ?? "").trim();
-  const from = /^\d{4}-\d{2}-\d{2}$/.test(filters.from ?? "")
-    ? filters.from!
-    : period.from ?? "";
-  const to = /^\d{4}-\d{2}-\d{2}$/.test(filters.to ?? "")
-    ? filters.to!
-    : period.to ?? "";
-  const defaultLimit = terms.length === 0 && (from || to) ? 30 : 12;
-  const limit = Math.min(
-    Math.max(Number(filters.limit) || defaultLimit, 1),
-    30,
-  );
-
-  const scored = records
-    .map((record) => {
-      if (profileFilter && !fold(record.profileName).includes(profileFilter)) {
-        return null;
-      }
-      if (category && !matchesCategory(record.category, record.title, category)) {
-        return null;
-      }
-      if ((from || to) && !matchesPeriod(record, from, to)) {
-        return null;
-      }
-      // Listing by period ("rapoarte din octombrie") has no useful text terms —
-      // return every record in the date window.
-      if (terms.length === 0) {
-        return { record, hits: 0 };
-      }
-      const haystack = fold(
-        `${record.title}\n${record.profileName}\n${record.category ?? ""}\n${record.fields}\n${record.text}\n${record.fullText}`,
-      );
-      const hits = terms.filter((term) => {
-        if (haystack.includes(term)) {
-          return true;
-        }
-        return term.length >= 6 && haystack.includes(term.slice(0, 5));
-      }).length;
-      const needed = Math.max(1, Math.ceil(terms.length / 2));
-      return hits >= needed ? { record, hits } : null;
-    })
-    .filter((item): item is { record: CatalogRecord; hits: number } => item !== null)
-    .sort((left, right) => {
-      if (right.hits !== left.hits) {
-        return right.hits - left.hits;
-      }
-      const leftDate = left.record.date ?? "";
-      const rightDate = right.record.date ?? "";
-      return rightDate.localeCompare(leftDate);
-    });
-
-  return {
-    total: scored.length,
-    records: scored.slice(0, limit).map(({ record }) => ({
-      id: record.id,
-      profile: record.profileName,
-      date: record.date,
-      title: record.title,
-      excerpt: excerptAround(
-        record.text ? `${record.fields}\n\n${record.text}` : record.fields,
-        terms,
-      ),
-    })),
-  };
-}

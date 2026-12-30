@@ -8,6 +8,9 @@ function isPublicPath(pathname: string) {
     pathname === "/login" ||
     pathname.startsWith("/login/") ||
     pathname.startsWith("/auth/") ||
+    pathname === "/oauth/consent" ||
+    pathname.startsWith("/.well-known/oauth-protected-resource") ||
+    pathname.startsWith("/api/integrations/") ||
     pathname === "/sw.js" ||
     pathname === "/manifest.webmanifest"
   );

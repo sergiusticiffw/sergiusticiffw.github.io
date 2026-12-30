@@ -40,6 +40,8 @@ La citire, PDF-ul, fișierul Word (.docx) și fișierul text își dau textul di
 
 Pagina Asistent înlocuiește lista de înregistrări. Întrebările sunt trimise la Gemini împreună cu textul deja salvat, ca să caute, să filtreze și să rezume documentele. Cheia `GEMINI_API_KEY` stă doar pe server. Asistentul nu înlocuiește un medic.
 
+Pentru ChatGPT și alți clienți MCP, aplică mai întâi [`supabase/migrations/20261230120000_external_ai_read_only.sql`](supabase/migrations/20261230120000_external_ai_read_only.sql), apoi urmează [`docs/external-ai-integrations.md`](docs/external-ai-integrations.md).
+
 Aplică mai întâi migrația inițială, apoi [`supabase/migrations/20261013140000_idnp_extraction.sql`](supabase/migrations/20261013140000_idnp_extraction.sql).
 
 La deschidere, `/api/documents/[id]` verifică din nou accesul și trimite conținutul prin aplicație, fără un link public. Tipurile permise sunt PDF, JPEG, PNG, WebP, Word (.docx) și text (.txt), recunoscute după conținut, cu limită de 10 MB. Pentru Word și text aplică [`supabase/migrations/20261019210000_document_types.sql`](supabase/migrations/20261019210000_document_types.sql). Formatul vechi `.doc` nu este acceptat; salvează-l ca `.docx`.
