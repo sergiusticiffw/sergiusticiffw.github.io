@@ -426,6 +426,9 @@ class PaydownCalculator {
   private effectivePrincipal = 0;
   /** Remaining principal after last actual payment (was_payed) */
   private remainingPrincipalAfterPaid = 0;
+  private hasAnyPrincipalState = false;
+  private sumOfReductionsAfterPaid = 0;
+  private interestPaid = 0;
 
   // Helper to parse date strings into Date objects
   public parseDate = (dateStr: string): Date => {
@@ -470,12 +473,65 @@ class PaydownCalculator {
     return this.remainingPrincipalAfterPaid;
   }
 
+  getHasAnyPrincipalState(): boolean {
+    return this.hasAnyPrincipalState;
+  }
+
+  getSumOfReductionsAfterPaid(): number {
+    return this.sumOfReductionsAfterPaid;
+  }
+
   getTotalNumberOfDays(): number {
     return this.totalNumberOfDays;
   }
 
 
   private logPayment = (payment: PaymentLog): void => {
+    // Track paid-state summary metrics even when schedule logging is disabled
+    // (e.g. calculatePaydownOnly), so PaydownResult is identical either way.
+    if (payment.was_payed === true) {
+      if (
+        payment.interest !== undefined &&
+        payment.interest !== null &&
+        payment.interest !== '-'
+      ) {
+        const interestValue =
+          typeof payment.interest === 'string'
+            ? parseFloat(payment.interest) || 0
+            : payment.interest || 0;
+        this.interestPaid += interestValue;
+      }
+      if (
+        payment.reduction !== undefined &&
+        payment.reduction !== null &&
+        payment.reduction !== '-'
+      ) {
+        const reductionValue =
+          typeof payment.reduction === 'string'
+            ? parseFloat(payment.reduction) || 0
+            : payment.reduction || 0;
+        this.sumOfReductionsAfterPaid += reductionValue;
+      }
+    }
+
+    const principalIsPresent =
+      payment.principal !== undefined &&
+      payment.principal !== null &&
+      payment.principal !== '-';
+    if (principalIsPresent) {
+      const isPrincipalResetEvent =
+        payment.installment === '-' &&
+        payment.reduction === '-' &&
+        payment.interest === '-';
+      if (payment.was_payed === true || isPrincipalResetEvent) {
+        this.hasAnyPrincipalState = true;
+        this.remainingPrincipalAfterPaid =
+          typeof payment.principal === 'string'
+            ? parseFloat(payment.principal) || 0
+            : payment.principal || 0;
+      }
+    }
+
     if (this.paymentLoggingEnabled) {
       if (payment.date.length !== 10) {
         payment.date = zeroFillDate(payment.date);
@@ -1220,6 +1276,9 @@ class PaydownCalculator {
     this.sumOfInterests = 0;
     this.sumOfReductions = 0;
     this.gpiSumOfInterests = 0;
+    this.interestPaid = 0;
+    this.sumOfReductionsAfterPaid = 0;
+    this.hasAnyPrincipalState = false;
     this.annualSummaries = {};
     this.loggedRateChangeEvents.clear();
 
@@ -1727,27 +1786,6 @@ class PaydownCalculator {
       arrayOfDebugPrints.push(...this.debugLogArray);
     }
 
-    // Calculate interest paid from actual payments only (was_payed === true),
-    // including extra/early payments that settle accrued interest.
-    // Use raw values (no rounding) - rounding happens at output/UI layer
-    let interestPaid = 0;
-    if (this.paymentLogArray && this.paymentLogArray.length > 0) {
-      this.paymentLogArray.forEach((payment: PaymentLog) => {
-        if (
-          payment.was_payed === true &&
-          payment.interest !== undefined &&
-          payment.interest !== null &&
-          payment.interest !== '-'
-        ) {
-          const interestValue =
-            typeof payment.interest === 'string'
-              ? parseFloat(payment.interest) || 0
-              : payment.interest || 0;
-          interestPaid += interestValue;
-        }
-      });
-    }
-
     // Return raw values (no rounding) - rounding happens at output/UI layer
     return [
       this.sumOfInterests,
@@ -1758,7 +1796,7 @@ class PaydownCalculator {
       finalInterest,
       this.sumOfFees,
       this.annualSummaries,
-      interestPaid,
+      this.interestPaid,
     ] as PaydownCalculationResult;
   };
 }
@@ -1824,60 +1862,16 @@ export default function Paydown() {
         throw err;
       }
 
-      // Sum reduction and get last principal from payment log (graph) where was_payed === true
-      let sumOfReductionsAfterPaid = 0;
-      let remainingPrincipalAfterPaid = remainingPrincipal;
-      let hasAnyPaidPayment = false;
-      let hasAnyPrincipalState = false;
-      if (paymentsArray && paymentsArray.length > 0) {
-        paymentsArray.forEach((p: PaymentLog) => {
-          if (
-            p.was_payed === true &&
-            p.reduction !== undefined &&
-            p.reduction !== null &&
-            p.reduction !== '-'
-          ) {
-            hasAnyPaidPayment = true;
-            hasAnyPrincipalState = true;
-            const r =
-              typeof p.reduction === 'string'
-                ? parseFloat(p.reduction) || 0
-                : p.reduction || 0;
-            sumOfReductionsAfterPaid += r;
-          }
-        });
-        // Last principal from last paid entry OR last principal reset entry (chronological order).
-        // Principal reset entries are logged with principal value and '-' for installment/reduction/interest.
-        for (let i = paymentsArray.length - 1; i >= 0; i--) {
-          const p = paymentsArray[i] as PaymentLog;
-          const principalIsPresent =
-            p.principal !== undefined && p.principal !== null && p.principal !== '-';
-          if (!principalIsPresent) continue;
-
-          const principalValue =
-            typeof p.principal === 'string'
-              ? parseFloat(p.principal) || 0
-              : p.principal || 0;
-
-          const isPrincipalResetEvent =
-            p.installment === '-' && p.reduction === '-' && p.interest === '-';
-
-          if (p.was_payed === true || isPrincipalResetEvent) {
-            if (p.was_payed === true) hasAnyPaidPayment = true;
-            hasAnyPrincipalState = true;
-            remainingPrincipalAfterPaid = principalValue;
-            break;
-          }
-        }
-      }
+      // Use paid-state metrics tracked in logPayment (works identically whether
+      // paymentsArray is provided or omitted via calculatePaydownOnly).
+      const sumOfReductionsAfterPaid = paydown.getSumOfReductionsAfterPaid();
       // If there is no paid payment and no explicit principal-state event yet,
       // treat "current" principal as the effective principal
       // (init principal or last new_principal). This avoids showing 0 principal/daily interest
       // just because the schedule simulates future payments until end_date.
-      if (!hasAnyPrincipalState) {
-        remainingPrincipalAfterPaid =
-          paydown.getEffectivePrincipal() || initObj.principal!;
-      }
+      const remainingPrincipalAfterPaid = paydown.getHasAnyPrincipalState()
+        ? paydown.getRemainingPrincipalAfterPaid()
+        : paydown.getEffectivePrincipal() || initObj.principal!;
 
       let sumOfInstallments: number;
 

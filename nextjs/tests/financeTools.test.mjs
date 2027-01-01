@@ -475,4 +475,86 @@ describe('phase 3 planning and multi-loan tools', () => {
     expect(result.interestDifference).toBeGreaterThan(0)
     expect(result.fasterFirstPayoff).toBe('snowball')
   })
+
+  it('uses remaining principal and remaining interest after paid payments in net worth', async () => {
+    const fixture = accountFixture(USER_A, 'alice', { count: 0 })
+    fixture.tables.transactions = history()
+    fixture.tables.loans = [
+      {
+        id: 'loan-mortgage',
+        user_id: USER_A,
+        title: 'Imobiliar',
+        fp: '100000',
+        sdt: '2025-01-11',
+        edt: '2035-01-20',
+        fr: '8',
+        fpm: 'equal_installment',
+        fif: '0',
+        pdt: '2025-02-20',
+        frpd: '20',
+        fls: 'in_progress',
+        encrypted_payload: null,
+        created_at: '2025-01-11T00:00:00Z',
+      },
+      {
+        id: 'loan-refi',
+        user_id: USER_A,
+        title: 'Refi',
+        fp: '100000',
+        sdt: '2025-01-11',
+        edt: '2035-01-20',
+        fr: '8',
+        fpm: 'equal_installment',
+        fif: '0',
+        pdt: '2025-02-20',
+        frpd: '20',
+        fls: 'in_progress',
+        encrypted_payload: null,
+        created_at: '2025-01-11T00:00:00Z',
+      },
+    ]
+    fixture.tables.payments = [
+      ...['2025-02-20', '2025-03-20', '2025-04-20'].map((fdt, i) => ({
+        id: `m-${i}`, user_id: USER_A, loan_id: 'loan-mortgage', title: 'Rata', fdt,
+        fr: '', fpi: '1500', fpsf: '', fnra: '', fnp: '', fpm: '', fisp: '0',
+        encrypted_payload: null, created_at: `${fdt}T10:00:00Z`,
+      })),
+      {
+        id: 'r-1', user_id: USER_A, loan_id: 'loan-refi', title: 'Rata', fdt: '2025-02-20',
+        fr: '', fpi: '1500', fpsf: '', fnra: '', fnp: '', fpm: '', fisp: '0',
+        encrypted_payload: null, created_at: '2025-02-20T10:00:00Z',
+      },
+      {
+        id: 'r-2', user_id: USER_A, loan_id: 'loan-refi', title: 'Refinance', fdt: '2025-02-20',
+        fr: '7', fpi: '', fpsf: '', fnra: '', fnp: '95000', fpm: '', fisp: '0',
+        encrypted_payload: null, created_at: '2025-02-20T11:00:00Z',
+      },
+      {
+        id: 'r-3', user_id: USER_A, loan_id: 'loan-refi', title: 'Rata', fdt: '2025-03-20',
+        fr: '', fpi: '1500', fpsf: '', fnra: '', fnp: '', fpm: '', fisp: '0',
+        encrypted_payload: null, created_at: '2025-03-20T10:00:00Z',
+      },
+    ]
+
+    const runtime = await createAssistantRuntime({ supabase: fakeSupabase(fixture), uid: USER_A })
+    const mortgageDetail = await runtime.callTool('get_loan_detail', { loan: 'Imobiliar' })
+    const refiDetail = await runtime.callTool('get_loan_detail', { loan: 'Refi' })
+    const netWorth = await runtime.callTool('get_net_worth', {})
+
+    const rowsByName = Object.fromEntries(
+      netWorth.loanRows.split('\n').map((line) => {
+        const [name, status, principal, interest, totalLeft] = line.split('|')
+        return [name, { status, principal: Number(principal), interest: Number(interest), totalLeft: Number(totalLeft) }]
+      })
+    )
+
+    // Remaining principal & interest must reflect paid reductions, not initial/effective principal.
+    expect(rowsByName.Imobiliar.principal).toBeLessThan(100000)
+    expect(rowsByName.Imobiliar.principal).toBe(Math.round(mortgageDetail.remainingPrincipal))
+    expect(rowsByName.Imobiliar.interest).toBe(Math.round(mortgageDetail.unpaidInterest))
+
+    expect(rowsByName.Refi.principal).toBeLessThan(95000)
+    expect(rowsByName.Refi.principal).toBe(Math.round(refiDetail.remainingPrincipal))
+    expect(netWorth.liabilities).toBe(rowsByName.Imobiliar.principal + rowsByName.Refi.principal)
+  })
 })

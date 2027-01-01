@@ -3692,6 +3692,9 @@ var PaydownCalculator = class {
 	effectivePrincipal = 0;
 	/** Remaining principal after last actual payment (was_payed) */
 	remainingPrincipalAfterPaid = 0;
+	hasAnyPrincipalState = false;
+	sumOfReductionsAfterPaid = 0;
+	interestPaid = 0;
 	parseDate = (dateStr) => {
 		const [day, month, year] = dateStr.split(".").map(Number);
 		return new Date(year, month - 1, day);
@@ -3720,10 +3723,33 @@ var PaydownCalculator = class {
 	getRemainingPrincipalAfterPaid() {
 		return this.remainingPrincipalAfterPaid;
 	}
+	getHasAnyPrincipalState() {
+		return this.hasAnyPrincipalState;
+	}
+	getSumOfReductionsAfterPaid() {
+		return this.sumOfReductionsAfterPaid;
+	}
 	getTotalNumberOfDays() {
 		return this.totalNumberOfDays;
 	}
 	logPayment = (payment) => {
+		if (payment.was_payed === true) {
+			if (payment.interest !== void 0 && payment.interest !== null && payment.interest !== "-") {
+				const interestValue = typeof payment.interest === "string" ? parseFloat(payment.interest) || 0 : payment.interest || 0;
+				this.interestPaid += interestValue;
+			}
+			if (payment.reduction !== void 0 && payment.reduction !== null && payment.reduction !== "-") {
+				const reductionValue = typeof payment.reduction === "string" ? parseFloat(payment.reduction) || 0 : payment.reduction || 0;
+				this.sumOfReductionsAfterPaid += reductionValue;
+			}
+		}
+		if (payment.principal !== void 0 && payment.principal !== null && payment.principal !== "-") {
+			const isPrincipalResetEvent = payment.installment === "-" && payment.reduction === "-" && payment.interest === "-";
+			if (payment.was_payed === true || isPrincipalResetEvent) {
+				this.hasAnyPrincipalState = true;
+				this.remainingPrincipalAfterPaid = typeof payment.principal === "string" ? parseFloat(payment.principal) || 0 : payment.principal || 0;
+			}
+		}
 		if (this.paymentLoggingEnabled) {
 			if (payment.date.length !== 10) payment.date = zeroFillDate(payment.date);
 			this.paymentLogArray.push(payment);
@@ -4070,6 +4096,9 @@ var PaydownCalculator = class {
 		this.sumOfInterests = 0;
 		this.sumOfReductions = 0;
 		this.gpiSumOfInterests = 0;
+		this.interestPaid = 0;
+		this.sumOfReductionsAfterPaid = 0;
+		this.hasAnyPrincipalState = false;
 		this.annualSummaries = {};
 		this.loggedRateChangeEvents.clear();
 		const dateObj = new Days();
@@ -4303,13 +4332,6 @@ var PaydownCalculator = class {
 		if (this.gpiTotalDays !== this.totalNumberOfDays) throw new Error(`Day count mismatch, gpiTotalDays: ${this.gpiTotalDays} totalNumberOfDays: ${this.totalNumberOfDays}`);
 		if (this.paymentLoggingEnabled && arrayOfEvents) arrayOfEvents.push(...this.paymentLogArray);
 		if (this.debugLoggingEnabled && !this.debugPrintToConsole && arrayOfDebugPrints) arrayOfDebugPrints.push(...this.debugLogArray);
-		let interestPaid = 0;
-		if (this.paymentLogArray && this.paymentLogArray.length > 0) this.paymentLogArray.forEach((payment) => {
-			if (payment.was_payed === true && payment.interest !== void 0 && payment.interest !== null && payment.interest !== "-") {
-				const interestValue = typeof payment.interest === "string" ? parseFloat(payment.interest) || 0 : payment.interest || 0;
-				interestPaid += interestValue;
-			}
-		});
 		return [
 			this.sumOfInterests,
 			this.sumOfReductions,
@@ -4319,7 +4341,7 @@ var PaydownCalculator = class {
 			finalInterest,
 			this.sumOfFees,
 			this.annualSummaries,
-			interestPaid
+			this.interestPaid
 		];
 	};
 };
@@ -4341,31 +4363,8 @@ function Paydown() {
 		} catch (err) {
 			throw err;
 		}
-		let sumOfReductionsAfterPaid = 0;
-		let remainingPrincipalAfterPaid = remainingPrincipal;
-		let hasAnyPrincipalState = false;
-		if (paymentsArray && paymentsArray.length > 0) {
-			paymentsArray.forEach((p) => {
-				if (p.was_payed === true && p.reduction !== void 0 && p.reduction !== null && p.reduction !== "-") {
-					hasAnyPrincipalState = true;
-					const r = typeof p.reduction === "string" ? parseFloat(p.reduction) || 0 : p.reduction || 0;
-					sumOfReductionsAfterPaid += r;
-				}
-			});
-			for (let i = paymentsArray.length - 1; i >= 0; i--) {
-				const p = paymentsArray[i];
-				if (!(p.principal !== void 0 && p.principal !== null && p.principal !== "-")) continue;
-				const principalValue = typeof p.principal === "string" ? parseFloat(p.principal) || 0 : p.principal || 0;
-				const isPrincipalResetEvent = p.installment === "-" && p.reduction === "-" && p.interest === "-";
-				if (p.was_payed === true || isPrincipalResetEvent) {
-					p.was_payed;
-					hasAnyPrincipalState = true;
-					remainingPrincipalAfterPaid = principalValue;
-					break;
-				}
-			}
-		}
-		if (!hasAnyPrincipalState) remainingPrincipalAfterPaid = paydown.getEffectivePrincipal() || initObj.principal;
+		const sumOfReductionsAfterPaid = paydown.getSumOfReductionsAfterPaid();
+		const remainingPrincipalAfterPaid = paydown.getHasAnyPrincipalState() ? paydown.getRemainingPrincipalAfterPaid() : paydown.getEffectivePrincipal() || initObj.principal;
 		let sumOfInstallments;
 		/**
 		* FORMATTING LAYER: Round values to 2 decimals ONLY for UI/output
