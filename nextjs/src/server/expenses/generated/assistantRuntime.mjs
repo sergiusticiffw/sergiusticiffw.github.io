@@ -328,7 +328,7 @@ var init_config = __esmMin((() => {
 }));
 // src/features/goals/model.ts
 var defaultEmergencyFund, normalizeContribution, normalizeContributions, contributionsTotal, normalizeEmergencyFund, NON_ESSENTIAL_CATEGORY_IDS, resolveTarget, monthsCovered, progressRatio, monthsToGoal;
-var init_model$2 = __esmMin((() => {
+var init_model$4 = __esmMin((() => {
 	defaultEmergencyFund = () => ({
 		balance: 0,
 		targetMonths: 6,
@@ -413,7 +413,7 @@ var init_model$2 = __esmMin((() => {
 }));
 // src/features/netWorth/model.ts
 var roundWhole$1, newId, emptyNetWorthAssets, isValidAssetKind, sanitizeNetWorthAssets, buildNetWorth;
-var init_model$1 = __esmMin((() => {
+var init_model$3 = __esmMin((() => {
 	/** Whole currency units only — no cents/bani. */
 	roundWhole$1 = (value) => Math.round(value);
 	newId = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `asset_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
@@ -535,6 +535,119 @@ var init_catalog = __esmMin((() => {
 		return map;
 	};
 })), 
+// src/features/location/geo.ts
+rawBase, GEO_URL, displayNamesCache, getDisplayNames, countryName, once, download;
+var init_geo = __esmMin((() => {
+	rawBase = "/";
+	GEO_URL = `${rawBase.endsWith("/") ? rawBase : `${rawBase}/`}geo/`;
+	"AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG US UY UZ VA VC VE VG VI VN VU WF WS XK YE YT ZA ZM ZW".split(" ");
+	displayNamesCache = /* @__PURE__ */ new Map();
+	getDisplayNames = (lang = "en") => {
+		if (typeof Intl.DisplayNames !== "function") return null;
+		if (!displayNamesCache.has(lang)) try {
+			displayNamesCache.set(lang, new Intl.DisplayNames([lang], { type: "region" }));
+		} catch {
+			displayNamesCache.set(lang, null);
+		}
+		return displayNamesCache.get(lang) ?? null;
+	};
+	countryName = (cc, lang = "en") => {
+		if (!cc) return "";
+		return getDisplayNames(lang)?.of(cc) ?? cc;
+	};
+	/** Downloads once and shares the result. A failed download is tried again next time. */
+	once = (load) => {
+		let pending = null;
+		return () => {
+			pending ??= load().catch((error) => {
+				pending = null;
+				throw error;
+			});
+			return pending;
+		};
+	};
+	download = async (file) => {
+		const response = await fetch(GEO_URL + file);
+		if (!response.ok) throw new Error(`HTTP ${response.status}`);
+		return response;
+	};
+	once(async () => {
+		const file = await (await download("countries-v1.json")).json();
+		const { scale, translate } = file.transform;
+		const arcs = file.arcs.map((arc) => {
+			let x = 0;
+			let y = 0;
+			return arc.map(([dx, dy]) => {
+				x += dx;
+				y += dy;
+				return [x * scale[0] + translate[0], y * scale[1] + translate[1]];
+			});
+		});
+		const toRing = (indexes) => indexes.flatMap((index) => index >= 0 ? arcs[index] : [...arcs[~index]].reverse());
+		return Object.entries(file.countries).flatMap(([cc, polygons]) => polygons.map((polygon) => {
+			const rings = polygon.map(toRing);
+			const box = [
+				1e400,
+				1e400,
+				-1e400,
+				-1e400
+			];
+			for (const [lng, lat] of rings[0]) {
+				box[0] = Math.min(box[0], lng);
+				box[1] = Math.min(box[1], lat);
+				box[2] = Math.max(box[2], lng);
+				box[3] = Math.max(box[3], lat);
+			}
+			return {
+				cc,
+				box,
+				rings
+			};
+		}));
+	});
+	once(async () => (await download("cities-v1.txt")).text());
+}));
+// src/features/trips/model.ts
+var DAY_MS$4, localToday$1, parseTrips, visibleTrips, daysBetween$2, tripDays;
+var init_model$2 = __esmMin((() => {
+	DAY_MS$4 = 864e5;
+	localToday$1 = () => {
+		const now = /* @__PURE__ */ new Date();
+		return (/* @__PURE__ */ new Date(now.getTime() - now.getTimezoneOffset() * 6e4)).toISOString().slice(0, 10);
+	};
+	/** Throws on text that isn't a trip list, so it is never mistaken for "no trips" and overwritten. */
+	parseTrips = (text) => {
+		if (!text) return [];
+		const parsed = JSON.parse(text);
+		if (parsed?.v !== 1 || !Array.isArray(parsed.trips)) throw new Error("Unknown trips format");
+		return parsed.trips;
+	};
+	visibleTrips = (trips) => trips.filter((trip) => !trip.deleted).sort((a, b) => b.start.localeCompare(a.start));
+	daysBetween$2 = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS$4);
+	tripDays = (trip, today = localToday$1()) => {
+		const until = trip.end || (trip.start <= today ? today : trip.start);
+		return Math.max(1, daysBetween$2(trip.start, until) + 1);
+	};
+}));
+// src/features/location/model.ts
+var parseLocation;
+var init_model$1 = __esmMin((() => {
+	/** Reads the JSON stored in DB, or an already parsed location. Anything else is "no location". */
+	parseLocation = (value) => {
+		let parsed = value;
+		if (typeof value === "string") {
+			const trimmed = value.trim();
+			if (!trimmed) return void 0;
+			try {
+				parsed = JSON.parse(trimmed);
+			} catch {
+				return;
+			}
+		}
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return;
+		return parsed.v === 1 ? parsed : void 0;
+	};
+})), 
 // src/shared/utils/utils.ts
 transformToNumber, transformDateFormat, getLoanStatus, extractHashtags;
 var init_utils = __esmMin((() => {
@@ -599,7 +712,10 @@ var init_data = __esmMin((() => {
 				desc,
 				search: normalizeText(desc),
 				id: item.id,
-				createdAt: Number(item.cr) || void 0
+				createdAt: Number(item.cr) || void 0,
+				...item.loc?.cc ? { country: item.loc.cc } : {},
+				...item.loc?.city ? { city: item.loc.city } : {},
+				...item.loc?.trip ? { tripId: item.loc.trip } : {}
 			};
 		}).filter((item) => item.date.length === 10).sort((a, b) => a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 		cache$1.set(raw, items);
@@ -2775,9 +2891,11 @@ var init_familyTools = __esmMin((() => {
 // src/data/providers/supabase/mappers.ts
 var asText, transactionFromRow, LOAN_SHORT_TO_COL, loanFromRow, paymentFromRow;
 var init_mappers = __esmMin((() => {
+	init_model$1();
 	asText = (value) => value === void 0 || value === null ? "" : String(value);
 	transactionFromRow = (row) => {
 		const dt = asText(row.date);
+		const loc = parseLocation(row.location ?? row.loc);
 		return {
 			id: String(row.id),
 			type: asText(row.type || "transaction"),
@@ -2786,6 +2904,7 @@ var init_mappers = __esmMin((() => {
 			dsc: asText(row.description),
 			cat: row.category != null ? asText(row.category) : void 0,
 			cr: row.created_at ? new Date(row.created_at).getTime() : dt ? new Date(dt).getTime() : Date.now(),
+			...loc ? { loc } : {},
 			...row.updated_at ? { upd: String(row.updated_at) } : {},
 			...row.encrypted_payload ? { encrypted_payload: row.encrypted_payload } : {}
 		};
@@ -5253,7 +5372,7 @@ function findLoans(snapshots, query) {
 	return { loans: matches };
 }
 // src/ai/tools/budgetTools.ts
-init_model$2();
+init_model$4();
 init_constants();
 init_model();
 init_data();
@@ -6626,7 +6745,7 @@ var INSIGHT_TOOL_LABELS = {
 init_constants();
 init_utils();
 init_model();
-init_model$2();
+init_model$4();
 init_data();
 init_expenseTools();
 var DAY_MS = 864e5;
@@ -8679,7 +8798,7 @@ var LOAN_TOOL_LABELS = {
 	simulate_debt_payoff_plan: "Simulating multi-loan payoff plan"
 };
 // src/ai/tools/planningTools.ts
-init_model$2();
+init_model$4();
 init_data();
 init_expenseTools();
 var MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -9513,9 +9632,235 @@ var netWorthToolDeclarations = [{
 }];
 var netWorthToolExecutors = { get_net_worth: getNetWorth };
 var NET_WORTH_TOOL_LABELS = { get_net_worth: "Checking your net worth" };
+// src/ai/tools/tripTools.ts
+init_data();
+init_geo();
+init_model$2();
+var tripExpenses = (items, tripId) => items.filter((i) => i.kind === "expense" && i.tripId === tripId);
+var countryDisplay = (cc) => {
+	const code = cc.trim().toUpperCase();
+	if (!code) return "";
+	const name = countryName(code, "en");
+	return name && name !== code ? `${code}=${name}` : code;
+};
+/** Resolve a country filter (ISO-2 or country name) against an item's `country` code. */
+var matchesCountryFilter = (itemCc, query) => {
+	if (!itemCc) return false;
+	const q = normalizeText(query);
+	if (!q) return true;
+	const code = itemCc.toUpperCase();
+	if (normalizeText(code) === q) return true;
+	const en = normalizeText(countryName(code, "en"));
+	const ro = normalizeText(countryName(code, "ro"));
+	return en === q || ro === q || en.includes(q) || ro.includes(q);
+};
+/** Resolve a trip filter (id or name substring) to matching trip ids. */
+var resolveTripIds = (trips, query) => {
+	const q = normalizeText(query);
+	const out = /* @__PURE__ */ new Set();
+	if (!q) return out;
+	for (const trip of visibleTrips(trips)) if (normalizeText(trip.id) === q || normalizeText(trip.name) === q) out.add(trip.id);
+	if (out.size > 0) return out;
+	for (const trip of visibleTrips(trips)) if (normalizeText(trip.name).includes(q)) out.add(trip.id);
+	return out;
+};
+/** Compact TRIPS section for DATA SUMMARY when trips + shareLocation are enabled. */
+var formatTripsSummary = (trips, items, homeCountry) => {
+	const list = visibleTrips(trips);
+	const countries = /* @__PURE__ */ new Set();
+	const cities = /* @__PURE__ */ new Set();
+	const home = (homeCountry || "").trim().toUpperCase();
+	for (const trip of list) for (const cc of trip.countries) if (cc && cc !== home) countries.add(cc);
+	for (const item of items) {
+		if (item.country && item.country !== home) countries.add(item.country);
+		if (item.city && item.country && item.country !== home) cities.add(`${item.country}:${item.city}`);
+	}
+	const lines = ["TRIPS & PLACES (countries/cities only, no GPS):"];
+	if (home) lines.push(`home_country: ${countryDisplay(home)}`);
+	lines.push(`trips: ${list.length}, countries_visited: ${countries.size}, cities_visited: ${cities.size}`);
+	if (list.length > 0) {
+		lines.push("id|name|dates|countries|expenses|total|budget");
+		for (const trip of list.slice(0, 20)) {
+			const rows = tripExpenses(items, trip.id);
+			const total = sumAmounts(rows);
+			const dates = `${trip.start}..${trip.end ?? "ongoing"}`;
+			const ccList = trip.countries.map(countryDisplay).join(",");
+			lines.push(`${trip.id}|${trip.name}|${dates}|${ccList}|${rows.length}|${total}|${trip.budget ?? ""}`);
+		}
+	}
+	return lines.join("\n");
+};
+var tripToolDeclarations = [{
+	name: "list_trips",
+	description: "Lists trips with dates, duration in days, countries, expense count, total spent, daily average and budget. Optional year or country filter. Never includes raw GPS coordinates.",
+	parameters: {
+		type: "object",
+		properties: {
+			year: {
+				type: "string",
+				description: "Optional 4-digit year, e.g. \"2026\"."
+			},
+			country: {
+				type: "string",
+				description: "Optional ISO-2 code or country name, e.g. \"RO\" or \"Italy\"."
+			}
+		}
+	}
+}, {
+	name: "get_trip_summary",
+	description: "Detailed breakdown of one trip by name or id: dates, spend window, total, per-day average, budget status, category split, cities visited and biggest expenses.",
+	parameters: {
+		type: "object",
+		properties: { trip: {
+			type: "string",
+			description: "Trip name or id from TRIPS. Optional if there is only one trip."
+		} }
+	}
+}];
+var listTrips = (ctx, args) => {
+	if (!ctx.tripsEnabled || !ctx.shareLocation) return { error: "Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant." };
+	let list = visibleTrips(ctx.trips || []);
+	const year = args.year ? String(args.year).slice(0, 4) : "";
+	const country = args.country ? String(args.country).trim() : "";
+	if (year) list = list.filter((trip) => trip.start.startsWith(year) || (trip.end ? trip.end.startsWith(year) : false));
+	if (country) list = list.filter((trip) => trip.countries.some((cc) => matchesCountryFilter(cc, country)));
+	const rows = list.map((trip) => {
+		const items = tripExpenses(ctx.items, trip.id);
+		const total = sumAmounts(items);
+		const days = tripDays(trip);
+		const perDay = days > 0 ? round(total / days) : total;
+		return [
+			trip.id,
+			trip.name,
+			trip.start,
+			trip.end ?? "ongoing",
+			days,
+			trip.countries.map(countryDisplay).join(","),
+			items.length,
+			total,
+			perDay,
+			trip.budget ?? ""
+		].join("|");
+	});
+	const totalSpent = round(list.reduce((sum, trip) => sum + sumAmounts(tripExpenses(ctx.items, trip.id)), 0));
+	return {
+		count: list.length,
+		totalSpent,
+		...ctx.homeCountry ? { homeCountry: countryDisplay(ctx.homeCountry) } : {},
+		columns: "id|name|start|end|days|countries|expenses|total|perDay|budget",
+		rows: rows.join("\n")
+	};
+};
+var getTripSummary = (ctx, args) => {
+	if (!ctx.tripsEnabled || !ctx.shareLocation) return { error: "Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant." };
+	const list = visibleTrips(ctx.trips || []);
+	if (list.length === 0) return { trips: 0 };
+	const query = String(args.trip || "").trim();
+	let matched;
+	if (!query) {
+		if (list.length === 1) matched = [list[0]];
+		else return {
+			error: "Specify which trip you mean.",
+			matches: list.map((t) => t.name)
+		};
+	} else {
+		const ids = resolveTripIds(list, query);
+		matched = list.filter((t) => ids.has(t.id));
+		if (matched.length === 0) return {
+			error: `No trip matched "${query}".`,
+			available: list.map((t) => t.name)
+		};
+		if (matched.length > 1) return {
+			error: `Multiple trips matched "${query}".`,
+			matches: matched.map((t) => t.name)
+		};
+	}
+	const trip = matched[0];
+	const rows = tripExpenses(ctx.items, trip.id);
+	const total = sumAmounts(rows);
+	const days = tripDays(trip);
+	const perDay = days > 0 ? round(total / days) : total;
+	const byCat = /* @__PURE__ */ new Map();
+	const byCity = /* @__PURE__ */ new Map();
+	for (const row of rows) {
+		const catKey = `${row.cat}=${categoryLabel(row.cat)}`;
+		const c = byCat.get(catKey) || {
+			total: 0,
+			count: 0
+		};
+		c.total += row.amount;
+		c.count += 1;
+		byCat.set(catKey, c);
+		if (row.city) {
+			const cityKey = row.country ? `${row.city} (${row.country})` : row.city;
+			const g = byCity.get(cityKey) || {
+				total: 0,
+				count: 0
+			};
+			g.total += row.amount;
+			g.count += 1;
+			byCity.set(cityKey, g);
+		}
+	}
+	const biggest = [...rows].sort((a, b) => b.amount - a.amount).slice(0, 8).map((r) => [
+		r.date,
+		round(r.amount),
+		categoryLabel(r.cat),
+		r.city || (r.country ? countryName(r.country, "en") : ""),
+		visibleDescription(r.desc, ctx.shareDescriptions)
+	].join("|")).join("\n");
+	return {
+		id: trip.id,
+		name: trip.name,
+		start: trip.start,
+		end: trip.end ?? "ongoing",
+		...trip.from ? { spendFrom: trip.from } : {},
+		...trip.to ? { spendTo: trip.to } : {},
+		days,
+		countries: trip.countries.map(countryDisplay),
+		expenseCount: rows.length,
+		total,
+		perDay,
+		...trip.budget != null ? {
+			budget: trip.budget,
+			budgetRemaining: round(trip.budget - total),
+			budgetUsedPercent: trip.budget > 0 ? round(total / trip.budget * 100, 1) : 0
+		} : {},
+		categoriesColumns: "category|total|count",
+		categories: [...byCat.entries()].sort((a, b) => b[1].total - a[1].total).map(([k, v]) => `${k}|${round(v.total)}|${v.count}`).join("\n"),
+		...byCity.size > 0 ? {
+			citiesColumns: "city|total|count",
+			cities: [...byCity.entries()].sort((a, b) => b[1].total - a[1].total).map(([k, v]) => `${k}|${round(v.total)}|${v.count}`).join("\n")
+		} : {},
+		biggestExpensesColumns: "date|amount|category|place|description",
+		biggestExpenses: biggest
+	};
+};
+var tripToolExecutors = {
+	list_trips: listTrips,
+	get_trip_summary: getTripSummary
+};
+var TRIP_TOOL_LABELS = {
+	list_trips: "Reviewing trips",
+	get_trip_summary: "Summarizing the trip"
+};
 // src/ai/tools/definitions.ts
 init_expenseTools();
 init_familyTools();
+var placeFilterProperties = {
+	trip: {
+		type: "string",
+		description: "Trip id or name from TRIPS."
+	},
+	country: {
+		type: "string",
+		description: "ISO-2 country code or country name, e.g. \"RO\" or \"Italy\"."
+	},
+	city: {
+		type: "string",
+		description: "City name, case/diacritics-insensitive."
+	}
+};
 var filterProperties = {
 	kind: {
 		type: "string",
@@ -9743,12 +10088,52 @@ var loanReadDeclarations = [
 	...loanToolDeclarations,
 	...goalToolDeclarations,
 	...netWorthToolDeclarations,
+	...tripToolDeclarations,
 	...familyToolDeclarations,
 	...familyPlanningToolDeclarations
 ];
-/** Skip loan/goals/net-worth/family tools when disabled — fewer tokens, less model confusion. */
-var getToolDeclarations = ({ loansEnabled = false, hasLoans, goalsEnabled, hasFamily = false, netWorthEnabled = false }) => {
-	let list = [...coreToolDeclarations];
+var withPlaceFilters = (list) => list.map((decl) => {
+	if (decl.name === "aggregate") {
+		const props = decl.parameters.properties || {};
+		return {
+			...decl,
+			parameters: {
+				...decl.parameters,
+				properties: {
+					...props,
+					groupBy: {
+						...props.groupBy,
+						enum: [
+							...props.groupBy.enum,
+							"country",
+							"city",
+							"trip"
+						]
+					},
+					...placeFilterProperties
+				}
+			}
+		};
+	}
+	if (decl.name === "query_transactions") {
+		const props = decl.parameters.properties || {};
+		return {
+			...decl,
+			parameters: {
+				...decl.parameters,
+				properties: {
+					...props,
+					...placeFilterProperties
+				}
+			}
+		};
+	}
+	return decl;
+});
+/** Skip loan/goals/net-worth/trips/family tools when disabled — fewer tokens, less model confusion. */
+var getToolDeclarations = ({ loansEnabled = false, hasLoans, goalsEnabled, hasFamily = false, netWorthEnabled = false, tripsEnabled = false, shareLocation = false }) => {
+	const allowTrips = tripsEnabled && shareLocation;
+	let list = allowTrips ? withPlaceFilters(coreToolDeclarations) : [...coreToolDeclarations];
 	if (loansEnabled && hasLoans) list = [
 		...list,
 		...loanReadDeclarations,
@@ -9756,6 +10141,7 @@ var getToolDeclarations = ({ loansEnabled = false, hasLoans, goalsEnabled, hasFa
 	];
 	if (goalsEnabled) list = [...list, ...goalToolDeclarations];
 	if (netWorthEnabled) list = [...list, ...netWorthToolDeclarations];
+	if (allowTrips) list = [...list, ...tripToolDeclarations];
 	if (hasFamily) list = [
 		...list,
 		...familyToolDeclarations,
@@ -9770,6 +10156,7 @@ init_config();
 init_data();
 init_expenseTools();
 init_familyTools();
+init_geo();
 var WEEKDAYS = [
 	"Sunday",
 	"Monday",
@@ -9786,7 +10173,7 @@ var clampLimit = (value, fallback, max) => {
 var startOf = (value) => value && value.length === 7 ? `${value}-01` : value;
 var endOf = (value) => value && value.length === 7 ? `${value}-31` : value;
 var normalizeTagArg = (tag) => normalizeText(String(tag ?? "").replace(/^#+/, ""));
-var applyFilters = (items, args) => {
+var applyFilters = (items, args, ctx) => {
 	const kind = args.kind || "expense";
 	const from = startOf(args.from);
 	const to = endOf(args.to);
@@ -9796,6 +10183,11 @@ var applyFilters = (items, args) => {
 	const onlyRefunds = args.onlyRefunds === true;
 	const min = typeof args.minAmount === "number" ? args.minAmount : null;
 	const max = typeof args.maxAmount === "number" ? args.maxAmount : null;
+	const allowPlaces = !!(ctx?.tripsEnabled && ctx?.shareLocation);
+	const tripQuery = allowPlaces && args.trip ? String(args.trip).trim() : "";
+	const tripIds = tripQuery ? resolveTripIds(ctx?.trips || [], tripQuery) : null;
+	const countryQuery = allowPlaces && args.country ? String(args.country).trim() : "";
+	const cityQuery = allowPlaces && args.city ? normalizeText(String(args.city)) : "";
 	return items.filter((i) => {
 		if (kind !== "all" && i.kind !== kind) return false;
 		if (from && i.date < from) return false;
@@ -9809,6 +10201,11 @@ var applyFilters = (items, args) => {
 		if (onlyRefunds && !(i.amount < 0)) return false;
 		if (min !== null && i.amount < min) return false;
 		if (max !== null && i.amount > max) return false;
+		if (tripQuery) {
+			if (!i.tripId || !tripIds?.has(i.tripId) && normalizeText(i.tripId) !== normalizeText(tripQuery)) return false;
+		}
+		if (countryQuery && !matchesCountryFilter(i.country, countryQuery)) return false;
+		if (cityQuery && (!i.city || !normalizeText(i.city).includes(cityQuery))) return false;
 		return true;
 	});
 };
@@ -9824,8 +10221,10 @@ var formatLabeledRow = (i, share) => [
 	i.kind === "income" ? "income" : categoryLabel(i.cat),
 	visibleDescription(i.desc, share)
 ].join("|");
-var queryTransactions = ({ items, shareDescriptions }, args) => {
-	const matched = applyFilters(items, args);
+var queryTransactions = (ctx, args) => {
+	const { items, shareDescriptions } = ctx;
+	if (!!!(ctx.tripsEnabled && ctx.shareLocation) && (args.trip || args.country || args.city)) return { error: "Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant." };
+	const matched = applyFilters(items, args, ctx);
 	const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
 	const rawOffset = Math.floor(Number(args.offset));
 	const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
@@ -9850,7 +10249,7 @@ var queryTransactions = ({ items, shareDescriptions }, args) => {
 		rows: rows.map((i) => formatRow(i, shareDescriptions) + (args.includeIds ? `|${i.id ?? ""}` : "")).join("\n")
 	};
 };
-var groupKeys = (item, groupBy) => {
+var groupKeys = (item, groupBy, tripNameById) => {
 	switch (groupBy) {
 		case "year": return [item.date.slice(0, 4)];
 		case "category": return [item.kind === "income" ? "income" : `${item.cat}=${categoryLabel(item.cat)}`];
@@ -9861,15 +10260,21 @@ var groupKeys = (item, groupBy) => {
 		}
 		case "weekday": return [WEEKDAYS[(/* @__PURE__ */ new Date(`${item.date}T12:00:00`)).getDay()]];
 		case "day": return [item.date];
+		case "country": return [item.country ? `${item.country}=${countryName(item.country, "en")}` : "(no country)"];
+		case "city": return [item.city ? item.country ? `${item.city} (${item.country})` : item.city : "(no city)"];
+		case "trip": return [item.tripId ? tripNameById.get(item.tripId) || item.tripId : "(no trip)"];
 		default: return [item.month];
 	}
 };
-var aggregate = ({ items, shareDescriptions }, args) => {
+var aggregate = (ctx, args) => {
+	const { items, shareDescriptions } = ctx;
 	const groupBy = String(args.groupBy || "month");
+	if (!!!(ctx.tripsEnabled && ctx.shareLocation) && (groupBy === "country" || groupBy === "city" || groupBy === "trip" || args.trip || args.country || args.city)) return { error: "Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant." };
 	if (groupBy === "description" && !shareDescriptions) return { error: "The user disabled sharing descriptions. Use hashtag or category instead." };
-	const matched = applyFilters(items, args);
+	const matched = applyFilters(items, args, ctx);
+	const tripNameById = new Map((ctx.trips || []).map((t) => [t.id, t.name]));
 	const groups = /* @__PURE__ */ new Map();
-	for (const item of matched) for (const key of groupKeys(item, groupBy)) {
+	for (const item of matched) for (const key of groupKeys(item, groupBy, tripNameById)) {
 		const group = groups.get(key) || {
 			total: 0,
 			count: 0
@@ -10188,6 +10593,7 @@ var executors = {
 	...loanToolExecutors,
 	...goalToolExecutors,
 	...netWorthToolExecutors,
+	...tripToolExecutors,
 	...familyToolExecutors
 };
 var executeTool = async (name, args, ctx) => {
@@ -10208,6 +10614,7 @@ var executeTool = async (name, args, ctx) => {
 	...LOAN_TOOL_LABELS,
 	...GOAL_TOOL_LABELS,
 	...NET_WORTH_TOOL_LABELS,
+	...TRIP_TOOL_LABELS,
 	...FAMILY_TOOL_LABELS
 });
 // src/features/netWorth/loanLiabilities.ts
@@ -10293,8 +10700,9 @@ var computeLoanLiabilities = (loans, payments) => {
 // src/integrations/assistantRuntime.ts
 init_data();
 init_familyTools();
+init_model$4();
+init_model$3();
 init_model$2();
-init_model$1();
 init_loanSort();
 init_catalog();
 init_data$1();
@@ -10329,6 +10737,14 @@ var contextDeclaration = {
 	parameters: {
 		type: "object",
 		properties: {}
+	}
+};
+var safeParseTrips = (raw) => {
+	if (!raw) return [];
+	try {
+		return parseTrips(raw);
+	} catch {
+		return [];
 	}
 };
 var unavailable = (what) => new RuntimeError("data_unavailable", `Could not load ${what}. Try again.`);
@@ -10388,13 +10804,19 @@ var createAssistantRuntime = async (input) => {
 	const loansEnabled = profile.loans_enabled === true;
 	const goalsEnabled = profile.goals_enabled === true;
 	const netWorthEnabled = profile.net_worth_enabled === true;
+	const tripsEnabled = profile.trips_enabled === true;
 	const shareDescriptions = profile.share_descriptions !== false;
+	const shareLocation = tripsEnabled && profile.share_location === true;
+	const trips = shareLocation ? safeParseTrips(profile.trips) : [];
+	const homeCountry = shareLocation && typeof profile.home_country === "string" ? profile.home_country.trim().toUpperCase() : "";
 	const declarationsFor = (hasLoans, hasFamily) => [contextDeclaration, ...getToolDeclarations({
 		loansEnabled,
 		hasLoans,
 		goalsEnabled,
 		netWorthEnabled,
-		hasFamily
+		hasFamily,
+		tripsEnabled,
+		shareLocation
 	}).filter((tool) => !EXCLUDED_TOOLS.has(tool.name))];
 	const withoutFamily = new Set(declarationsFor(true, false).map((tool) => tool.name));
 	const buildContext = async (needsFamily) => {
@@ -10421,6 +10843,7 @@ var createAssistantRuntime = async (input) => {
 				goalsEnabled,
 				loansLoaded
 			}) : "",
+			shareLocation ? formatTripsSummary(trips, items, homeCountry || void 0) : "",
 			family ? formatFamilySummary(family) : ""
 		].filter(Boolean).join("\n\n");
 		return {
@@ -10436,7 +10859,11 @@ var createAssistantRuntime = async (input) => {
 				family,
 				netWorthEnabled,
 				netWorth,
-				loansLoaded
+				loansLoaded,
+				tripsEnabled,
+				shareLocation,
+				trips,
+				homeCountry
 			}
 		};
 	};

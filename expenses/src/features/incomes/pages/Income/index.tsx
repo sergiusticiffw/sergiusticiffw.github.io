@@ -316,6 +316,7 @@ const Income = () => {
         field_date: item.dt,
         field_amount: item.sum,
         field_description: item.dsc,
+        ...(item.loc ? { loc: item.loc } : {}),
       });
       setShowEditModal(true);
     },

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useExpenseData } from '@stores/expenseStore';
 import { useApiClient } from '@shared/hooks/useApiClient';
-import { useEncryptionState } from '../../../../crypto/encryptionState';
 import { getAiItems, type AiItem } from '../../../../ai/data';
 import {
   getDataProviderKind,
@@ -158,8 +157,7 @@ export type UseFamilySharedTotalsResult = {
 export const useFamilySharedTotals = (): UseFamilySharedTotalsResult => {
   const { data } = useExpenseData();
   const api = useApiClient();
-  const encryption = useEncryptionState();
-  const encryptionOn = encryption.status === 'on';
+  const encryptionOn = false;
 
   const [household, setHousehold] = useState<Household | null>(
     cached?.household ?? null

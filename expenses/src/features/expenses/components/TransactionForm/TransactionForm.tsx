@@ -13,6 +13,15 @@ import { localTodayString } from '@shared/utils/localDate';
 import { FiPlus, FiEdit2 } from 'react-icons/fi';
 import { activeTags } from '../../../../tags/catalog';
 import { useTagCatalog } from '../../../../tags/store';
+import { useTripsEnabled } from '@stores/settingsStore';
+import {
+  LOCATION_FIELD,
+  hasCoordinates,
+  locationText,
+} from '@features/location/model';
+import { useItemLocation } from '@features/location/useItemLocation';
+import { LocationField, TripChips } from '@features/location/LocationField';
+import { suggestFromPlace } from '@features/location/suggest';
 
 interface TransactionFormProps {
   formType: 'add' | 'edit';
@@ -30,7 +39,10 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   onFormReady,
 }) => {
   const { t } = useLocalization();
-  const { dataDispatch } = useExpenseData();
+  const { data, dataDispatch } = useExpenseData();
+  const tripsEnabled = useTripsEnabled();
+  const locationRef = React.useRef<import('@features/location/model').ItemLocation | undefined>(undefined);
+  const [nearbyDismissed, setNearbyDismissed] = React.useState(false);
 
   const initialState = {
     field_amount: '',
@@ -83,6 +95,13 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       field_category: [state.field_category],
       field_date: [state.field_date],
       field_description: [state.field_description],
+      ...(tripsEnabled
+        ? {
+            [LOCATION_FIELD]: locationRef.current
+              ? [locationText(locationRef.current)]
+              : [],
+          }
+        : {}),
     }),
     successMessageKeys: {
       add: 'notification.transactionAdded',
@@ -98,6 +117,97 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
   });
 
   const catalog = useTagCatalog();
+  const itemLocation = useItemLocation({
+    formType,
+    date: formState.field_date,
+    initialLoc: values?.loc,
+    enabled: tripsEnabled,
+    allowTrips: true,
+  });
+  locationRef.current = itemLocation.location;
+
+  const nearbySuggestion = useMemo(() => {
+    if (
+      !tripsEnabled ||
+      formType !== 'add' ||
+      nearbyDismissed ||
+      !hasCoordinates(itemLocation.location)
+    ) {
+      return null;
+    }
+    const found = suggestFromPlace(
+      data.raw,
+      itemLocation.location!.lat as number,
+      itemLocation.location!.lng as number
+    );
+    if (!found) return null;
+    // Skip when the user already picked this exact category (and tag if present).
+    const sameCat = formState.field_category === found.category;
+    const hasSuggestedTag =
+      !found.tag ||
+      new RegExp(`#${found.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(
+        formState.field_description || ''
+      );
+    if (sameCat && hasSuggestedTag) return null;
+    // Never fight a different category the user explicitly picked.
+    if (formState.field_category && !sameCat) return null;
+    return found;
+  }, [
+    tripsEnabled,
+    formType,
+    nearbyDismissed,
+    itemLocation.location,
+    data.raw,
+    formState.field_category,
+    formState.field_description,
+  ]);
+
+  const applyNearbySuggestion = () => {
+    if (!nearbySuggestion) return;
+    const desc = (formState.field_description || '').trim();
+    const tagToken = nearbySuggestion.tag ? `#${nearbySuggestion.tag}` : '';
+    const alreadyHasTag =
+      !tagToken ||
+      new RegExp(
+        `${tagToken.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
+        'i'
+      ).test(desc);
+    const nextDesc =
+      tagToken && !alreadyHasTag ? (desc ? `${desc} ${tagToken}` : tagToken) : desc;
+    setFormState({
+      ...formState,
+      field_category: formState.field_category || nearbySuggestion.category,
+      field_description: nextDesc,
+    });
+    setNearbyDismissed(true);
+  };
+
+  const chipTrips = useMemo(() => {
+    if (!tripsEnabled) return [];
+    // Show matching trips for the selected date first, plus selected trip if outside date.
+    const list = [...itemLocation.matchingTrips];
+    if (
+      itemLocation.selectedTripId &&
+      !list.some((trip) => trip.id === itemLocation.selectedTripId)
+    ) {
+      const selected = itemLocation.allTrips.find(
+        (trip) => trip.id === itemLocation.selectedTripId
+      );
+      if (selected) list.unshift(selected);
+    }
+    // If no trip matches the date, only offer recent trips for Travel expenses
+    // (e.g. flights/hotels booked in advance).
+    if (list.length === 0 && formState.field_category === '11') {
+      return itemLocation.allTrips.slice(0, 3);
+    }
+    return list;
+  }, [
+    tripsEnabled,
+    itemLocation.matchingTrips,
+    itemLocation.selectedTripId,
+    itemLocation.allTrips,
+    formState.field_category,
+  ]);
   // Get suggestions for current category (memoized to prevent infinite loops)
   const category = formState.field_category || values.field_category || '';
   const categorySuggestions = useMemo(() => {
@@ -242,6 +352,64 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
           normalizeTag={normalizeTag}
           translationKey="suggestions.title"
         />
+
+        {tripsEnabled && (
+          <>
+            <TripChips
+              trips={chipTrips}
+              selectedTripId={itemLocation.selectedTripId}
+              onSelect={itemLocation.setTripId}
+            />
+            <LocationField
+              location={itemLocation.location}
+              status={itemLocation.status}
+              autoEnabled={itemLocation.autoEnabled}
+              manualEnabled={itemLocation.manualEnabled}
+              allowGpsRefresh={
+                formType === 'add' &&
+                String(formState.field_date || '').slice(0, 10) ===
+                  localTodayString()
+              }
+              onManualChange={itemLocation.setManualPlace}
+              onClear={itemLocation.clearPlace}
+              onRetryGps={itemLocation.retryGps}
+            />
+            {nearbySuggestion && (
+              <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[var(--color-border-accent)] bg-[color-mix(in_srgb,var(--color-app-accent)_10%,transparent)] px-3 py-2 text-xs">
+                <span className="min-w-0 truncate text-app-primary">
+                  {t('location.nearbyHint')
+                    .replace(
+                      '{category}',
+                      localizedCategories.find(
+                        (c) => c.value === nearbySuggestion.category
+                      )?.label || nearbySuggestion.category
+                    )
+                    .replace(
+                      '{tag}',
+                      nearbySuggestion.tag ? ` #${nearbySuggestion.tag}` : ''
+                    )}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={applyNearbySuggestion}
+                    className="cursor-pointer rounded-lg border-0 bg-[var(--color-app-accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--color-btn-on-accent)]"
+                  >
+                    {t('location.nearbyApply')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNearbyDismissed(true)}
+                    aria-label={t('common.clear')}
+                    className="cursor-pointer rounded-lg border-0 bg-transparent px-1.5 py-1 text-[11px] text-app-muted hover:text-app-primary"
+                  >
+                    ×
+                  </button>
+                </div>
+              </div>
+            )}
+          </>
+        )}
 
         {!hideSubmitButton && (
           <div className="sticky bottom-0 left-0 right-0 z-10 bg-[var(--color-app-bg)] pt-3">

@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { useAuthState } from '@shared/context/context';
 import { useExpenseData } from '@stores/expenseStore';
+import { useTripsEnabled } from '@stores/settingsStore';
 import { useNotification } from '@shared/context/notification';
 import { useLocalization } from '@shared/context/localization';
 import { useChartsThemeSync } from '@shared/context/highcharts';
@@ -44,10 +45,14 @@ import {
   FiDollarSign,
   FiList,
   FiCalendar,
+  FiMap,
 } from 'react-icons/fi';
 import { TransactionOrIncomeItem } from '@shared/type/types';
 import { fetchExpenses as fetchExpensesService } from '@features/expenses/api/expenses';
 import { useApiClient } from '@shared/hooks/useApiClient';
+import { hasCoordinates, inMapView, type MapViewBox } from '@features/location/model';
+
+const SpendHeat = lazy(() => import('@features/location/SpendHeat'));
 
 /**
  * Month to open on. `months` is newest first, so future-dated records sit at
@@ -96,6 +101,7 @@ const NewHome = () => {
   const debouncedSearchText = useDebouncedValue(searchText, 280);
   const [selectedCategory, setSelectedCategory] = useState(data.category ?? '');
   const [selectedTag, setSelectedTag] = useState(data.selectedTag ?? '');
+  const [selectedTrip, setSelectedTrip] = useState(data.tripFilter ?? '');
   const [dateRange, setDateRange] = useState<DateRangeValue>(data.dateRange ?? null);
   const [showDeleteModal, setShowDeleteModal] = useState<string | false>(false);
   const [showEditModal, setShowEditModal] = useState(false);
@@ -107,8 +113,16 @@ const NewHome = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [transactionFormSubmitting, setTransactionFormSubmitting] =
     useState(false);
-  const [activeView, setActiveView] = useState<'list' | 'calendar'>('list');
+  const [activeView, setActiveView] = useState<'list' | 'calendar' | 'map'>('list');
+  const [mapViewBox, setMapViewBox] = useState<MapViewBox | null>(null);
+  const tripsEnabled = useTripsEnabled();
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
+
+  useEffect(() => {
+    if (!tripsEnabled && activeView === 'map') {
+      setActiveView('list');
+    }
+  }, [tripsEnabled, activeView]);
   const apiClient = useApiClient();
   const location = useLocation();
   const navigate = useNavigate();
@@ -161,12 +175,14 @@ const NewHome = () => {
       category: selectedCategory,
       textFilter: debouncedSearchText,
       selectedTag: selectedTag,
+      tripFilter: selectedTrip,
       dateRange: dateRange ?? null,
     });
   }, [
     debouncedSearchText,
     selectedCategory,
     selectedTag,
+    selectedTrip,
     dateRange,
     dataDispatch,
   ]);
@@ -210,6 +226,7 @@ const NewHome = () => {
     searchText ||
     selectedCategory ||
     selectedTag ||
+    selectedTrip ||
     hasDateRangeFilter
   );
   // Keys that actually have rows — used so a filter jump still runs when the
@@ -231,6 +248,7 @@ const NewHome = () => {
     data.textFilter,
     data.category,
     data.selectedTag,
+    data.tripFilter,
     data.dateRange?.start,
     data.dateRange?.end,
   ]);
@@ -243,6 +261,7 @@ const NewHome = () => {
       data.textFilter ||
       data.category ||
       data.selectedTag ||
+      data.tripFilter ||
       storeHasDateRange
     );
     // Wait until debounced/local filter inputs match the store so we resolve
@@ -251,6 +270,7 @@ const NewHome = () => {
       (data.textFilter ?? '') === debouncedSearchText &&
       (data.category ?? '') === selectedCategory &&
       (data.selectedTag ?? '') === selectedTag &&
+      (data.tripFilter ?? '') === selectedTrip &&
       storeHasDateRange === hasDateRangeFilter;
     if (!storeReady) return;
 
@@ -265,11 +285,13 @@ const NewHome = () => {
     data.textFilter,
     data.category,
     data.selectedTag,
+    data.tripFilter,
     data.dateRange?.start,
     data.dateRange?.end,
     debouncedSearchText,
     selectedCategory,
     selectedTag,
+    selectedTrip,
     hasDateRangeFilter,
     storeHasDateRange,
   ]);
@@ -284,6 +306,7 @@ const NewHome = () => {
       field_amount: item.sum,
       field_category: item.cat,
       field_description: item.dsc,
+      ...(item.loc ? { loc: item.loc } : {}),
     });
     setShowEditModal(true);
   };
@@ -443,7 +466,10 @@ const NewHome = () => {
           activeView === 'list' &&
             'bg-[var(--color-app-accent)] text-[var(--color-btn-on-accent)] hover:bg-[var(--color-app-accent-hover)] hover:text-[var(--color-btn-on-accent)]'
         )}
-        onClick={() => setActiveView('list')}
+        onClick={() => {
+          setMapViewBox(null);
+          setActiveView('list');
+        }}
       >
         <FiList />
       </IconButton>
@@ -455,12 +481,49 @@ const NewHome = () => {
           activeView === 'calendar' &&
             'bg-[var(--color-app-accent)] text-[var(--color-btn-on-accent)] hover:bg-[var(--color-app-accent-hover)] hover:text-[var(--color-btn-on-accent)]'
         )}
-        onClick={() => setActiveView('calendar')}
+        onClick={() => {
+          setMapViewBox(null);
+          setActiveView('calendar');
+        }}
       >
         <FiCalendar />
       </IconButton>
+      {tripsEnabled && (
+        <IconButton
+          size="sm"
+          aria-label={t('ux.mapView')}
+          aria-pressed={activeView === 'map'}
+          className={cn(
+            activeView === 'map' &&
+              'bg-[var(--color-app-accent)] text-[var(--color-btn-on-accent)] hover:bg-[var(--color-app-accent-hover)] hover:text-[var(--color-btn-on-accent)]'
+          )}
+          onClick={() => {
+            setMapViewBox(null);
+            setActiveView('map');
+          }}
+        >
+          <FiMap />
+        </IconButton>
+      )}
     </>
   );
+
+  const mapPinnedTransactions = useMemo(
+    () => filteredTransactions.filter((tx) => hasCoordinates(tx.loc)),
+    [filteredTransactions]
+  );
+
+  const mapVisibleTransactions = useMemo(
+    () =>
+      mapViewBox
+        ? mapPinnedTransactions.filter((tx) => inMapView(tx.loc, mapViewBox))
+        : mapPinnedTransactions,
+    [mapPinnedTransactions, mapViewBox]
+  );
+
+  useEffect(() => {
+    setMapViewBox(null);
+  }, [currentMonth]);
 
   return (
     <div className={PAGE_CONTAINER_CLASS}>
@@ -625,16 +688,19 @@ const NewHome = () => {
                 searchValue={searchText}
                 categoryValue={selectedCategory}
                 selectedTag={selectedTag}
+                tripValue={selectedTrip}
                 dateRange={dateRange}
                 onDateRangeChange={setDateRange}
                 categories={localizedCategories}
                 onSearchChange={setSearchText}
                 onCategoryChange={setSelectedCategory}
                 onTagChange={setSelectedTag}
+                onTripChange={setSelectedTrip}
                 onClearFilters={() => {
                   setSearchText('');
                   setSelectedCategory('');
                   setSelectedTag('');
+                  setSelectedTrip('');
                   setDateRange(null);
                 }}
                 onFilterPanelOpenChange={setFilterPanelOpen}
@@ -645,31 +711,37 @@ const NewHome = () => {
               />
             </div>
 
-            {/* Content - List or Calendar */}
+            {/* Content - List, Calendar, or Map */}
             {activeView === 'list' ? (
               filteredTransactions.length === 0 ? (
-                <NoData
-                  icon={<FiDollarSign />}
-                  title={t('home.noTransactionsFound')}
-                  description={
-                    hasFilters
-                      ? t('home.tryDifferentFilters')
-                      : t('home.noDataDesc')
-                  }
-                  action={
-                    hasFilters
-                      ? {
-                          label: t('common.clearFilters'),
-                          onClick: () => {
-                            setSearchText('');
-                            setSelectedCategory('');
-                            setSelectedTag('');
-                            setDateRange(null);
-                          },
-                        }
-                      : undefined
-                  }
-                />
+                <div>
+                  <div className="flex items-center justify-end gap-1 mb-2">
+                    {viewToggle}
+                  </div>
+                  <NoData
+                    icon={<FiDollarSign />}
+                    title={t('home.noTransactionsFound')}
+                    description={
+                      hasFilters
+                        ? t('home.tryDifferentFilters')
+                        : t('home.noDataDesc')
+                    }
+                    action={
+                      hasFilters
+                        ? {
+                            label: t('common.clearFilters'),
+                            onClick: () => {
+                              setSearchText('');
+                              setSelectedCategory('');
+                              setSelectedTag('');
+                              setSelectedTrip('');
+                              setDateRange(null);
+                            },
+                          }
+                        : undefined
+                    }
+                  />
+                </div>
               ) : (
                 <div>
                   <TransactionsList
@@ -685,6 +757,45 @@ const NewHome = () => {
                   />
                 </div>
               )
+            ) : activeView === 'map' ? (
+              <div className="mb-8 flex flex-col gap-4">
+                <div className="flex items-center justify-between gap-2">
+                  {mapPinnedTransactions.length > 0 ? (
+                    <span className="text-xs text-app-muted">
+                      {t('location.mapInView')
+                        .replace('{shown}', String(mapVisibleTransactions.length))
+                        .replace('{total}', String(mapPinnedTransactions.length))}
+                    </span>
+                  ) : (
+                    <span />
+                  )}
+                  <div className="flex items-center justify-end gap-1">
+                    {viewToggle}
+                  </div>
+                </div>
+                <Suspense
+                  fallback={
+                    <div className="h-[300px] sm:h-[340px] w-full animate-pulse rounded-2xl border border-white/[0.08] bg-white/[0.03]" />
+                  }
+                >
+                  <SpendHeat
+                    items={filteredTransactions}
+                    onViewChange={setMapViewBox}
+                  />
+                </Suspense>
+                {mapVisibleTransactions.length > 0 && (
+                  <TransactionsList
+                    transactions={mapVisibleTransactions.map((tx) => ({
+                      ...tx,
+                      dsc: tx.dsc ?? '',
+                    }))}
+                    pendingSyncIds={pendingSyncIds}
+                    onEdit={handleEdit}
+                    onDelete={(id) => setShowDeleteModal(id)}
+                    groupByDay
+                  />
+                )}
+              </div>
             ) : (
               <div className="mb-8">
                 <div className="flex items-center justify-end gap-1 mb-2">
@@ -708,6 +819,7 @@ const NewHome = () => {
                               setSearchText('');
                               setSelectedCategory('');
                               setSelectedTag('');
+                              setSelectedTrip('');
                               setDateRange(null);
                             },
                           }
@@ -739,9 +851,11 @@ const NewHome = () => {
             )}
           </div>
 
-          {/* Month nav: always on list; on calendar only md+ (mobile uses swipe). Hidden when filter panel open */}
+          {/* Month nav: always on list/map; on calendar only md+ (mobile uses swipe). Hidden when filter panel open */}
           {!filterPanelOpen &&
-            (activeView === 'list' || activeView === 'calendar') && (
+            (activeView === 'list' ||
+              activeView === 'calendar' ||
+              activeView === 'map') && (
             <MonthNavBar
               className={activeView === 'calendar' ? 'hidden md:flex' : 'flex'}
               onPrevious={() => setCurrentMonthIndex(currentMonthIndex + 1)}

@@ -18,6 +18,26 @@ export default defineConfig({
       workbox: {
         // Main bundle is ~2.1 MB; default Workbox limit is 2 MiB.
         maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
+        // Borders and city list: lazy-loaded on demand and cached forever by filename version.
+        globIgnores: ['**/geo/**'],
+        runtimeCaching: [
+          {
+            urlPattern: /\/expenses\/geo\//,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'geo-data',
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+          {
+            urlPattern: /\/expenses\/assets\/maplibre-gl-worker-.*\.mjs$/,
+            handler: 'CacheFirst',
+            options: {
+              cacheName: 'maplibre-worker',
+              cacheableResponse: { statuses: [200] },
+            },
+          },
+        ],
       },
     }),
   ],
@@ -29,6 +49,12 @@ export default defineConfig({
       ),
       '@features/netWorth': fileURLToPath(
         new URL('./src/features/netWorth', import.meta.url)
+      ),
+      '@features/trips': fileURLToPath(
+        new URL('./src/features/trips', import.meta.url)
+      ),
+      '@features/location': fileURLToPath(
+        new URL('./src/features/location', import.meta.url)
       ),
     },
   },

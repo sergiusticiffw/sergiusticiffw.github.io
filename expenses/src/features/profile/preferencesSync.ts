@@ -11,6 +11,7 @@ import {
   setGoalsEnabled,
   setLoansEnabled,
   setNetWorthEnabled,
+  setTripsEnabled,
   setOnboardingComplete,
   setSettingsTheme,
   settingsStore,
@@ -24,8 +25,10 @@ import {
 import {
   getAiLanguage,
   getShareDescriptions,
+  getShareLocation,
   setAiLanguage,
   setShareDescriptions,
+  setShareLocation,
 } from '../../ai/storage';
 import {
   cleanAiPreferences,
@@ -89,10 +92,12 @@ export const readLocalPreferences = (): ProfilePreferences => {
     goalsEnabled: !!settingsStore.state.goalsEnabled,
     netWorthEnabled: !!settingsStore.state.netWorthEnabled,
     loansEnabled: !!settingsStore.state.loansEnabled,
+    tripsEnabled: !!settingsStore.state.tripsEnabled,
     visibleCharts: readStoredVisibleCharts(),
     customChartsEnabled: readCustomChartsEnabled(),
     aiLanguage: getAiLanguage(),
     aiShareDescriptions: getShareDescriptions(),
+    aiShareLocation: getShareLocation(),
     aiChat: readChatSessionForPrefs(),
     aiUsage: readAiUsageForPrefs(),
     aiUsageEvents: readAiUsageEventsForPrefs(),
@@ -132,6 +137,9 @@ export const applyPreferencesLocally = (
     if (typeof p.loansEnabled === 'boolean') {
       setLoansEnabled(p.loansEnabled);
     }
+    if (typeof p.tripsEnabled === 'boolean') {
+      setTripsEnabled(p.tripsEnabled);
+    }
     if (Array.isArray(p.visibleCharts)) {
       writeStoredVisibleCharts(p.visibleCharts.filter((c) => typeof c === 'string'));
     }
@@ -143,6 +151,9 @@ export const applyPreferencesLocally = (
     }
     if (typeof p.aiShareDescriptions === 'boolean') {
       setShareDescriptions(p.aiShareDescriptions);
+    }
+    if (typeof p.aiShareLocation === 'boolean') {
+      setShareLocation(p.aiShareLocation);
     }
     if (p.aiChat != null) {
       hydrateChatSessionFromPrefs(p.aiChat);
@@ -328,6 +339,7 @@ export const flushPreferencesPush = async (): Promise<boolean> => {
       'loansEnabled',
       'goalsEnabled',
       'netWorthEnabled',
+      'tripsEnabled',
     ] as const;
     for (const key of FEATURE_FLAGS) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) continue;
@@ -493,6 +505,28 @@ export const persistNetWorthToSupabase = async (options?: {
         : getNetWorthCash(),
     netWorthAssets: assets,
   });
+  return flushPreferencesPush();
+};
+
+/**
+ * Persist Trips enabled flag to Supabase profiles.preferences immediately.
+ * Returns false when offline / not Supabase / not signed in / push failed.
+ */
+export const persistTripsToSupabase = async (options?: {
+  enabled?: boolean;
+}): Promise<boolean> => {
+  if (getDataProviderKind() !== 'supabase') return false;
+  if (!navigator.onLine) return false;
+  const session = getSession();
+  const token = getStoredToken();
+  if (!session?.uid || !token || !isUuid(session.uid)) return false;
+
+  const enabled =
+    options?.enabled !== undefined
+      ? options.enabled
+      : !!settingsStore.state.tripsEnabled;
+
+  schedulePreferencesPush({ tripsEnabled: enabled });
   return flushPreferencesPush();
 };
 

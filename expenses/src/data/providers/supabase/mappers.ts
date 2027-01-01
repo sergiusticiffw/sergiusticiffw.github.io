@@ -6,6 +6,11 @@ import type {
   UserProfile,
 } from '../../types';
 import type { TagCatalog } from '../../../tags/catalog';
+import {
+  LOCATION_FIELD,
+  locationText,
+  parseLocation,
+} from '../../../features/location/model';
 
 const first = (value: unknown): unknown => {
   const entry = Array.isArray(value) ? value[0] : value;
@@ -38,6 +43,12 @@ export const transactionRowFromBody = (
 ) => {
   const type = asText(body.type || 'transaction');
   const encrypted = readEncryptedPayload(body);
+  const hasLocationField =
+    body[LOCATION_FIELD] !== undefined ||
+    body.location !== undefined ||
+    body.loc !== undefined;
+  const rawLocation = first(body[LOCATION_FIELD]) ?? body.location ?? body.loc;
+  const locText = encrypted ? '' : locationText(rawLocation);
   const row: Record<string, unknown> = {
     user_id: userId,
     type,
@@ -53,12 +64,18 @@ export const transactionRowFromBody = (
     encrypted_payload: encrypted,
     updated_at: new Date().toISOString(),
   };
+  if (encrypted) {
+    row.location = null;
+  } else if (hasLocationField) {
+    row.location = locText || null;
+  }
   if (resolvedId) row.id = resolvedId;
   return row;
 };
 
 export const transactionFromRow = (row: any): TransactionOrIncomeItem => {
   const dt = asText(row.date);
+  const loc = parseLocation(row.location ?? row.loc);
   return {
     id: String(row.id),
     type: asText(row.type || 'transaction'),
@@ -71,6 +88,7 @@ export const transactionFromRow = (row: any): TransactionOrIncomeItem => {
       : dt
         ? new Date(dt).getTime()
         : Date.now(),
+    ...(loc ? { loc } : {}),
     ...(row.updated_at ? { upd: String(row.updated_at) } : {}),
     ...(row.encrypted_payload
       ? { encrypted_payload: row.encrypted_payload }
@@ -218,6 +236,8 @@ export const profileFromRow = (row: any): UserProfile => ({
     row.preferences && typeof row.preferences === 'object'
       ? row.preferences
       : undefined,
+  trips: typeof row.trips === 'string' ? row.trips : null,
+  home_country: typeof row.home_country === 'string' ? row.home_country : null,
   raw: row,
 });
 
@@ -238,5 +258,7 @@ export const profileUpdateFromPatch = (patch: ProfilePatch) => {
   if (patch.tag_mode !== undefined) update.tag_mode = patch.tag_mode;
   if (patch.custom_tags !== undefined) update.custom_tags = patch.custom_tags;
   if (patch.preferences !== undefined) update.preferences = patch.preferences;
+  if (patch.trips !== undefined) update.trips = patch.trips;
+  if (patch.home_country !== undefined) update.home_country = patch.home_country;
   return update;
 };

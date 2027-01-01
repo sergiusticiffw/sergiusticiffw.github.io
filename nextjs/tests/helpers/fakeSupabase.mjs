@@ -65,6 +65,7 @@ export const daysAgo = (count) => {
 /** One account with every optional feature on. `label` marks its descriptions. */
 export function accountFixture(uid, label, { count = 1500, amount = 10, profile = {} } = {}) {
   const categories = ['1', '2', '3']
+  const tripId = `trip-${label}`
   const transactions = Array.from({ length: count }, (_, i) => ({
     id: `${label}-${i}`,
     user_id: uid,
@@ -73,6 +74,10 @@ export function accountFixture(uid, label, { count = 1500, amount = 10, profile 
     date: daysAgo(Math.floor(i / 4)),
     description: `${label} ${i % 5 === 0 ? '#lunch' : 'kaufland'} ${i % 11}`,
     category: i % 40 === 0 ? null : categories[i % 3],
+    location:
+      i % 40 !== 0 && i < 12
+        ? { cc: 'RO', city: 'Bucharest', trip: tripId, lat: 44.4268, lng: 26.1025 }
+        : null,
     encrypted_payload: null,
     created_at: `${daysAgo(Math.floor(i / 4))}T10:00:00Z`,
   }))
@@ -105,7 +110,23 @@ export function accountFixture(uid, label, { count = 1500, amount = 10, profile 
       integration_profile: [
         {
           currency: 'MDL', encryption_status: 'off', tag_mode: 'default', custom_tags: {},
-          loans_enabled: true, goals_enabled: true, net_worth_enabled: true, share_descriptions: true,
+          loans_enabled: true, goals_enabled: true, net_worth_enabled: true, trips_enabled: true,
+          share_descriptions: true, share_location: true,
+          home_country: 'MD',
+          trips: JSON.stringify({
+            v: 1,
+            trips: [
+              {
+                id: tripId,
+                name: 'Romania 2026',
+                countries: ['RO'],
+                start: daysAgo(5),
+                end: daysAgo(0),
+                budget: 500,
+                updated: 1,
+              },
+            ],
+          }),
           emergency_fund: {
             targetMonths: 6,
             contributions: [{ id: 'c1', amount: 5000, month: daysAgo(40).slice(0, 7), createdAt: '2026-01-01T00:00:00Z' }],

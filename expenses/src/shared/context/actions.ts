@@ -3,11 +3,8 @@ import { clearExpensesDB } from '@shared/utils/indexedDB';
 import { hydrateSettings } from '@stores/settingsStore';
 import { clearChatSession } from '../../ai/chatSession';
 import { clearAiLocalData } from '../../ai/storage';
-import {
-  applyLoginStatus,
-  resetEncryptionState,
-} from '../../crypto/encryptionState';
 import { resetTagsOnLogout } from '../../tags/catalog';
+import { resetTripsOnLogout } from '../../features/trips/model';
 import {
   clearUnlockOnLogout,
   markUnlocked,
@@ -36,7 +33,6 @@ const persistSession = (dispatch: any, data: AuthSession) => {
   };
   dispatch({ type: 'LOGIN_SUCCESS', payload: stored });
   localStorage.setItem('currentUser', JSON.stringify(stored));
-  applyLoginStatus(data.current_user.encryption_status);
   if (data.current_user.currency) {
     hydrateSettings({ currency: data.current_user.currency });
   }
@@ -138,8 +134,8 @@ export const logout = async (dispatch: any, dataDispatch: any) => {
   localStorage.removeItem('token');
   dispatch({ type: 'LOGOUT' });
   dataDispatch({ type: 'REMOVE_DATA' });
-  resetEncryptionState();
   resetTagsOnLogout();
+  resetTripsOnLogout();
   // Keep expenses.dataProvider preference so next login uses the same backend.
   resetProviders();
   clearChatSession();

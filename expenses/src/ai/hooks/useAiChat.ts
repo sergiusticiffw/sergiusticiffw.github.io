@@ -10,8 +10,10 @@ import {
   useLoansEnabled,
   useNetWorthEnabled,
   useSettingsCurrency,
+  useTripsEnabled,
 } from '@stores/settingsStore';
 import { useEmergencyFund } from '@features/goals/store';
+import { useTrips } from '@features/trips/store';
 import { computeLoanLiabilities } from '@features/netWorth/loanLiabilities';
 import { buildNetWorth } from '@features/netWorth/model';
 import {
@@ -60,7 +62,7 @@ import {
 } from '../aiPreferences';
 import { buildChatSystemInstruction, splitFollowUps } from '../prompts';
 import { recordAiQuestion } from '../sessionStats';
-import { getAiLanguage, getShareDescriptions } from '../storage';
+import { getAiLanguage, getShareDescriptions, getShareLocation } from '../storage';
 import { getToolDeclarations } from '../tools/definitions';
 import { TOOL_LABELS, executeTool } from '../tools/executors';
 import { summarizeToolResult } from '../tools/expenseTools';
@@ -72,6 +74,7 @@ import {
 } from '../tools/familyTools';
 import { formatGoalsSummary } from '../tools/goalTools';
 import { formatNetWorthSummary } from '../tools/netWorthTools';
+import { formatTripsSummary } from '../tools/tripTools';
 
 const newId = () => `${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -193,6 +196,8 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
   const loansEnabled = useLoansEnabled();
   const emergencyFund = useEmergencyFund();
   const netWorthEnabled = useNetWorthEnabled();
+  const tripsEnabled = useTripsEnabled();
+  const { trips, home: homeCountry } = useTrips();
   const netWorthAssets = useNetWorthAssets();
   const includeFutureInterest = useIncludeFutureInterest();
   const [messages, setMessages] = useState<ChatMessage[]>(chatSession.messages);
@@ -209,6 +214,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
   } | null>(null);
 
   const shareDescriptions = getShareDescriptions();
+  const shareLocation = tripsEnabled && getShareLocation();
   const items = useMemo(() => getAiItems(raw || []), [raw]);
   const loanContext = useMemo(
     () =>
@@ -259,11 +265,17 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
         loansLoaded,
       })}`;
     }
+    if (shareLocation) {
+      text = `${text}\n\n${formatTripsSummary(trips, items, homeCountry || undefined)}`;
+    }
     return text;
   }, [
     items,
     currency,
     shareDescriptions,
+    shareLocation,
+    trips,
+    homeCountry,
     loansEnabled,
     loanContext.summary,
     goalsEnabled,
@@ -397,6 +409,8 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
           goalsEnabled,
           hasFamily: !!family,
           netWorthEnabled: !!netWorth,
+          tripsEnabled,
+          shareLocation,
         });
         const systemInstruction = {
           parts: [
@@ -422,6 +436,10 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
           netWorthEnabled: !!netWorth,
           netWorth,
           loansLoaded,
+          tripsEnabled,
+          shareLocation,
+          trips: shareLocation ? trips : [],
+          homeCountry: shareLocation ? homeCountry || '' : '',
         };
 
         // One streamed model call. The slow-request offer and the stream

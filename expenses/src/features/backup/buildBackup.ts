@@ -46,6 +46,8 @@ export interface BackupProfile {
   gemini_api_key?: string;
   /** OpenRouter Free key (local / Supabase column). */
   openrouter_api_key?: string;
+  trips?: string;
+  home_country?: string;
 }
 
 export interface ExpensesBackupSnapshot {
@@ -137,6 +139,8 @@ const loadProfile = async (
   let currency: string | undefined;
   let gemini = (getStoredApiKey() || '').trim();
   let openrouter = (getStoredOpenrouterApiKey() || '').trim();
+  let trips = '';
+  let homeCountry = '';
   if (apiClient) {
     try {
       const result = await apiClient.getProfile(uid);
@@ -154,6 +158,10 @@ const loadProfile = async (
         if (serverKey) gemini = serverKey;
         const serverOr = (p.openrouter_api_key || '').trim();
         if (serverOr) openrouter = serverOr;
+        if (typeof p.trips === 'string' && p.trips.trim()) trips = p.trips.trim();
+        if (typeof p.home_country === 'string' && p.home_country.trim()) {
+          homeCountry = p.home_country.trim();
+        }
       }
     } catch {
       // fall through to local + explicit key fetch
@@ -191,6 +199,8 @@ const loadProfile = async (
     custom_tags: customTags,
     ...(gemini ? { gemini_api_key: gemini } : {}),
     ...(openrouter ? { openrouter_api_key: openrouter } : {}),
+    ...(trips ? { trips } : {}),
+    ...(homeCountry ? { home_country: homeCountry } : {}),
   };
 };
 

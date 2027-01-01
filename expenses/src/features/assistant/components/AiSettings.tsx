@@ -48,9 +48,12 @@ import {
 import {
   getAiLanguage,
   getShareDescriptions,
+  getShareLocation,
   setAiLanguage,
   setShareDescriptions,
+  setShareLocation,
 } from '../../../ai/storage';
+import { useTripsEnabled } from '@stores/settingsStore';
 
 const fieldClass =
   'w-full py-3 px-4 bg-app-surface border border-app-subtle rounded-lg text-app-primary text-sm font-normal transition-all outline-none focus:border-[var(--color-app-accent)]/50 focus:bg-[var(--color-app-accent)]/5';
@@ -542,7 +545,9 @@ const UsageSection = () => {
 
 const PreferencesSection = () => {
   const { t } = useLocalization();
+  const tripsEnabled = useTripsEnabled();
   const [share, setShare] = useState(getShareDescriptions);
+  const [shareLoc, setShareLoc] = useState(getShareLocation);
   const [language, setLanguage] = useState(getAiLanguage);
   const [prefs, setPrefs] = useState<AiBehaviorPreferences>(getAiPreferences);
   const [debug, setDebug] = useState(isAiDebugEnabled);
@@ -609,6 +614,30 @@ const PreferencesSection = () => {
       <p className="m-0 text-xs leading-relaxed text-app-muted">
         {t('profile.aiShareHint')}
       </p>
+
+      {tripsEnabled && (
+        <>
+          <div className="flex items-center justify-between gap-3">
+            <span
+              id="ai-share-location-label"
+              className="text-sm text-app-secondary"
+            >
+              {t('profile.aiShareLocation')}
+            </span>
+            <Switch
+              checked={shareLoc}
+              aria-labelledby="ai-share-location-label"
+              onCheckedChange={(checked) => {
+                setShareLocation(checked);
+                setShareLoc(checked);
+              }}
+            />
+          </div>
+          <p className="m-0 text-xs leading-relaxed text-app-muted">
+            {t('profile.aiShareLocationHint')}
+          </p>
+        </>
+      )}
 
       <div className="flex items-center justify-between gap-3">
         <span id="ai-debug-label" className="text-sm text-app-secondary">

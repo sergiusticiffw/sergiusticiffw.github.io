@@ -50,8 +50,16 @@ import {
   netWorthToolExecutors,
   type NetWorthToolContext,
 } from './netWorthTools';
+import {
+  TRIP_TOOL_LABELS,
+  matchesCountryFilter,
+  resolveTripIds,
+  tripToolExecutors,
+  type TripToolContext,
+} from './tripTools';
+import { countryName } from '@features/location/geo';
 
-export interface ToolContext extends NetWorthToolContext {
+export interface ToolContext extends NetWorthToolContext, TripToolContext {
   items: AiItem[];
   shareDescriptions: boolean;
   loans: AiLoanSnapshot[];
@@ -77,7 +85,11 @@ const endOf = (value?: string) => (value && value.length === 7 ? `${value}-31` :
 const normalizeTagArg = (tag: unknown) =>
   normalizeText(String(tag ?? '').replace(/^#+/, ''));
 
-const applyFilters = (items: AiItem[], args: Args): AiItem[] => {
+const applyFilters = (
+  items: AiItem[],
+  args: Args,
+  ctx?: Pick<ToolContext, 'tripsEnabled' | 'shareLocation' | 'trips'>
+): AiItem[] => {
   const kind = args.kind || 'expense';
   const from = startOf(args.from);
   const to = endOf(args.to);
@@ -91,6 +103,13 @@ const applyFilters = (items: AiItem[], args: Args): AiItem[] => {
   const onlyRefunds = args.onlyRefunds === true;
   const min = typeof args.minAmount === 'number' ? args.minAmount : null;
   const max = typeof args.maxAmount === 'number' ? args.maxAmount : null;
+  const allowPlaces = !!(ctx?.tripsEnabled && ctx?.shareLocation);
+  const tripQuery = allowPlaces && args.trip ? String(args.trip).trim() : '';
+  const tripIds = tripQuery ? resolveTripIds(ctx?.trips || [], tripQuery) : null;
+  const countryQuery =
+    allowPlaces && args.country ? String(args.country).trim() : '';
+  const cityQuery =
+    allowPlaces && args.city ? normalizeText(String(args.city)) : '';
 
   return items.filter((i) => {
     if (kind !== 'all' && i.kind !== kind) return false;
@@ -105,6 +124,17 @@ const applyFilters = (items: AiItem[], args: Args): AiItem[] => {
     if (onlyRefunds && !(i.amount < 0)) return false;
     if (min !== null && i.amount < min) return false;
     if (max !== null && i.amount > max) return false;
+    if (tripQuery) {
+      if (!i.tripId || (!tripIds?.has(i.tripId) && normalizeText(i.tripId) !== normalizeText(tripQuery))) {
+        return false;
+      }
+    }
+    if (countryQuery && !matchesCountryFilter(i.country, countryQuery)) {
+      return false;
+    }
+    if (cityQuery && (!i.city || !normalizeText(i.city).includes(cityQuery))) {
+      return false;
+    }
     return true;
   });
 };
@@ -117,8 +147,16 @@ const formatLabeledRow = (i: AiItem, share: boolean) =>
   [i.date, round(i.amount), i.kind === 'income' ? 'income' : categoryLabel(i.cat), visibleDescription(i.desc, share)]
     .join('|');
 
-const queryTransactions = ({ items, shareDescriptions }: ToolContext, args: Args) => {
-  const matched = applyFilters(items, args);
+const queryTransactions = (ctx: ToolContext, args: Args) => {
+  const { items, shareDescriptions } = ctx;
+  const allowPlaces = !!(ctx.tripsEnabled && ctx.shareLocation);
+  if (!allowPlaces && (args.trip || args.country || args.city)) {
+    return {
+      error:
+        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+    };
+  }
+  const matched = applyFilters(items, args, ctx);
   const limit = clampLimit(args.limit, AI_LIMITS.toolRowsDefault, AI_LIMITS.toolRowsMax);
   const rawOffset = Math.floor(Number(args.offset));
   const offset = Number.isFinite(rawOffset) && rawOffset > 0 ? rawOffset : 0;
@@ -148,7 +186,11 @@ const queryTransactions = ({ items, shareDescriptions }: ToolContext, args: Args
   };
 };
 
-const groupKeys = (item: AiItem, groupBy: string): string[] => {
+const groupKeys = (
+  item: AiItem,
+  groupBy: string,
+  tripNameById: Map<string, string>
+): string[] => {
   switch (groupBy) {
     case 'year':
       return [item.date.slice(0, 4)];
@@ -164,20 +206,57 @@ const groupKeys = (item: AiItem, groupBy: string): string[] => {
       return [WEEKDAYS[new Date(`${item.date}T12:00:00`).getDay()]];
     case 'day':
       return [item.date];
+    case 'country':
+      return [
+        item.country
+          ? `${item.country}=${countryName(item.country, 'en')}`
+          : '(no country)',
+      ];
+    case 'city':
+      return [
+        item.city
+          ? item.country
+            ? `${item.city} (${item.country})`
+            : item.city
+          : '(no city)',
+      ];
+    case 'trip':
+      return [
+        item.tripId
+          ? tripNameById.get(item.tripId) || item.tripId
+          : '(no trip)',
+      ];
     default:
       return [item.month];
   }
 };
 
-const aggregate = ({ items, shareDescriptions }: ToolContext, args: Args) => {
+const aggregate = (ctx: ToolContext, args: Args) => {
+  const { items, shareDescriptions } = ctx;
   const groupBy = String(args.groupBy || 'month');
+  const allowPlaces = !!(ctx.tripsEnabled && ctx.shareLocation);
+  if (
+    !allowPlaces &&
+    (groupBy === 'country' ||
+      groupBy === 'city' ||
+      groupBy === 'trip' ||
+      args.trip ||
+      args.country ||
+      args.city)
+  ) {
+    return {
+      error:
+        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+    };
+  }
   if (groupBy === 'description' && !shareDescriptions) {
     return { error: 'The user disabled sharing descriptions. Use hashtag or category instead.' };
   }
-  const matched = applyFilters(items, args);
+  const matched = applyFilters(items, args, ctx);
+  const tripNameById = new Map((ctx.trips || []).map((t) => [t.id, t.name]));
   const groups = new Map<string, { total: number; count: number }>();
   for (const item of matched) {
-    for (const key of groupKeys(item, groupBy)) {
+    for (const key of groupKeys(item, groupBy, tripNameById)) {
       const group = groups.get(key) || { total: 0, count: 0 };
       group.total += item.amount;
       group.count++;
@@ -559,6 +638,7 @@ const executors: Record<
   ...loanToolExecutors,
   ...goalToolExecutors,
   ...netWorthToolExecutors,
+  ...tripToolExecutors,
   ...familyToolExecutors,
 };
 
@@ -592,5 +672,6 @@ export const TOOL_LABELS: Record<string, string> = {
   ...LOAN_TOOL_LABELS,
   ...GOAL_TOOL_LABELS,
   ...NET_WORTH_TOOL_LABELS,
+  ...TRIP_TOOL_LABELS,
   ...FAMILY_TOOL_LABELS,
 };

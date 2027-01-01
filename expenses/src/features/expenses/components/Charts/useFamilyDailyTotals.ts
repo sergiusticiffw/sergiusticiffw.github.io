@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useApiClient } from '@shared/hooks/useApiClient';
-import { useEncryptionState } from '../../../../crypto/encryptionState';
 import {
   getDataProviderKind,
   getHouseholdCached,
@@ -105,8 +104,7 @@ export const useFamilyDailyTotals = (
   selectedTag = ''
 ): UseFamilyDailyTotalsResult => {
   const api = useApiClient();
-  const encryption = useEncryptionState();
-  const encryptionOn = encryption.status === 'on';
+  const encryptionOn = false;
   const tag = selectedTag.replace(/^#/, '').trim().toLowerCase();
 
   const cacheKey = monthKey

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   formatDate,
   formatMoney,
@@ -12,16 +12,24 @@ import { INCOME_TAG_KEY, activeTags } from '../../../tags/catalog';
 import { useTagCatalog } from '../../../tags/store';
 import useSwipeActions from '@shared/hooks/useSwipeActions';
 import ItemSyncIndicator from '@shared/components/Common/ItemSyncIndicator';
+import VaulDrawer from '@shared/components/VaulDrawer';
 import { isDesktopLayout } from '@shared/utils/isDesktopLayout';
 import { localTodayString } from '@shared/utils/localDate';
 import { CategoryIcon, cn } from '@shared/ui';
+import { useTripsEnabled } from '@stores/settingsStore';
+import { hasCoordinates, type ItemLocation } from '@features/location/model';
+import { countryName } from '@features/location/geo';
 import {
   FiEdit2,
   FiTrash2,
   FiMove,
   FiArrowUp,
   FiArrowDown,
+  FiMapPin,
+  FiExternalLink,
 } from 'react-icons/fi';
+
+const PlaceMap = lazy(() => import('@features/location/PlaceMap'));
 
 export interface TransactionRow {
   id: string;
@@ -30,6 +38,7 @@ export interface TransactionRow {
   cat?: string;
   dt: string;
   simulated?: boolean;
+  loc?: ItemLocation;
 }
 
 export interface TransactionsListProps {
@@ -75,7 +84,9 @@ function TransactionsList({
     useState<SortDirection>(initialSortDirection);
   const { language, t } = useLocalization();
   const catalog = useTagCatalog();
+  const tripsEnabled = useTripsEnabled();
   const isDesktop = isDesktopLayout();
+  const [mapTx, setMapTx] = useState<TransactionRow | null>(null);
   // Keep internal sort state aligned with prop-driven defaults (optional).
   useEffect(() => {
     setSortField(initialSortField);
@@ -333,6 +344,21 @@ function TransactionsList({
                 )}
                 {formatMoney(transaction.sum)}
               </span>
+              {tripsEnabled && hasCoordinates(transaction.loc) && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setMapTx(transaction);
+                  }}
+                  title={t('location.viewOnMap')}
+                  aria-label={t('location.viewOnMap')}
+                  className="ml-0.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-md border-0 bg-transparent text-[var(--color-app-accent)] opacity-80 transition-opacity hover:bg-white/[0.08] hover:opacity-100"
+                >
+                  <FiMapPin className="h-3.5 w-3.5" aria-hidden />
+                </button>
+              )}
               {isPending && <ItemSyncIndicator status="pending" />}
             </div>
           </div>
@@ -429,6 +455,64 @@ function TransactionsList({
           </div>
         </div>
       ))}
+
+      <VaulDrawer
+        show={!!mapTx}
+        onClose={() => setMapTx(null)}
+        title={t('location.placeTitle')}
+      >
+        {mapTx && hasCoordinates(mapTx.loc) && (
+          <div className="flex flex-col gap-3">
+            <Suspense
+              fallback={
+                <div className="h-[260px] w-full animate-pulse rounded-xl bg-white/[0.05]" />
+              }
+            >
+              <PlaceMap
+                lat={mapTx.loc!.lat as number}
+                lng={mapTx.loc!.lng as number}
+                acc={mapTx.loc!.acc}
+              />
+            </Suspense>
+
+            <div className="flex items-start justify-between gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3.5 py-3">
+              <div className="min-w-0 flex-1">
+                {(mapTx.loc?.city || mapTx.loc?.cc) && (
+                  <div className="text-sm font-semibold text-app-primary">
+                    {[
+                      mapTx.loc.city,
+                      mapTx.loc.cc ? countryName(mapTx.loc.cc, language) : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', ')}
+                  </div>
+                )}
+                {mapTx.dsc && (
+                  <div className="mt-0.5 truncate text-xs text-app-secondary">
+                    {mapTx.dsc}
+                  </div>
+                )}
+                <div className="mt-1 text-xs text-app-muted">
+                  {formatDate(mapTx.dt, { weekday: true })}
+                </div>
+              </div>
+              <div className="shrink-0 text-sm font-bold tabular-nums text-app-primary">
+                {formatMoney(mapTx.sum)}
+              </div>
+            </div>
+
+            <a
+              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${mapTx.loc!.lat},${mapTx.loc!.lng}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-white/[0.05] px-4 py-2.5 text-sm font-medium text-app-primary no-underline transition-colors hover:bg-white/[0.1]"
+            >
+              <FiExternalLink className="h-4 w-4 text-[var(--color-app-accent)]" aria-hidden />
+              <span>{t('location.openGoogleMaps')}</span>
+            </a>
+          </div>
+        )}
+      </VaulDrawer>
     </div>
   );
 }

@@ -44,6 +44,16 @@ export const setShareDescriptions = (value: boolean) => {
     .catch(() => undefined);
 };
 
+export const getShareLocation = (): boolean =>
+  localStorage.getItem(AI_STORAGE_KEYS.shareLocation) === 'true';
+
+export const setShareLocation = (value: boolean) => {
+  localStorage.setItem(AI_STORAGE_KEYS.shareLocation, String(value));
+  void import('../features/profile/preferencesSync')
+    .then((m) => m.schedulePreferencesPush({ aiShareLocation: value }))
+    .catch(() => undefined);
+};
+
 export const getAiLanguage = (): string => {
   const value = localStorage.getItem(AI_STORAGE_KEYS.language);
   return value && (AI_LANGUAGES as readonly string[]).includes(value)

@@ -13,6 +13,8 @@ import {
   setNetWorthEnabled,
   useLoansEnabled,
   setLoansEnabled,
+  useTripsEnabled,
+  setTripsEnabled,
   useOnboardingComplete,
   setOnboardingComplete,
 } from '@stores/settingsStore';
@@ -29,6 +31,7 @@ import {
   FiShield,
   FiPieChart,
   FiCreditCard,
+  FiCompass,
   FiDatabase,
   FiDownload,
   FiUpload,
@@ -44,7 +47,7 @@ import { Switch } from '@shared/ui';
 import AiSettings from '@features/assistant/components/AiSettings';
 import TagSettings from '../../../features/profile/TagSettings';
 import FamilySettings from '../../../features/profile/FamilySettings';
-import PrivacySettings from '../../../features/privacy/PrivacySettings';
+import LocationSettings from '../../../features/profile/LocationSettings';
 import BiometricSettings from '../../../features/privacy/BiometricSettings';
 import {
   displayNameFromHousehold,
@@ -77,6 +80,7 @@ import {
   persistLanguageToSupabase,
   persistLoansToSupabase,
   persistNetWorthToSupabase,
+  persistTripsToSupabase,
 } from '../../../features/profile/preferencesSync';
 import {
   buildBackupSnapshot,
@@ -114,11 +118,13 @@ const Profile = () => {
   const goalsEnabled = useGoalsEnabled();
   const netWorthEnabled = useNetWorthEnabled();
   const loansEnabled = useLoansEnabled();
+  const tripsEnabled = useTripsEnabled();
   const onboardingComplete = useOnboardingComplete();
   const apiClient = useApiClient();
   const [goalsSyncing, setGoalsSyncing] = useState(false);
   const [netWorthSyncing, setNetWorthSyncing] = useState(false);
   const [loansSyncing, setLoansSyncing] = useState(false);
+  const [tripsSyncing, setTripsSyncing] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupList, setBackupList] = useState<DriveBackupListItem[]>([]);
   const [backupListLoading, setBackupListLoading] = useState(false);
@@ -238,6 +244,32 @@ const Profile = () => {
       showNotification(t('goals.syncError'), notificationType.ERROR);
     } finally {
       setLoansSyncing(false);
+    }
+  };
+
+  const handleTripsEnabledChange = async (checked: boolean) => {
+    setTripsEnabled(checked);
+
+    if (!navigator.onLine) {
+      showNotification(t('goals.savedOffline'), notificationType.SUCCESS);
+      return;
+    }
+    if (getDataProviderKind() !== 'supabase') {
+      showNotification(t('goals.localOnly'), notificationType.SUCCESS);
+      return;
+    }
+
+    setTripsSyncing(true);
+    try {
+      const ok = await persistTripsToSupabase({ enabled: checked });
+      showNotification(
+        ok ? t('notification.profileUpdated') : t('goals.syncErrorDrive'),
+        ok ? notificationType.SUCCESS : notificationType.ERROR
+      );
+    } catch {
+      showNotification(t('goals.syncError'), notificationType.ERROR);
+    } finally {
+      setTripsSyncing(false);
     }
   };
 
@@ -1024,7 +1056,7 @@ const Profile = () => {
             </div>
           </div>
 
-          <div className="pt-4">
+          <div className="py-4 border-b border-white/[0.06]">
             <div className="flex items-center justify-between gap-3">
               <button
                 type="button"
@@ -1065,7 +1097,50 @@ const Profile = () => {
               />
             </div>
           </div>
+
+          <div className="pt-4">
+            <div className="flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={!tripsEnabled}
+                onClick={() => navigate({ to: '/expenses/trips' })}
+                title={tripsEnabled ? t('profile.tripsOpen') : undefined}
+                className={`${featureRowClass} ${tripsEnabled ? 'cursor-pointer' : 'cursor-default'}`}
+              >
+                <FiCompass
+                  className="self-start mt-0.5 shrink-0 text-app-muted"
+                  size={15}
+                  aria-hidden
+                />
+                <span className="min-w-0 flex-1">
+                  <span
+                    id="trips-enabled-label"
+                    className="block text-body text-app-secondary"
+                  >
+                    {t('profile.tripsEnable')}
+                  </span>
+                  <span className="block mt-1 text-xs text-app-muted">
+                    {t('profile.tripsEnableHint')}
+                  </span>
+                </span>
+                {tripsEnabled && (
+                  <FiChevronRight
+                    className="shrink-0 text-app-muted group-hover:text-app-primary"
+                    size={16}
+                    aria-hidden
+                  />
+                )}
+              </button>
+              <Switch
+                checked={tripsEnabled}
+                onCheckedChange={handleTripsEnabledChange}
+                disabled={tripsSyncing}
+                aria-labelledby="trips-enabled-label"
+              />
+            </div>
+          </div>
         </div>
+        {tripsEnabled && <LocationSettings />}
         </section>
 
         <section className="flex flex-col gap-4 md:gap-3.5">
@@ -1076,8 +1151,6 @@ const Profile = () => {
           userId={String(userDetails?.current_user?.uid ?? '')}
           displayName={String(userDetails?.current_user?.name ?? '')}
         />
-
-        <PrivacySettings />
 
         {/* Logout Button */}
         <button

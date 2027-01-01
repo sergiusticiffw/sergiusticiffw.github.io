@@ -3,12 +3,16 @@ import { useLocalization } from '@shared/context/localization';
 import { useExpenseData } from '@stores/expenseStore';
 import {
   FiCalendar,
+  FiCompass,
   FiFilter,
   FiGrid,
   FiSearch,
   FiTag,
   FiX,
 } from 'react-icons/fi';
+import { useTripsEnabled } from '@stores/settingsStore';
+import { visibleTrips } from '@features/trips/model';
+import { useTrips } from '@features/trips/store';
 import {
   getSuggestionTranslationKey,
   extractHashtags,
@@ -31,11 +35,13 @@ interface TransactionFiltersProps {
   searchValue: string;
   categoryValue: string;
   selectedTag: string;
+  tripValue?: string;
   dateRange: DateRangeValue;
   categories: Array<{ value: string; label: string }>;
   onSearchChange: (value: string) => void;
   onCategoryChange: (value: string) => void;
   onTagChange: (value: string) => void;
+  onTripChange?: (value: string) => void;
   onDateRangeChange: (value: DateRangeValue) => void;
   onClearFilters: () => void;
   onFilterPanelOpenChange?: (open: boolean) => void;
@@ -78,10 +84,12 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   searchValue,
   categoryValue,
   selectedTag,
+  tripValue = '',
   categories,
   onSearchChange,
   onCategoryChange,
   onTagChange,
+  onTripChange,
   dateRange,
   onDateRangeChange,
   onClearFilters,
@@ -91,6 +99,16 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
   const { t, language } = useLocalization();
   const { data } = useExpenseData();
   const catalog = useTagCatalog();
+  const tripsEnabled = useTripsEnabled();
+  const { trips: rawTrips } = useTrips();
+  const trips = useMemo(
+    () => (tripsEnabled ? visibleTrips(rawTrips) : []),
+    [tripsEnabled, rawTrips]
+  );
+  const selectedTripLabel = useMemo(
+    () => (tripValue ? trips.find((tr) => tr.id === tripValue)?.name ?? '' : ''),
+    [tripValue, trips]
+  );
   const [sheetOpen, setSheetOpen] = useState(false);
   const [tagsExpanded, setTagsExpanded] = useState(false);
   const [monthsExpanded, setMonthsExpanded] = useState(false);
@@ -149,13 +167,20 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
 
   useEffect(() => {
     setMonthsExpanded(false);
-  }, [searchValue, categoryValue, selectedTag, dateRange]);
+  }, [searchValue, categoryValue, selectedTag, tripValue, dateRange]);
 
   const hasDateRange = !!(dateRange?.start && dateRange?.end);
   const sheetFilterCount =
-    (categoryValue ? 1 : 0) + (selectedTag ? 1 : 0) + (hasDateRange ? 1 : 0);
+    (categoryValue ? 1 : 0) +
+    (selectedTag ? 1 : 0) +
+    (tripValue ? 1 : 0) +
+    (hasDateRange ? 1 : 0);
   const hasFilters =
-    !!searchValue || !!categoryValue || !!selectedTag || hasDateRange;
+    !!searchValue ||
+    !!categoryValue ||
+    !!selectedTag ||
+    !!tripValue ||
+    hasDateRange;
 
   const dateRangeLabel = useMemo(() => {
     if (!dateRange?.start || !dateRange?.end) return '';
@@ -407,7 +432,7 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
         ) : null}
       </div>
 
-      {(categoryValue || selectedTag || hasDateRange) && (
+      {(categoryValue || selectedTag || tripValue || hasDateRange) && (
         <div className="flex gap-2 overflow-x-auto pb-0.5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {categoryValue ? (
             <div className={pillChip}>
@@ -445,6 +470,27 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
                 type="button"
                 className="shrink-0 opacity-80 bg-transparent border-0 p-0 text-inherit cursor-pointer"
                 onClick={() => onTagChange('')}
+                aria-label={t('common.clear')}
+              >
+                <FiX />
+              </button>
+            </div>
+          ) : null}
+          {tripValue && selectedTripLabel && onTripChange ? (
+            <div className={pillChip}>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1.5 min-w-0 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => setOpen(true)}
+                aria-label={selectedTripLabel}
+              >
+                <FiCompass className="opacity-80 shrink-0" aria-hidden />
+                <span className="truncate max-w-[140px]">{selectedTripLabel}</span>
+              </button>
+              <button
+                type="button"
+                className="shrink-0 opacity-80 bg-transparent border-0 p-0 text-inherit cursor-pointer"
+                onClick={() => onTripChange('')}
                 aria-label={t('common.clear')}
               >
                 <FiX />
@@ -594,6 +640,45 @@ const TransactionFilters: React.FC<TransactionFiltersProps> = ({
                     : t('filters.showMoreTags')}
                 </button>
               ) : null}
+            </section>
+          )}
+
+          {tripsEnabled && trips.length > 0 && onTripChange && (
+            <section className="flex flex-col gap-3">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-widest text-app-muted [&_svg]:size-3.5 [&_svg]:text-[var(--color-app-accent)]">
+                <FiCompass aria-hidden />
+                {t('trips.title')}
+              </div>
+              <div className="flex gap-2 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onTripChange('');
+                    setOpen(false);
+                  }}
+                  className={!tripValue ? chipActive : chipInactive}
+                  aria-pressed={!tripValue}
+                >
+                  {t('filters.all')}
+                </button>
+                {trips.map((trip) => {
+                  const isSelected = tripValue === trip.id;
+                  return (
+                    <button
+                      key={trip.id}
+                      type="button"
+                      onClick={() => {
+                        onTripChange(isSelected ? '' : trip.id);
+                        setOpen(false);
+                      }}
+                      className={isSelected ? chipActive : chipInactive}
+                      aria-pressed={isSelected}
+                    >
+                      {trip.name}
+                    </button>
+                  );
+                })}
+              </div>
             </section>
           )}
 

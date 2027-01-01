@@ -14,11 +14,6 @@ import {
 } from '@shared/utils/indexedDB';
 import { processDataSync } from '@shared/utils/utils';
 import { logger } from '@shared/utils/logger';
-import {
-  isMigrationActive,
-  refreshStatus,
-} from '../../crypto/encryptionState';
-import { encodeNodeBody } from '../../crypto/nodeCodec';
 import { getDataProvider } from '../../data';
 import type { DataProvider, WriteResult } from '../../data';
 
@@ -88,18 +83,7 @@ async function findLocalLoan(localId: string, url?: string) {
 
 async function encodeOutgoing(op: SyncOperation): Promise<unknown | null> {
   if (op.type === 'delete' || !op.data) return null;
-  const protectedEntity =
-    op.entityType === 'expense' ||
-    op.entityType === 'income' ||
-    op.entityType === 'loan' ||
-    op.entityType === 'payment';
-  if (!protectedEntity) return op.data;
-  const encoded = await encodeNodeBody(op.data);
-  if (encoded.kind === 'hold') {
-    logger.log(`Holding sync operation ${op.id}: ${encoded.reason}`);
-    return undefined;
-  }
-  return encoded.body;
+  return op.data;
 }
 
 async function runProviderOp(
@@ -268,11 +252,9 @@ export async function syncPendingOperations(
   token: string,
   dataDispatch?: any
 ): Promise<SyncResult> {
-  if (!isOnline() || isMigrationActive()) {
+  if (!isOnline()) {
     return { success: 0, failed: 0 };
   }
-
-  await refreshStatus(true);
 
   const cleanedCount = await cleanupInvalidSyncOperations();
   if (cleanedCount > 0) {

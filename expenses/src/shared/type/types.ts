@@ -1,3 +1,5 @@
+import type { ItemLocation } from '../../features/location/model';
+
 export interface TransactionOrIncomeItem {
   dt: string;
   id: string;
@@ -8,6 +10,8 @@ export interface TransactionOrIncomeItem {
   cr?: number; // Created timestamp for sorting
   /** Server `updated_at` (ISO). Used for incremental sync. */
   upd?: string;
+  /** Optional location & trip link. */
+  loc?: ItemLocation;
 }
 
 export interface Daily {
@@ -71,6 +75,7 @@ export interface DataItems {
   category?: string;
   textFilter?: string;
   selectedTag?: string;
+  tripFilter?: string;
   /** ISO date strings YYYY-MM-DD; when both set, filter transactions within [start, end] */
   dateRange?: { start: string; end: string } | null;
   totalsPerYearAndMonth?: DataStructure;
@@ -102,6 +107,7 @@ export type ExpenseAction =
       category?: string;
       textFilter?: string;
       selectedTag?: string;
+      tripFilter?: string;
       dateRange?: { start: string; end: string } | null;
     }
   | { type: 'REMOVE_DATA' }
@@ -228,4 +234,6 @@ export interface SettingsState {
   netWorthEnabled: boolean;
   /** Loans feature. Off by default. */
   loansEnabled: boolean;
+  /** Trips & Maps feature. Off by default. */
+  tripsEnabled: boolean;
 }

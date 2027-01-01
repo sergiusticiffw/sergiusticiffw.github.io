@@ -103,6 +103,7 @@ export const AI_STORAGE_KEYS = {
   apiKey: 'geminiApiKey',
   openrouterApiKey: 'openrouterApiKey',
   shareDescriptions: 'aiShareDescriptions',
+  shareLocation: 'aiShareLocation',
   usage: 'aiUsage',
   usageEvents: 'aiUsageEvents',
   language: 'aiLanguage',

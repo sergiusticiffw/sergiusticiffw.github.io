@@ -25,6 +25,7 @@ import {
 import { sanitizeMap, type TagCatalog, type TagMap } from '../../tags/catalog';
 import { setSettingsCurrency } from '../../stores/settingsStore';
 import { stableRowId } from '../../data/providers/supabase/stableId';
+import { locationText } from '../location/model';
 
 const BATCH = 200;
 
@@ -251,6 +252,14 @@ export async function importBackupToSupabase(
     typeof profile.currency === 'string' && profile.currency.trim()
       ? profile.currency.trim()
       : undefined;
+  const trips =
+    typeof profile.trips === 'string' && profile.trips.trim()
+      ? profile.trips.trim()
+      : '';
+  const homeCountry =
+    typeof profile.home_country === 'string' && profile.home_country.trim()
+      ? profile.home_country.trim()
+      : '';
 
   const { data: existingProfile } = await supabase
     .from('profiles')
@@ -285,6 +294,8 @@ export async function importBackupToSupabase(
       : {}),
     ...(gemini ? { gemini_api_key: gemini } : {}),
     ...(openrouter ? { openrouter_api_key: openrouter } : {}),
+    ...(trips ? { trips } : {}),
+    ...(homeCountry ? { home_country: homeCountry } : {}),
   };
 
   const { data: savedProfile, error: profileError } = await supabase
@@ -331,6 +342,17 @@ export async function importBackupToSupabase(
       fingerprint(type, row.dt, row.sum, row.dsc, row.cat, row.cr);
     if (!sourceKey) continue;
     const id = await stableRowId(userId, 'tx', sourceKey);
+    const encryptedPayload =
+      (row as { encrypted_payload?: string; payload?: string })
+        .encrypted_payload ||
+      (row as { payload?: string }).payload ||
+      null;
+    const loc = encryptedPayload
+      ? null
+      : locationText(
+          (row as { loc?: unknown; location?: unknown }).loc ??
+            (row as { location?: unknown }).location
+        ) || null;
     txRows.push({
       id,
       user_id: userId,
@@ -339,11 +361,8 @@ export async function importBackupToSupabase(
       date: asText(row.dt),
       description: asText(row.dsc),
       category: type === 'transaction' ? asText(row.cat) || null : null,
-      encrypted_payload:
-        (row as { encrypted_payload?: string; payload?: string })
-          .encrypted_payload ||
-        (row as { payload?: string }).payload ||
-        null,
+      location: loc,
+      encrypted_payload: encryptedPayload,
       ...(created ? { created_at: created } : {}),
       ...(updated ? { updated_at: updated } : {}),
     });

@@ -15,6 +15,12 @@ export interface AiItem {
   id?: string;
   /** When the row was recorded, in ms. */
   createdAt?: number;
+  /** ISO-2 country code (no GPS coordinates are ever exposed to AI). */
+  country?: string;
+  /** City name (no GPS coordinates are ever exposed to AI). */
+  city?: string;
+  /** Linked trip id. */
+  tripId?: string;
 }
 
 export const categoryLabel = (id: string) =>
@@ -48,6 +54,9 @@ export const getAiItems = (raw: TransactionOrIncomeItem[]): AiItem[] => {
         search: normalizeText(desc),
         id: item.id,
         createdAt: Number(item.cr) || undefined,
+        ...(item.loc?.cc ? { country: item.loc.cc } : {}),
+        ...(item.loc?.city ? { city: item.loc.city } : {}),
+        ...(item.loc?.trip ? { tripId: item.loc.trip } : {}),
       } as AiItem;
     })
     .filter((item) => item.date.length === 10)

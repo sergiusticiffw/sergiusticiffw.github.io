@@ -10,6 +10,14 @@ import { localTodayString } from '@shared/utils/localDate';
 import TagChips from '@shared/components/Common/TagChips';
 import { INCOME_TAG_KEY, activeTags } from '../../../../tags/catalog';
 import { useTagCatalog } from '../../../../tags/store';
+import { useTripsEnabled } from '@stores/settingsStore';
+import {
+  LOCATION_FIELD,
+  locationText,
+  type ItemLocation,
+} from '@features/location/model';
+import { useItemLocation } from '@features/location/useItemLocation';
+import { LocationField } from '@features/location/LocationField';
 
 interface IncomeFormProps {
   formType: 'add' | 'edit';
@@ -18,6 +26,7 @@ interface IncomeFormProps {
     field_amount: string;
     field_date: string;
     field_description: string;
+    loc?: unknown;
   };
   onSuccess: () => void;
   hideSubmitButton?: boolean;
@@ -33,6 +42,8 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
 }) => {
   const { t } = useLocalization();
   const { dataDispatch } = useExpenseData();
+  const tripsEnabled = useTripsEnabled();
+  const locationRef = React.useRef<ItemLocation | undefined>(undefined);
 
   const initialState = {
     field_amount: '',
@@ -70,6 +81,13 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
         field_amount: [state.field_amount],
         field_date: [state.field_date],
         field_description: [state.field_description],
+        ...(tripsEnabled
+          ? {
+              [LOCATION_FIELD]: locationRef.current
+                ? [locationText(locationRef.current)]
+                : [],
+            }
+          : {}),
       }),
       successMessageKeys: {
         add: 'notification.incomeAdded',
@@ -84,6 +102,14 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
     });
 
   const catalog = useTagCatalog();
+  const itemLocation = useItemLocation({
+    formType,
+    date: formState.field_date,
+    initialLoc: values?.loc,
+    enabled: tripsEnabled,
+    allowTrips: false,
+  });
+  locationRef.current = itemLocation.location;
   const incomeTags = useMemo(
     () => activeTags(catalog, INCOME_TAG_KEY),
     [catalog]
@@ -178,6 +204,23 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
           getTagLabel={(tag) => t(`income.tags.${tag}`) || tag}
           translationKey="incomeForm.tags"
         />
+
+        {tripsEnabled && (
+          <LocationField
+            location={itemLocation.location}
+            status={itemLocation.status}
+            autoEnabled={itemLocation.autoEnabled}
+            manualEnabled={itemLocation.manualEnabled}
+            allowGpsRefresh={
+              formType === 'add' &&
+              String(formState.field_date || '').slice(0, 10) ===
+                localTodayString()
+            }
+            onManualChange={itemLocation.setManualPlace}
+            onClear={itemLocation.clearPlace}
+            onRetryGps={itemLocation.retryGps}
+          />
+        )}
 
         {!hideSubmitButton && (
           <div className="sticky bottom-0 left-0 right-0 z-10 bg-[var(--color-app-bg)] pt-3">

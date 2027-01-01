@@ -133,6 +133,30 @@ export async function getExpensesFromDB(): Promise<any[] | null> {
   }
 }
 
+// Get a single expense/income item by ID from IndexedDB
+export async function getExpenseFromDB(id: string): Promise<any | null> {
+  try {
+    const db = await openDB();
+    const transaction = db.transaction(STORE_EXPENSES, 'readonly');
+    const store = transaction.objectStore(STORE_EXPENSES);
+
+    return new Promise((resolve) => {
+      const request = store.get(id);
+      request.onsuccess = () => {
+        transaction.oncomplete = () => db.close();
+        resolve(request.result ?? null);
+      };
+      request.onerror = () => {
+        transaction.oncomplete = () => db.close();
+        resolve(null);
+      };
+    });
+  } catch (error) {
+    logger.error('Error reading expense from IndexedDB:', error);
+    return null;
+  }
+}
+
 // Save loans data to IndexedDB
 export async function saveLoansToDB(data: any[]): Promise<void> {
   try {

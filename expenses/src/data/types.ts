@@ -48,10 +48,12 @@ export type ProfilePreferences = {
   goalsEnabled?: boolean;
   netWorthEnabled?: boolean;
   loansEnabled?: boolean;
+  tripsEnabled?: boolean;
   visibleCharts?: string[];
   customChartsEnabled?: boolean;
   aiLanguage?: string;
   aiShareDescriptions?: boolean;
+  aiShareLocation?: boolean;
   aiChat?: unknown;
   /** Today's AI usage per device: `{ date, devices }`. Resets with the Gemini daily quota. */
   aiUsage?: unknown;
@@ -78,6 +80,10 @@ export interface UserProfile {
   tag_mode?: TagMode;
   custom_tags?: TagCatalog['custom'];
   preferences?: ProfilePreferences | Record<string, unknown>;
+  /** Trips JSON (plaintext or AES-GCM ciphertext when encrypted). */
+  trips?: string | null;
+  /** 2-letter ISO home country code. */
+  home_country?: string | null;
   /** Raw provider payload when callers need Drupal field shapes. */
   raw?: Record<string, unknown>;
 }
@@ -90,6 +96,8 @@ export interface ProfilePatch {
   tag_mode?: TagMode;
   custom_tags?: TagCatalog['custom'];
   preferences?: ProfilePreferences | Record<string, unknown>;
+  trips?: string | null;
+  home_country?: string | null;
 }
 
 export type TransactionRecord = TransactionOrIncomeItem & {

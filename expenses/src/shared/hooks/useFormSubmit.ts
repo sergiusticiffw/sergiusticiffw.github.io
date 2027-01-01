@@ -14,10 +14,13 @@ import {
 } from '@shared/utils/offlineAPI';
 import { logger } from '@shared/utils/logger';
 import { sanitizeFormField } from '@shared/utils/sanitization';
-import { isWriteBlocked, refreshStatus } from '../../crypto/encryptionState';
-import { encodeNodeBody } from '../../crypto/nodeCodec';
 import { getDataProvider } from '../../data';
 import type { WriteResult } from '../../data';
+import {
+  LOCATION_FIELD,
+  locationText,
+  parseLocation,
+} from '../../features/location/model';
 
 interface UseFormSubmitOptions<T> {
   formType: 'add' | 'edit';
@@ -170,35 +173,32 @@ export const useFormSubmit = <T extends Record<string, any>>({
     setIsSubmitting(true);
 
     try {
+      const built = buildNodeData(formState, additionalParams);
+      const isMoney = nodeType === 'transaction' || nodeType === 'incomes';
+      // Preserve an existing item's location on edit when the form didn't send field_location.
+      const existingLoc =
+        !isAdd && isMoney ? parseLocation(values?.loc) : undefined;
+      const hasBuiltLoc =
+        built && Object.prototype.hasOwnProperty.call(built, LOCATION_FIELD);
+      const resolvedLoc = hasBuiltLoc
+        ? parseLocation(
+            Array.isArray(built[LOCATION_FIELD])
+              ? built[LOCATION_FIELD][0]
+              : built[LOCATION_FIELD]
+          )
+        : existingLoc;
       const node = {
         type: nodeType,
-        ...buildNodeData(formState, additionalParams),
+        ...built,
+        ...(isMoney && !hasBuiltLoc && existingLoc
+          ? { [LOCATION_FIELD]: [locationText(existingLoc)] }
+          : {}),
       };
 
       const method = isAdd ? 'POST' : 'PATCH';
       const editId = values?.nid ? String(values.nid) : undefined;
       // Legacy URL kept for offline queue compatibility with older ops.
       const url = isAdd ? 'provider:create' : `provider:update:${editId}`;
-
-      const isMoney = nodeType === 'transaction' || nodeType === 'incomes';
-      const isProtected =
-        isMoney || nodeType === 'loan' || nodeType === 'payment';
-      let outgoing = node;
-      let holdSend = false;
-      if (isProtected) {
-        await refreshStatus(true);
-        if (isWriteBlocked()) {
-          showNotification(t('privacy.writePaused'), notificationType.ERROR);
-          setIsSubmitting(false);
-          return;
-        }
-        const encoded = await encodeNodeBody(node);
-        if (encoded.kind === 'hold') {
-          holdSend = true;
-        } else {
-          outgoing = encoded.body;
-        }
-      }
 
       const entityType =
         nodeType === 'transaction' || nodeType === 'incomes'
@@ -216,14 +216,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
           : 'notification.updated';
 
       if (nodeType === 'loan' && dataDispatch && isIndexedDBAvailable()) {
-        if (isOnline() && !holdSend) {
+        if (isOnline()) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              outgoing
+              node
             );
             const { saveLoanLocally } = await import('@shared/utils/indexedDB');
             const loanToSave: any = {
@@ -314,14 +314,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
           throw new Error('Loan ID is required for payment');
         }
 
-        if (isOnline() && !holdSend) {
+        if (isOnline()) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              outgoing
+              node
             );
             const { savePaymentLocally } =
               await import('@shared/utils/indexedDB');
@@ -428,14 +428,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
         entityType &&
         isIndexedDBAvailable()
       ) {
-        if (isOnline() && !holdSend) {
+        if (isOnline()) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              outgoing
+              node
             );
             const { saveExpenseLocally } =
               await import('@shared/utils/indexedDB');
@@ -450,6 +450,7 @@ export const useFormSubmit = <T extends Record<string, any>>({
               cat: node.field_category?.[0],
               dsc: node.field_description?.[0],
               cr: isAdd ? Date.now() : undefined,
+              ...(resolvedLoc ? { loc: resolvedLoc } : {}),
             };
             await saveExpenseLocally(itemToSave, isAdd);
             await updateUILocally(dataDispatch);
@@ -473,6 +474,7 @@ export const useFormSubmit = <T extends Record<string, any>>({
               cat: node.field_category?.[0],
               dsc: node.field_description?.[0],
               cr: isAdd ? Date.now() : undefined,
+              ...(resolvedLoc ? { loc: resolvedLoc } : {}),
             };
             await saveOffline(
               savedItem,
@@ -503,6 +505,7 @@ export const useFormSubmit = <T extends Record<string, any>>({
             cat: node.field_category?.[0],
             dsc: node.field_description?.[0],
             cr: isAdd ? Date.now() : undefined,
+            ...(resolvedLoc ? { loc: resolvedLoc } : {}),
           };
           await saveOffline(savedItem, node, formType, entityType, url, method);
           await updateUILocally(dataDispatch);
@@ -515,18 +518,13 @@ export const useFormSubmit = <T extends Record<string, any>>({
           onSuccess();
         }
       } else {
-        if (isProtected && holdSend) {
-          showNotification(t('privacy.writePaused'), notificationType.ERROR);
-          setIsSubmitting(false);
-          return;
-        }
         try {
           await providerWrite(
             token,
             nodeType,
             isAdd,
             editId,
-            isProtected ? outgoing : node
+            node
           );
           onSuccess();
           showNotification(t(messageKey), notificationType.SUCCESS);
@@ -539,12 +537,8 @@ export const useFormSubmit = <T extends Record<string, any>>({
         }
       }
     } catch (error) {
-      const paused = error instanceof Error && error.message === 'write-blocked';
       logger.error('Form submission error:', error);
-      showNotification(
-        t(paused ? 'privacy.writePaused' : 'error.unknown'),
-        notificationType.ERROR
-      );
+      showNotification(t('error.unknown'), notificationType.ERROR);
       // Keep the form open (with the user's input) so nothing typed is lost.
       setIsSubmitting(false);
     }

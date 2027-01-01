@@ -18,6 +18,7 @@ import {
 } from '../ai/tools/familyTools';
 import { formatGoalsSummary } from '../ai/tools/goalTools';
 import { formatNetWorthSummary } from '../ai/tools/netWorthTools';
+import { formatTripsSummary } from '../ai/tools/tripTools';
 import {
   loanFromRow,
   paymentFromRow,
@@ -29,6 +30,7 @@ import {
   buildNetWorth,
   sanitizeNetWorthAssets,
 } from '../features/netWorth/model';
+import { parseTrips, type Trip } from '../features/trips/model';
 import { processLoans } from '../shared/utils/loanSort';
 import type { ApiLoan, LoanPaymentsEntry } from '../shared/type/types';
 import { sanitizeMap } from '../tags/catalog';
@@ -87,10 +89,23 @@ interface IntegrationProfile {
   loans_enabled: boolean | null;
   goals_enabled: boolean | null;
   net_worth_enabled: boolean | null;
+  trips_enabled?: boolean | null;
   share_descriptions: boolean | null;
+  share_location?: boolean | null;
   emergency_fund: unknown;
   net_worth_assets: unknown;
+  trips?: string | null;
+  home_country?: string | null;
 }
+
+const safeParseTrips = (raw: string | null | undefined): Trip[] => {
+  if (!raw) return [];
+  try {
+    return parseTrips(raw);
+  } catch {
+    return [];
+  }
+};
 
 const unavailable = (what: string) =>
   new RuntimeError('data_unavailable', `Could not load ${what}. Try again.`);
@@ -195,8 +210,16 @@ export const createAssistantRuntime = async (input: {
   const loansEnabled = profile.loans_enabled === true;
   const goalsEnabled = profile.goals_enabled === true;
   const netWorthEnabled = profile.net_worth_enabled === true;
+  const tripsEnabled = profile.trips_enabled === true;
   // Same default as the app: shared unless switched off.
   const shareDescriptions = profile.share_descriptions !== false;
+  // Opt-in privacy setting: places & trips are only shared when explicitly enabled.
+  const shareLocation = tripsEnabled && profile.share_location === true;
+  const trips = shareLocation ? safeParseTrips(profile.trips) : [];
+  const homeCountry =
+    shareLocation && typeof profile.home_country === 'string'
+      ? profile.home_country.trim().toUpperCase()
+      : '';
 
   const declarationsFor = (hasLoans: boolean, hasFamily: boolean) => [
     contextDeclaration,
@@ -206,6 +229,8 @@ export const createAssistantRuntime = async (input: {
       goalsEnabled,
       netWorthEnabled,
       hasFamily,
+      tripsEnabled,
+      shareLocation,
     }).filter((tool) => !EXCLUDED_TOOLS.has(tool.name)),
   ];
   const withoutFamily = new Set(
@@ -249,6 +274,9 @@ export const createAssistantRuntime = async (input: {
         netWorth
           ? formatNetWorthSummary(netWorth, { goalsEnabled, loansLoaded })
           : '',
+        shareLocation
+          ? formatTripsSummary(trips, items, homeCountry || undefined)
+          : '',
         family ? formatFamilySummary(family) : '',
       ]
         .filter(Boolean)
@@ -268,6 +296,10 @@ export const createAssistantRuntime = async (input: {
         netWorthEnabled,
         netWorth,
         loansLoaded,
+        tripsEnabled,
+        shareLocation,
+        trips,
+        homeCountry,
       },
     };
   };

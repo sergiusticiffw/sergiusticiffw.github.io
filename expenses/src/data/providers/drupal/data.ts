@@ -63,6 +63,16 @@ const normalizeDrupalPaymentBody = (body: unknown): unknown => {
   return next;
 };
 
+/** Drop Supabase-only location keys before Drupal node POST/PATCH (unknown field_* → 422). */
+const stripDrupalLocationFields = (body: unknown): unknown => {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
+  const next = { ...(body as Record<string, unknown>) };
+  delete next.field_location;
+  delete next.location;
+  delete next.loc;
+  return next;
+};
+
 export function createDrupalDataProvider(): DataProvider {
   let client: ApiClient | null = null;
   let hooks: DataProviderHooks = {};
@@ -119,12 +129,20 @@ export function createDrupalDataProvider(): DataProvider {
     },
 
     async createTransaction(body: unknown) {
-      return asWrite(await ensureClient().post(API_ENDPOINTS.CREATE_NODE, body));
+      return asWrite(
+        await ensureClient().post(
+          API_ENDPOINTS.CREATE_NODE,
+          stripDrupalLocationFields(body)
+        )
+      );
     },
 
     async updateTransaction(id: string, body: unknown) {
       return asWrite(
-        await ensureClient().patch(API_ENDPOINTS.EXPENSE(id), body)
+        await ensureClient().patch(
+          API_ENDPOINTS.EXPENSE(id),
+          stripDrupalLocationFields(body)
+        )
       );
     },
 

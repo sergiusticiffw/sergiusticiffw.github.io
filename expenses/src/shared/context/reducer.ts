@@ -4,6 +4,7 @@ import {
   getStoredToken,
 } from '@shared/utils/authStorage';
 import { matchesTextFilter } from '@shared/utils/filterMatch';
+import { sameLocation } from '../../features/location/model';
 import {
   AuthState,
   ActionType,
@@ -46,6 +47,7 @@ export const initialData = {
   category: '',
   textFilter: '',
   selectedTag: '',
+  tripFilter: '',
   dateRange: null as { start: string; end: string } | null,
   dataRevision: 0,
 };
@@ -117,7 +119,8 @@ const applyFilters = (
   category: string,
   textFilter: string,
   selectedTag: string,
-  dateRange: { start: string; end: string } | null
+  dateRange: { start: string; end: string } | null,
+  tripFilter = ''
 ) => {
   const hasDateRange = dateRange?.start && dateRange?.end;
   if (
@@ -125,6 +128,7 @@ const applyFilters = (
       category !== '' ||
       textFilter !== '' ||
       selectedTag !== '' ||
+      tripFilter !== '' ||
       hasDateRange
     ) ||
     !raw
@@ -139,6 +143,10 @@ const applyFilters = (
 
   if (category) {
     filtered = filtered.filter((item) => item.cat === category);
+  }
+
+  if (tripFilter) {
+    filtered = filtered.filter((item) => item.loc?.trip === tripFilter);
   }
 
   if (textFilter) {
@@ -252,6 +260,7 @@ export const DataReducer = (
         initialState.category ||
         initialState.textFilter ||
         initialState.selectedTag ||
+        initialState.tripFilter ||
         (initialState.dateRange?.start && initialState.dateRange?.end)
       ) {
         const filterResult = applyFilters(
@@ -259,7 +268,8 @@ export const DataReducer = (
           initialState.category || '',
           initialState.textFilter || '',
           initialState.selectedTag || '',
-          initialState.dateRange ?? null
+          initialState.dateRange ?? null,
+          initialState.tripFilter || ''
         );
 
         if (filterResult) {
@@ -269,6 +279,7 @@ export const DataReducer = (
             category: initialState.category,
             textFilter: initialState.textFilter,
             selectedTag: initialState.selectedTag,
+            tripFilter: initialState.tripFilter || '',
             dateRange: initialState.dateRange ?? null,
           };
         }
@@ -290,7 +301,8 @@ export const DataReducer = (
         action.category || '',
         action.textFilter || '',
         action.selectedTag || '',
-        action.dateRange ?? null
+        action.dateRange ?? null,
+        (action as { tripFilter?: string }).tripFilter || ''
       );
 
       if (filterResult) {
@@ -300,6 +312,7 @@ export const DataReducer = (
           category: action.category,
           textFilter: action.textFilter,
           selectedTag: action.selectedTag,
+          tripFilter: (action as { tripFilter?: string }).tripFilter || '',
           dateRange: action.dateRange ?? null,
         };
       }
@@ -310,6 +323,7 @@ export const DataReducer = (
         category: '',
         textFilter: '',
         selectedTag: '',
+        tripFilter: '',
         dateRange: null,
         filtered_raw: null,
       };
@@ -347,7 +361,8 @@ const compareData = (oldData, newData) => {
         item.type !== oldItem.type ||
         item.cat !== oldItem.cat ||
         item.dsc !== oldItem.dsc ||
-        item.cr !== oldItem.cr;
+        item.cr !== oldItem.cr ||
+        !sameLocation(item.loc, oldItem.loc);
 
       if (hasChanged) {
         changedItems[item.id] = { type: 'updated', data: item };

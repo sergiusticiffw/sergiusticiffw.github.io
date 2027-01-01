@@ -16,6 +16,7 @@ import Income from '@features/incomes/pages/Income';
 import Profile from '@shared/pages/Profile';
 
 const LazyCharts = lazy(() => import('@features/expenses/pages/LazyCharts'));
+const LazyTrips = lazy(() => import('@features/trips/pages/LazyTrips'));
 const LazyAssistant = lazy(() => import('@features/assistant/pages/Assistant'));
 const LazyOAuthConsent = lazy(() => import('@shared/pages/OAuthConsent'));
 import Login from '@shared/pages/Login';
@@ -28,12 +29,6 @@ import { logger } from '@shared/utils/logger';
 import { getStoredToken } from '@shared/utils/authStorage';
 import { useAuthState } from '@shared/context/context';
 import { settingsStore } from '@stores/settingsStore';
-import {
-  needsEncryptionKey,
-  useEncryptionState,
-} from '../crypto/encryptionState';
-import KeyNeededScreen from '../features/privacy/KeyNeededScreen';
-import MigrationProgress from '../features/privacy/MigrationProgress';
 import BiometricLockGate from '../features/privacy/BiometricLockGate';
 
 function RouteFallback() {
@@ -69,39 +64,39 @@ function requireLoansEnabled() {
   }
 }
 
+function requireTripsEnabled() {
+  requireAuth();
+  if (!settingsStore.state.tripsEnabled) {
+    throw redirect({ to: '/expenses/user' });
+  }
+}
+
 function RootComponent() {
   const { token, userDetails } = useAuthState();
-  const encryption = useEncryptionState();
-  const lockedOut = !!token && needsEncryptionKey(encryption);
   const userId = String(userDetails?.current_user?.uid ?? '');
   const pathname = useLocation({ select: (location) => location.pathname });
 
   const shell = (
     <div className="h-dvh w-full max-w-full flex flex-col overflow-hidden bg-[var(--color-app-bg)]">
       <SyncStatusIndicator />
-      <MigrationProgress />
       <Navbar />
       <main
         className="main-content flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-[calc(95px+env(safe-area-inset-bottom,0px))] w-full relative block scroll-smooth bg-[var(--color-app-bg)] overflow-touch"
       >
-        {lockedOut ? (
-          <KeyNeededScreen />
-        ) : (
-          <Suspense fallback={<RouteFallback />}>
-            <ErrorBoundary
-              resetKey={pathname}
-              onError={(error, errorInfo) => {
-                logger.error(
-                  'Application error caught by ErrorBoundary:',
-                  error,
-                  errorInfo
-                );
-              }}
-            >
-              <Outlet />
-            </ErrorBoundary>
-          </Suspense>
-        )}
+        <Suspense fallback={<RouteFallback />}>
+          <ErrorBoundary
+            resetKey={pathname}
+            onError={(error, errorInfo) => {
+              logger.error(
+                'Application error caught by ErrorBoundary:',
+                error,
+                errorInfo
+              );
+            }}
+          >
+            <Outlet />
+          </ErrorBoundary>
+        </Suspense>
       </main>
     </div>
   );
@@ -173,6 +168,17 @@ const netWorthRoute = createRoute({
   component: NetWorth,
 });
 
+const tripsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/expenses/trips',
+  validateSearch: (search: Record<string, unknown>): { trip?: string } => ({
+    trip: typeof search.trip === 'string' && search.trip ? search.trip : undefined,
+  }),
+  beforeLoad: requireTripsEnabled,
+  component: LazyTrips,
+  pendingComponent: RouteFallback,
+});
+
 const assistantRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/expenses/assistant',
@@ -205,6 +211,7 @@ const routeTree = rootRoute.addChildren([
   loanIdRoute,
   goalsRoute,
   netWorthRoute,
+  tripsRoute,
   assistantRoute,
   userRoute,
   oauthConsentRoute,

@@ -11,6 +11,22 @@ import {
   planningToolDeclarations,
 } from './planningTools';
 import { netWorthToolDeclarations } from './netWorthTools';
+import { tripToolDeclarations } from './tripTools';
+
+const placeFilterProperties = {
+  trip: {
+    type: 'string',
+    description: 'Trip id or name from TRIPS.',
+  },
+  country: {
+    type: 'string',
+    description: 'ISO-2 country code or country name, e.g. "RO" or "Italy".',
+  },
+  city: {
+    type: 'string',
+    description: 'City name, case/diacritics-insensitive.',
+  },
+};
 
 const filterProperties = {
   kind: {
@@ -174,6 +190,7 @@ export const toolDeclarations: GeminiFunctionDeclaration[] = [
   ...loanToolDeclarations,
   ...goalToolDeclarations,
   ...netWorthToolDeclarations,
+  ...tripToolDeclarations,
   ...familyToolDeclarations,
   ...familyPlanningToolDeclarations,
 ];
@@ -185,17 +202,61 @@ export interface ToolDeclarationOptions {
   goalsEnabled: boolean;
   hasFamily?: boolean;
   netWorthEnabled?: boolean;
+  tripsEnabled?: boolean;
+  shareLocation?: boolean;
 }
 
-/** Skip loan/goals/net-worth/family tools when disabled — fewer tokens, less model confusion. */
+const withPlaceFilters = (
+  list: GeminiFunctionDeclaration[]
+): GeminiFunctionDeclaration[] =>
+  list.map((decl) => {
+    if (decl.name === 'aggregate') {
+      const props = (decl.parameters.properties || {}) as Record<string, any>;
+      return {
+        ...decl,
+        parameters: {
+          ...decl.parameters,
+          properties: {
+            ...props,
+            groupBy: {
+              ...props.groupBy,
+              enum: [...props.groupBy.enum, 'country', 'city', 'trip'],
+            },
+            ...placeFilterProperties,
+          },
+        },
+      };
+    }
+    if (decl.name === 'query_transactions') {
+      const props = (decl.parameters.properties || {}) as Record<string, any>;
+      return {
+        ...decl,
+        parameters: {
+          ...decl.parameters,
+          properties: {
+            ...props,
+            ...placeFilterProperties,
+          },
+        },
+      };
+    }
+    return decl;
+  });
+
+/** Skip loan/goals/net-worth/trips/family tools when disabled — fewer tokens, less model confusion. */
 export const getToolDeclarations = ({
   loansEnabled = false,
   hasLoans,
   goalsEnabled,
   hasFamily = false,
   netWorthEnabled = false,
+  tripsEnabled = false,
+  shareLocation = false,
 }: ToolDeclarationOptions): GeminiFunctionDeclaration[] => {
-  let list = [...coreToolDeclarations];
+  const allowTrips = tripsEnabled && shareLocation;
+  let list = allowTrips
+    ? withPlaceFilters(coreToolDeclarations)
+    : [...coreToolDeclarations];
   if (loansEnabled && hasLoans) {
     list = [...list, ...loanReadDeclarations, ...loanToolDeclarations];
   }
@@ -204,6 +265,9 @@ export const getToolDeclarations = ({
   }
   if (netWorthEnabled) {
     list = [...list, ...netWorthToolDeclarations];
+  }
+  if (allowTrips) {
+    list = [...list, ...tripToolDeclarations];
   }
   if (hasFamily) {
     list = [...list, ...familyToolDeclarations, ...familyPlanningToolDeclarations];

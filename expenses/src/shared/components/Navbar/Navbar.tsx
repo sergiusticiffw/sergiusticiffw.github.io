@@ -53,6 +53,8 @@ const Navbar = () => {
   const onLoanDetails = /\/loan\/[^/]+/.test(pathname);
   // Net worth has no tab of its own; it is reached from Charts.
   const onNetWorth = /\/net-worth/.test(pathname);
+  // Trips has no tab of its own; it is reached from Home (or Profile).
+  const onTrips = /\/trips/.test(pathname);
 
   return (
     <nav
@@ -65,6 +67,7 @@ const Navbar = () => {
           label={t('nav.home')}
           icon={<FiHome />}
           exact
+          forceActive={onTrips}
         />
         <NavItem
           to="/expenses/charts"

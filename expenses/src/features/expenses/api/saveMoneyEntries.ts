@@ -7,8 +7,6 @@ import { saveOffline, updateUILocally } from '@shared/utils/offlineAPI';
 import { logger } from '@shared/utils/logger';
 import { TransactionOrIncomeItem } from '@shared/type/types';
 import type { VoiceMoneyEntry } from '../../../ai/parseVoiceEntry';
-import { isWriteBlocked } from '../../../crypto/encryptionState';
-import { encodeNodeBody } from '../../../crypto/nodeCodec';
 import { getDataProvider } from '../../../data';
 
 const nodeFor = (entry: VoiceMoneyEntry) => ({
@@ -34,12 +32,8 @@ const itemFor = (
 });
 
 const saveOne = async (entry: VoiceMoneyEntry, token: string) => {
-  if (isWriteBlocked()) {
-    throw new Error('write-blocked');
-  }
   const node = nodeFor(entry);
   const entityType = entry.kind === 'income' ? 'income' : 'expense';
-  const encoded = await encodeNodeBody(node);
   const url = 'provider:create';
 
   const persistOffline = async () => {
@@ -47,7 +41,7 @@ const saveOne = async (entry: VoiceMoneyEntry, token: string) => {
     return true;
   };
 
-  if (!isOnline() || !isIndexedDBAvailable() || encoded.kind === 'hold') {
+  if (!isOnline() || !isIndexedDBAvailable()) {
     if (!isIndexedDBAvailable()) {
       throw new Error('Local storage is not available');
     }
@@ -57,7 +51,7 @@ const saveOne = async (entry: VoiceMoneyEntry, token: string) => {
   try {
     const provider = getDataProvider();
     provider.configure(token);
-    const result = await provider.createTransaction(encoded.body);
+    const result = await provider.createTransaction(node);
     if (!result.success || !result.data?.id) {
       throw result.error || new Error('No ID returned from server');
     }

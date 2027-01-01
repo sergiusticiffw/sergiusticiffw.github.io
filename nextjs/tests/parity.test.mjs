@@ -55,11 +55,15 @@ const CASES = {
     { groupBy: 'month' },
     { groupBy: 'category', from, to, kind: 'all' },
     { groupBy: 'hashtag', hashtags: ['groceries'] },
+    { groupBy: 'country' },
+    { groupBy: 'city' },
+    { groupBy: 'trip' },
   ],
   query_transactions: [
     { limit: 20 },
     { text: 'kaufland', minAmount: 12, sort: 'amount_desc', offset: 1 },
     { onlyRefunds: true },
+    { country: 'RO', limit: 10 },
   ],
   get_month_summary: [{ month }],
   compare_periods: [
@@ -141,6 +145,8 @@ const CASES = {
   get_family_member_details: [{ member: 'me' }],
   query_member_transactions: [{ member: 'me', limit: 10 }, { from: month }],
   get_family_financial_timeline: [{}, { scope: 'personal' }],
+  list_trips: [{}],
+  get_trip_summary: [{ trip: 'Romania' }],
 }
 
 /** The context `useAiChat` builds, from the original modules. */
@@ -160,6 +166,8 @@ async function originalApp(fixture, shareDescriptions) {
   const { buildDataSummary } = await import('../../expenses/src/ai/context/summary.ts')
   const { formatGoalsSummary } = await import('../../expenses/src/ai/tools/goalTools.ts')
   const { formatNetWorthSummary } = await import('../../expenses/src/ai/tools/netWorthTools.ts')
+  const { formatTripsSummary } = await import('../../expenses/src/ai/tools/tripTools.ts')
+  const { parseTrips } = await import('../../expenses/src/features/trips/model.ts')
 
   const items = getAiItems(fixture.tables.transactions.map(mappers.transactionFromRow))
   const loans = processLoans(fixture.tables.loans.map(mappers.loanFromRow))
@@ -168,13 +176,16 @@ async function originalApp(fixture, shareDescriptions) {
     data: fixture.tables.payments.map(mappers.paymentFromRow),
   }))
   const loanContext = buildLoanContext(loans, payments, shareDescriptions)
-  const fund = normalizeEmergencyFund(fixture.rpcs.integration_profile[0].emergency_fund)
+  const profile = fixture.rpcs.integration_profile[0]
+  const fund = normalizeEmergencyFund(profile.emergency_fund)
   const netWorth = buildNetWorth({
     emergencyFund: fund.balance,
     cash: 0,
-    customAssets: sanitizeNetWorthAssets(fixture.rpcs.integration_profile[0].net_worth_assets).items,
+    customAssets: sanitizeNetWorthAssets(profile.net_worth_assets).items,
     loans: computeLoanLiabilities(loans, payments),
   })
+  const trips = parseTrips(profile.trips || '')
+  const homeCountry = profile.home_country || ''
   expect(fund.balance).toBe(5000)
   expect(netWorth.assets).toBe(95000)
   const familyContext = await family.loadFamilyAiContext(items)
@@ -182,10 +193,12 @@ async function originalApp(fixture, shareDescriptions) {
     items, shareDescriptions, loans: loanContext.snapshots, loanPayments: loanContext.payments,
     loanSources: loanContext.sources, goalsEnabled: true, emergencyFund: fund, family: familyContext,
     netWorthEnabled: true, netWorth, loansLoaded: true,
+    tripsEnabled: true, shareLocation: true, trips, homeCountry,
   }
   return {
     declarations: getToolDeclarations({
       loansEnabled: true, hasLoans: true, goalsEnabled: true, netWorthEnabled: true, hasFamily: true,
+      tripsEnabled: true, shareLocation: true,
     }),
     call: (name, args) => executeTool(name, args, ctx),
     summary: [
@@ -193,6 +206,7 @@ async function originalApp(fixture, shareDescriptions) {
       loanContext.summary,
       formatGoalsSummary(fund, items),
       formatNetWorthSummary(netWorth, { goalsEnabled: true, loansLoaded: true }),
+      formatTripsSummary(trips, items, homeCountry || undefined),
       family.formatFamilySummary(familyContext),
     ].filter(Boolean).join('\n\n'),
   }
@@ -212,11 +226,16 @@ describe.each([true, false])('parity with the in-app tools (share descriptions: 
     expect(tools.slice(1)).toEqual(app.declarations.filter((tool) => tool.name !== 'prepare_transaction'))
     expect(tools.slice(1).map((tool) => tool.name).sort()).toEqual(Object.keys(CASES).sort())
 
-    expect((await runtime.callTool('get_financial_context', {})).summary).toBe(app.summary)
+    const contextResult = await runtime.callTool('get_financial_context', {})
+    expect(contextResult.summary).toBe(app.summary)
+    expect(contextResult.summary).not.toContain('44.4268')
+    expect(contextResult.summary).not.toContain('26.1025')
     for (const [name, cases] of Object.entries(CASES)) {
       for (const args of cases) {
         const actual = await runtime.callTool(name, args)
         expect(actual, `${name} ${JSON.stringify(args)}`).toEqual(await app.call(name, args))
+        expect(JSON.stringify(actual), `${name} never leaks GPS`).not.toContain('44.4268')
+        expect(JSON.stringify(actual), `${name} never leaks GPS`).not.toContain('26.1025')
         // Text tools refuse to run when descriptions are not shared.
         if (share) expect(actual.error, name).toBeUndefined()
         else expect(JSON.stringify(actual), name).not.toContain('alice kaufland')

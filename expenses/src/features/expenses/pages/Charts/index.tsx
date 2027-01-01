@@ -57,6 +57,7 @@ const Charts = () => {
   const debouncedSearchText = useDebouncedValue(searchText, 280);
   const [selectedCategory, setSelectedCategory] = useState(data.category ?? '');
   const [selectedTag, setSelectedTag] = useState(data.selectedTag ?? '');
+  const [selectedTrip, setSelectedTrip] = useState(data.tripFilter ?? '');
   const [dateRange, setDateRange] = useState<DateRangeValue>(data.dateRange ?? null);
   const [filterPanelOpen, setFilterPanelOpen] = useState(false);
 
@@ -87,6 +88,7 @@ const Charts = () => {
         category: selectedCategory,
         textFilter: debouncedSearchText,
         selectedTag: selectedTag,
+        tripFilter: selectedTrip,
         dateRange: dateRange ?? null,
       });
     }
@@ -94,6 +96,7 @@ const Charts = () => {
     debouncedSearchText,
     selectedCategory,
     selectedTag,
+    selectedTrip,
     dateRange,
     loading,
     noData,
@@ -111,16 +114,19 @@ const Charts = () => {
           searchValue={searchText}
           categoryValue={selectedCategory}
           selectedTag={selectedTag}
+          tripValue={selectedTrip}
           dateRange={dateRange}
           onDateRangeChange={setDateRange}
           categories={categoryLabels}
           onSearchChange={setSearchText}
           onCategoryChange={setSelectedCategory}
           onTagChange={setSelectedTag}
+          onTripChange={setSelectedTrip}
           onClearFilters={() => {
             setSearchText('');
             setSelectedCategory('');
             setSelectedTag('');
+            setSelectedTrip('');
             setDateRange(null);
           }}
           onFilterPanelOpenChange={setFilterPanelOpen}
