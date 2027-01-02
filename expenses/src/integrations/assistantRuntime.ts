@@ -211,12 +211,12 @@ export const createAssistantRuntime = async (input: {
   const goalsEnabled = profile.goals_enabled === true;
   const netWorthEnabled = profile.net_worth_enabled === true;
   const tripsEnabled = profile.trips_enabled === true;
-  // Same default as the app: shared unless switched off (still gated by tripsEnabled; never shares GPS).
+  // Same default as the app: shared unless switched off.
   const shareDescriptions = profile.share_descriptions !== false;
-  const shareLocation = tripsEnabled && profile.share_location !== false;
-  const trips = shareLocation ? safeParseTrips(profile.trips) : [];
+  // Trips & Places tools follow `tripsEnabled` directly (country/city/trip only, never raw GPS).
+  const trips = tripsEnabled ? safeParseTrips(profile.trips) : [];
   const homeCountry =
-    shareLocation && typeof profile.home_country === 'string'
+    tripsEnabled && typeof profile.home_country === 'string'
       ? profile.home_country.trim().toUpperCase()
       : '';
 
@@ -229,7 +229,6 @@ export const createAssistantRuntime = async (input: {
       netWorthEnabled,
       hasFamily,
       tripsEnabled,
-      shareLocation,
     }).filter((tool) => !EXCLUDED_TOOLS.has(tool.name)),
   ];
   const withoutFamily = new Set(
@@ -273,7 +272,7 @@ export const createAssistantRuntime = async (input: {
         netWorth
           ? formatNetWorthSummary(netWorth, { goalsEnabled, loansLoaded })
           : '',
-        shareLocation
+        tripsEnabled
           ? formatTripsSummary(trips, items, homeCountry || undefined)
           : '',
         family ? formatFamilySummary(family) : '',
@@ -296,7 +295,6 @@ export const createAssistantRuntime = async (input: {
         netWorth,
         loansLoaded,
         tripsEnabled,
-        shareLocation,
         trips,
         homeCountry,
       },

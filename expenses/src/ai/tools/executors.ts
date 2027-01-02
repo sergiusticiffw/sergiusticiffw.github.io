@@ -88,7 +88,7 @@ const normalizeTagArg = (tag: unknown) =>
 const applyFilters = (
   items: AiItem[],
   args: Args,
-  ctx?: Pick<ToolContext, 'tripsEnabled' | 'shareLocation' | 'trips'>
+  ctx?: Pick<ToolContext, 'tripsEnabled' | 'trips'>
 ): AiItem[] => {
   const kind = args.kind || 'expense';
   const from = startOf(args.from);
@@ -103,7 +103,7 @@ const applyFilters = (
   const onlyRefunds = args.onlyRefunds === true;
   const min = typeof args.minAmount === 'number' ? args.minAmount : null;
   const max = typeof args.maxAmount === 'number' ? args.maxAmount : null;
-  const allowPlaces = !!(ctx?.tripsEnabled && ctx?.shareLocation);
+  const allowPlaces = !!ctx?.tripsEnabled;
   const tripQuery = allowPlaces && args.trip ? String(args.trip).trim() : '';
   const tripIds = tripQuery ? resolveTripIds(ctx?.trips || [], tripQuery) : null;
   const countryQuery =
@@ -147,13 +147,19 @@ const formatLabeledRow = (i: AiItem, share: boolean) =>
   [i.date, round(i.amount), i.kind === 'income' ? 'income' : categoryLabel(i.cat), visibleDescription(i.desc, share)]
     .join('|');
 
+const formatPlace = (i: AiItem) => {
+  if (i.city && i.country) return `${i.city}, ${i.country}`;
+  if (i.city) return i.city;
+  if (i.country) return i.country;
+  return '';
+};
+
 const queryTransactions = (ctx: ToolContext, args: Args) => {
   const { items, shareDescriptions } = ctx;
-  const allowPlaces = !!(ctx.tripsEnabled && ctx.shareLocation);
+  const allowPlaces = !!ctx.tripsEnabled;
   if (!allowPlaces && (args.trip || args.country || args.city)) {
     return {
-      error:
-        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+      error: 'Trips & Maps is disabled. The user can enable it in Profile -> Features.',
     };
   }
   const matched = applyFilters(items, args, ctx);
@@ -173,15 +179,24 @@ const queryTransactions = (ctx: ToolContext, args: Args) => {
       break;
   }
   const rows = sorted.slice(offset, offset + limit);
+  const includePlace =
+    allowPlaces &&
+    (Boolean(args.trip || args.country || args.city) ||
+      rows.some((i) => i.country || i.city));
   return {
     matched: matched.length,
     total: sumAmounts(matched),
     ...(offset > 0 && { offset }),
     shown: rows.length,
     truncated: offset + rows.length < matched.length,
-    columns: `date|amount|category id or income|description${args.includeIds ? '|id' : ''}`,
+    columns: `date|amount|category id or income|description${includePlace ? '|place' : ''}${args.includeIds ? '|id' : ''}`,
     rows: rows
-      .map((i) => formatRow(i, shareDescriptions) + (args.includeIds ? `|${i.id ?? ''}` : ''))
+      .map(
+        (i) =>
+          formatRow(i, shareDescriptions) +
+          (includePlace ? `|${formatPlace(i)}` : '') +
+          (args.includeIds ? `|${i.id ?? ''}` : '')
+      )
       .join('\n'),
   };
 };
@@ -234,7 +249,7 @@ const groupKeys = (
 const aggregate = (ctx: ToolContext, args: Args) => {
   const { items, shareDescriptions } = ctx;
   const groupBy = String(args.groupBy || 'month');
-  const allowPlaces = !!(ctx.tripsEnabled && ctx.shareLocation);
+  const allowPlaces = !!ctx.tripsEnabled;
   if (
     !allowPlaces &&
     (groupBy === 'country' ||
@@ -245,8 +260,7 @@ const aggregate = (ctx: ToolContext, args: Args) => {
       args.city)
   ) {
     return {
-      error:
-        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+      error: 'Trips & Maps is disabled. The user can enable it in Profile -> Features.',
     };
   }
   if (groupBy === 'description' && !shareDescriptions) {

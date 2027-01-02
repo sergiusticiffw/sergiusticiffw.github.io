@@ -203,7 +203,6 @@ export interface ToolDeclarationOptions {
   hasFamily?: boolean;
   netWorthEnabled?: boolean;
   tripsEnabled?: boolean;
-  shareLocation?: boolean;
 }
 
 const withPlaceFilters = (
@@ -251,9 +250,8 @@ export const getToolDeclarations = ({
   hasFamily = false,
   netWorthEnabled = false,
   tripsEnabled = false,
-  shareLocation = false,
 }: ToolDeclarationOptions): GeminiFunctionDeclaration[] => {
-  const allowTrips = tripsEnabled && shareLocation;
+  const allowTrips = tripsEnabled;
   let list = allowTrips
     ? withPlaceFilters(coreToolDeclarations)
     : [...coreToolDeclarations];

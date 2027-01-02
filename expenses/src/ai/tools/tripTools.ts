@@ -14,12 +14,12 @@ import {
 } from '../data';
 import { countryName } from '@features/location/geo';
 import { Trip, tripDays, visibleTrips } from '@features/trips/model';
+import { WORLD_SIZE, continentOf } from '@features/trips/world';
 
 export interface TripToolContext {
   items: AiItem[];
   shareDescriptions: boolean;
   tripsEnabled?: boolean;
-  shareLocation?: boolean;
   trips?: Trip[];
   homeCountry?: string;
 }
@@ -147,13 +147,30 @@ export const tripToolDeclarations: GeminiFunctionDeclaration[] = [
       },
     },
   },
+  {
+    name: 'get_travel_places',
+    description:
+      'Overview of all visited countries and cities (no GPS coordinates): home country, countries visited, % of the world, continents, home vs abroad spending, and spend totals per country and per city. Optional year filter.',
+    parameters: {
+      type: 'object',
+      properties: {
+        year: {
+          type: 'string',
+          description: 'Optional 4-digit year, e.g. "2026".',
+        },
+        includeHome: {
+          type: 'boolean',
+          description: 'Include home country in country/city tables. Defaults to true.',
+        },
+      },
+    },
+  },
 ];
 
 const listTrips = (ctx: TripToolContext, args: Args): ToolResult => {
-  if (!ctx.tripsEnabled || !ctx.shareLocation) {
+  if (!ctx.tripsEnabled) {
     return {
-      error:
-        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+      error: 'Trips & Maps is disabled. The user can enable it in Profile -> Features.',
     };
   }
   let list = visibleTrips(ctx.trips || []);
@@ -205,10 +222,9 @@ const listTrips = (ctx: TripToolContext, args: Args): ToolResult => {
 };
 
 const getTripSummary = (ctx: TripToolContext, args: Args): ToolResult => {
-  if (!ctx.tripsEnabled || !ctx.shareLocation) {
+  if (!ctx.tripsEnabled) {
     return {
-      error:
-        'Trips and places sharing is disabled. The user can enable it in Profile -> AI Assistant.',
+      error: 'Trips & Maps is disabled. The user can enable it in Profile -> Features.',
     };
   }
   const list = visibleTrips(ctx.trips || []);
@@ -319,12 +335,160 @@ const getTripSummary = (ctx: TripToolContext, args: Args): ToolResult => {
   };
 };
 
+const getTravelPlaces = (ctx: TripToolContext, args: Args): ToolResult => {
+  if (!ctx.tripsEnabled) {
+    return {
+      error: 'Trips & Maps is disabled. The user can enable it in Profile -> Features.',
+    };
+  }
+  const year = args.year ? String(args.year).slice(0, 4) : '';
+  const includeHome = args.includeHome !== false;
+  const home = (ctx.homeCountry || '').trim().toUpperCase();
+
+  let trips = visibleTrips(ctx.trips || []);
+  if (year) {
+    trips = trips.filter(
+      (trip) =>
+        trip.start.startsWith(year) || (trip.end ? trip.end.startsWith(year) : false)
+    );
+  }
+  const expenses = ctx.items.filter(
+    (item) => item.kind === 'expense' && (!year || item.date.startsWith(year))
+  );
+
+  const byCountry = new Map<
+    string,
+    { trips: Set<string>; count: number; total: number; cities: Set<string> }
+  >();
+  const ensureCountry = (cc: string) => {
+    const code = cc.trim().toUpperCase();
+    let entry = byCountry.get(code);
+    if (!entry) {
+      entry = { trips: new Set(), count: 0, total: 0, cities: new Set() };
+      byCountry.set(code, entry);
+    }
+    return entry;
+  };
+
+  for (const trip of trips) {
+    for (const cc of trip.countries) {
+      if (cc) ensureCountry(cc).trips.add(trip.id);
+    }
+  }
+
+  const byCity = new Map<
+    string,
+    { city: string; cc: string; count: number; total: number }
+  >();
+  let homeTotal = 0;
+  let homeCount = 0;
+  let abroadTotal = 0;
+  let abroadCount = 0;
+  let untaggedTotal = 0;
+  let untaggedCount = 0;
+
+  for (const item of expenses) {
+    const cc = (item.country || '').trim().toUpperCase();
+    if (!cc) {
+      untaggedTotal += item.amount;
+      untaggedCount += 1;
+      continue;
+    }
+    if (home && cc === home) {
+      homeTotal += item.amount;
+      homeCount += 1;
+    } else {
+      abroadTotal += item.amount;
+      abroadCount += 1;
+    }
+    const c = ensureCountry(cc);
+    c.count += 1;
+    c.total += item.amount;
+    if (item.tripId) c.trips.add(item.tripId);
+    if (item.city) {
+      c.cities.add(item.city);
+      const key = `${cc}:${normalizeText(item.city)}`;
+      const existing = byCity.get(key) || {
+        city: item.city,
+        cc,
+        count: 0,
+        total: 0,
+      };
+      existing.count += 1;
+      existing.total += item.amount;
+      byCity.set(key, existing);
+    }
+  }
+
+  const abroadCountries = [...byCountry.keys()].filter((cc) => cc && cc !== home);
+  const continents = [
+    ...new Set(abroadCountries.map((cc) => continentOf(cc)).filter(Boolean)),
+  ].sort();
+
+  const countryRows = [...byCountry.entries()]
+    .filter(([cc]) => includeHome || cc !== home)
+    .sort((a, b) => b[1].total - a[1].total || b[1].trips.size - a[1].trips.size)
+    .map(([cc, entry]) =>
+      [
+        cc,
+        countryName(cc, 'en'),
+        cc === home ? 'yes' : 'no',
+        entry.trips.size,
+        entry.count,
+        round(entry.total),
+        [...entry.cities].sort().slice(0, 8).join(', '),
+      ].join('|')
+    );
+
+  const cityRows = [...byCity.values()]
+    .filter((entry) => includeHome || entry.cc !== home)
+    .sort((a, b) => b.total - a.total || b.count - a.count)
+    .slice(0, 40)
+    .map((entry) =>
+      [entry.city, countryDisplay(entry.cc), entry.count, round(entry.total)].join(
+        '|'
+      )
+    );
+
+  const abroadCitiesCount = [...byCity.values()].filter(
+    (entry) => entry.cc !== home
+  ).length;
+
+  return {
+    ...(year ? { year } : {}),
+    ...(home ? { homeCountry: countryDisplay(home) } : {}),
+    tripsCount: trips.length,
+    countriesVisitedAbroad: abroadCountries.length,
+    percentOfWorld: round((abroadCountries.length / WORLD_SIZE) * 100, 1),
+    continentsVisited: continents,
+    citiesVisitedAbroad: abroadCitiesCount,
+    homeVsAbroad: {
+      homeTotal: round(homeTotal),
+      homeCount,
+      abroadTotal: round(abroadTotal),
+      abroadCount,
+      untaggedTotal: round(untaggedTotal),
+      untaggedCount,
+    },
+    countriesColumns: 'code|name|isHome|trips|expenses|total|cities',
+    countries: countryRows.join('\n'),
+    ...(cityRows.length > 0
+      ? {
+          citiesColumns: 'city|country|expenses|total',
+          cities: cityRows.join('\n'),
+        }
+      : {}),
+  };
+};
+
 export const tripToolExecutors = {
   list_trips: listTrips,
   get_trip_summary: getTripSummary,
+  get_travel_places: getTravelPlaces,
 };
 
 export const TRIP_TOOL_LABELS: Record<string, string> = {
   list_trips: 'Reviewing trips',
   get_trip_summary: 'Summarizing the trip',
+  get_travel_places: 'Checking visited places',
 };

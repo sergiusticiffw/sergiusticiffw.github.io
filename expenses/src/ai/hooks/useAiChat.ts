@@ -63,7 +63,7 @@ import {
 import { buildChatSystemInstruction, splitFollowUps } from '../prompts';
 import { recordAiQuestion } from '../sessionStats';
 import { PREFS_APPLIED_EVENT } from '@features/profile/preferencesSync';
-import { getAiLanguage, getShareDescriptions, getShareLocation } from '../storage';
+import { getAiLanguage, getShareDescriptions } from '../storage';
 import { getToolDeclarations } from '../tools/definitions';
 import { TOOL_LABELS, executeTool } from '../tools/executors';
 import { summarizeToolResult } from '../tools/expenseTools';
@@ -222,7 +222,6 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
   }, []);
 
   const shareDescriptions = getShareDescriptions();
-  const shareLocation = tripsEnabled && getShareLocation();
   const items = useMemo(() => getAiItems(raw || []), [raw]);
   const loanContext = useMemo(
     () =>
@@ -273,7 +272,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
         loansLoaded,
       })}`;
     }
-    if (shareLocation) {
+    if (tripsEnabled) {
       text = `${text}\n\n${formatTripsSummary(trips, items, homeCountry || undefined)}`;
     }
     return text;
@@ -281,7 +280,7 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
     items,
     currency,
     shareDescriptions,
-    shareLocation,
+    tripsEnabled,
     trips,
     homeCountry,
     loansEnabled,
@@ -418,7 +417,6 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
           hasFamily: !!family,
           netWorthEnabled: !!netWorth,
           tripsEnabled,
-          shareLocation,
         });
         const systemInstruction = {
           parts: [
@@ -445,9 +443,8 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
           netWorth,
           loansLoaded,
           tripsEnabled,
-          shareLocation,
-          trips: shareLocation ? trips : [],
-          homeCountry: shareLocation ? homeCountry || '' : '',
+          trips: tripsEnabled ? trips : [],
+          homeCountry: tripsEnabled ? homeCountry || '' : '',
         };
 
         // One streamed model call. The slow-request offer and the stream

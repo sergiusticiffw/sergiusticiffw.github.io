@@ -147,6 +147,7 @@ const CASES = {
   get_family_financial_timeline: [{}, { scope: 'personal' }],
   list_trips: [{}],
   get_trip_summary: [{ trip: 'Romania' }],
+  get_travel_places: [{}, { includeHome: false }],
 }
 
 /** The context `useAiChat` builds, from the original modules. */
@@ -193,12 +194,12 @@ async function originalApp(fixture, shareDescriptions) {
     items, shareDescriptions, loans: loanContext.snapshots, loanPayments: loanContext.payments,
     loanSources: loanContext.sources, goalsEnabled: true, emergencyFund: fund, family: familyContext,
     netWorthEnabled: true, netWorth, loansLoaded: true,
-    tripsEnabled: true, shareLocation: true, trips, homeCountry,
+    tripsEnabled: true, trips, homeCountry,
   }
   return {
     declarations: getToolDeclarations({
       loansEnabled: true, hasLoans: true, goalsEnabled: true, netWorthEnabled: true, hasFamily: true,
-      tripsEnabled: true, shareLocation: true,
+      tripsEnabled: true,
     }),
     call: (name, args) => executeTool(name, args, ctx),
     summary: [
