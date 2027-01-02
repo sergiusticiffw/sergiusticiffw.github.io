@@ -182,27 +182,55 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
     setNearbyDismissed(true);
   };
 
+  // If adding a new entry and user switches away from Travel ('11'), clear any selected trip.
+  useEffect(() => {
+    if (formType === 'add' && formState.field_category !== '11' && itemLocation.selectedTripId) {
+      itemLocation.setTripId(undefined);
+    }
+  }, [formType, formState.field_category, itemLocation]);
+
   const chipTrips = useMemo(() => {
     if (!tripsEnabled) return [];
-    // Show matching trips for the selected date first, plus selected trip if outside date.
-    const list = [...itemLocation.matchingTrips];
-    if (
-      itemLocation.selectedTripId &&
-      !list.some((trip) => trip.id === itemLocation.selectedTripId)
-    ) {
+    const isTravel = formState.field_category === '11';
+    // Only show trip chips for Travel expenses (or on edit if a trip is already attached so it can be removed).
+    if (!isTravel) {
+      if (formType === 'edit' && itemLocation.selectedTripId) {
+        const current = itemLocation.allTrips.find(
+          (trip) => trip.id === itemLocation.selectedTripId
+        );
+        return current ? [current] : [];
+      }
+      return [];
+    }
+    // For Travel expenses, put date-matching trips first, then other visible trips so the user can pick manually.
+    const seen = new Set<string>();
+    const list: typeof itemLocation.allTrips = [];
+    for (const trip of itemLocation.matchingTrips) {
+      if (!seen.has(trip.id)) {
+        seen.add(trip.id);
+        list.push(trip);
+      }
+    }
+    if (itemLocation.selectedTripId && !seen.has(itemLocation.selectedTripId)) {
       const selected = itemLocation.allTrips.find(
         (trip) => trip.id === itemLocation.selectedTripId
       );
-      if (selected) list.unshift(selected);
+      if (selected) {
+        seen.add(selected.id);
+        list.unshift(selected);
+      }
     }
-    // If no trip matches the date, only offer recent trips for Travel expenses
-    // (e.g. flights/hotels booked in advance).
-    if (list.length === 0 && formState.field_category === '11') {
-      return itemLocation.allTrips.slice(0, 3);
+    for (const trip of itemLocation.allTrips) {
+      if (list.length >= 6) break;
+      if (!seen.has(trip.id)) {
+        seen.add(trip.id);
+        list.push(trip);
+      }
     }
     return list;
   }, [
     tripsEnabled,
+    formType,
     itemLocation.matchingTrips,
     itemLocation.selectedTripId,
     itemLocation.allTrips,

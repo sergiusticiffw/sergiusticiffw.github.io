@@ -59,12 +59,16 @@ export const inMapView = (
 
 /** Canonical JSON text stored in DB, or '' when there is no location. */
 export const locationText = (value: unknown): string => {
-  if (typeof value === 'string') {
-    const parsed = parseLocation(value);
-    return parsed ? JSON.stringify(parsed) : '';
-  }
   const location = parseLocation(value);
-  return location ? JSON.stringify(location) : '';
+  if (!location) return '';
+  if (typeof location.city === 'string') {
+    const trimmed = location.city.trim();
+    const cleaned: ItemLocation = { ...location };
+    if (trimmed) cleaned.city = trimmed;
+    else delete cleaned.city;
+    return JSON.stringify(cleaned);
+  }
+  return JSON.stringify(location);
 };
 
 export const sameLocation = (a?: ItemLocation, b?: ItemLocation): boolean => {

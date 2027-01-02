@@ -487,53 +487,6 @@ var init_model$3 = __esmMin((() => {
 			netWorth: roundWhole$1(assets - liabilities)
 		};
 	};
-}));
-// src/shared/utils/loanSort.ts
-var processLoans;
-var init_loanSort = __esmMin((() => {
-	processLoans = (loans) => {
-		return loans.map((loan) => {
-			if (!loan.cr && loan.sdt) loan.cr = new Date(loan.sdt).getTime();
-			return loan;
-		}).sort((a, b) => {
-			const crA = a.cr || (a.sdt ? new Date(a.sdt).getTime() : 0);
-			return (b.cr || (b.sdt ? new Date(b.sdt).getTime() : 0)) - crA;
-		});
-	};
-}));
-// src/tags/catalog.ts
-var INCOME_TAG_KEY, NO_TAGS, tagGroups, defaultTagsFor, activeTags, sanitizeMap;
-var init_catalog = __esmMin((() => {
-	init_constants();
-	INCOME_TAG_KEY = "income";
-	NO_TAGS = [];
-	tagGroups = () => [...categories.filter((category) => category.value).map((category) => ({
-		key: category.value,
-		label: category.label
-	})), {
-		key: INCOME_TAG_KEY,
-		label: "Income"
-	}];
-	/** Built-in list for one category id, or income. Same array every call. */
-	defaultTagsFor = (key) => {
-		if (key === "income") return incomeSuggestions;
-		return getSuggestions()[key] ?? NO_TAGS;
-	};
-	/** The list forms, filters, and the assistant should use right now. */
-	activeTags = (catalog, key) => {
-		if (catalog.mode !== "custom") return defaultTagsFor(key);
-		return catalog.custom[key] ?? NO_TAGS;
-	};
-	sanitizeMap = (value) => {
-		if (!value || typeof value !== "object") return {};
-		const map = {};
-		for (const [key, tags] of Object.entries(value)) {
-			if (!Array.isArray(tags)) continue;
-			const clean = tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean);
-			if (clean.length) map[key] = clean;
-		}
-		return map;
-	};
 })), 
 // src/features/location/geo.ts
 rawBase, GEO_URL, displayNamesCache, getDisplayNames, countryName, once, download;
@@ -606,6 +559,53 @@ var init_geo = __esmMin((() => {
 		}));
 	});
 	once(async () => (await download("cities-v1.txt")).text());
+}));
+// src/shared/utils/loanSort.ts
+var processLoans;
+var init_loanSort = __esmMin((() => {
+	processLoans = (loans) => {
+		return loans.map((loan) => {
+			if (!loan.cr && loan.sdt) loan.cr = new Date(loan.sdt).getTime();
+			return loan;
+		}).sort((a, b) => {
+			const crA = a.cr || (a.sdt ? new Date(a.sdt).getTime() : 0);
+			return (b.cr || (b.sdt ? new Date(b.sdt).getTime() : 0)) - crA;
+		});
+	};
+}));
+// src/tags/catalog.ts
+var INCOME_TAG_KEY, NO_TAGS, tagGroups, defaultTagsFor, activeTags, sanitizeMap;
+var init_catalog = __esmMin((() => {
+	init_constants();
+	INCOME_TAG_KEY = "income";
+	NO_TAGS = [];
+	tagGroups = () => [...categories.filter((category) => category.value).map((category) => ({
+		key: category.value,
+		label: category.label
+	})), {
+		key: INCOME_TAG_KEY,
+		label: "Income"
+	}];
+	/** Built-in list for one category id, or income. Same array every call. */
+	defaultTagsFor = (key) => {
+		if (key === "income") return incomeSuggestions;
+		return getSuggestions()[key] ?? NO_TAGS;
+	};
+	/** The list forms, filters, and the assistant should use right now. */
+	activeTags = (catalog, key) => {
+		if (catalog.mode !== "custom") return defaultTagsFor(key);
+		return catalog.custom[key] ?? NO_TAGS;
+	};
+	sanitizeMap = (value) => {
+		if (!value || typeof value !== "object") return {};
+		const map = {};
+		for (const [key, tags] of Object.entries(value)) {
+			if (!Array.isArray(tags)) continue;
+			const clean = tags.filter((tag) => typeof tag === "string").map((tag) => tag.trim()).filter(Boolean);
+			if (clean.length) map[key] = clean;
+		}
+		return map;
+	};
 }));
 // src/features/trips/model.ts
 var DAY_MS$4, localToday$1, parseTrips, visibleTrips, daysBetween$2, tripDays;
@@ -10733,7 +10733,7 @@ var FAMILY_AWARE_TOOLS = /* @__PURE__ */ new Set([
 ]);
 var contextDeclaration = {
 	name: CONTEXT_TOOL,
-	description: "Call this first in a conversation. Returns the DATA SUMMARY the other tools refer to: TODAY, CURRENCY, CATEGORIES (ids and names), yearly and monthly totals and, when enabled, LOANS, EMERGENCY FUND, NET WORTH and FAMILY BUDGET. Summary amounts are rounded; use the other tools for exact figures.",
+	description: "Call this first in a conversation. Returns the DATA SUMMARY the other tools refer to: TODAY, CURRENCY, CATEGORIES (ids and names), yearly and monthly totals and, when enabled, LOANS, EMERGENCY FUND, NET WORTH, TRIPS & PLACES and FAMILY BUDGET. Summary amounts are rounded; use the other tools for exact figures.",
 	parameters: {
 		type: "object",
 		properties: {}
@@ -10806,7 +10806,7 @@ var createAssistantRuntime = async (input) => {
 	const netWorthEnabled = profile.net_worth_enabled === true;
 	const tripsEnabled = profile.trips_enabled === true;
 	const shareDescriptions = profile.share_descriptions !== false;
-	const shareLocation = tripsEnabled && profile.share_location === true;
+	const shareLocation = tripsEnabled && profile.share_location !== false;
 	const trips = shareLocation ? safeParseTrips(profile.trips) : [];
 	const homeCountry = shareLocation && typeof profile.home_country === "string" ? profile.home_country.trim().toUpperCase() : "";
 	const declarationsFor = (hasLoans, hasFamily) => [contextDeclaration, ...getToolDeclarations({

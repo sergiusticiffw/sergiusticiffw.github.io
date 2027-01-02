@@ -49,6 +49,8 @@ export type ProfilePreferences = {
   netWorthEnabled?: boolean;
   loansEnabled?: boolean;
   tripsEnabled?: boolean;
+  locationAuto?: boolean;
+  locationManual?: boolean;
   visibleCharts?: string[];
   customChartsEnabled?: boolean;
   aiLanguage?: string;

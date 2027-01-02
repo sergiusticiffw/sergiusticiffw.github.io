@@ -45,7 +45,7 @@ export const setShareDescriptions = (value: boolean) => {
 };
 
 export const getShareLocation = (): boolean =>
-  localStorage.getItem(AI_STORAGE_KEYS.shareLocation) === 'true';
+  localStorage.getItem(AI_STORAGE_KEYS.shareLocation) !== 'false';
 
 export const setShareLocation = (value: boolean) => {
   localStorage.setItem(AI_STORAGE_KEYS.shareLocation, String(value));

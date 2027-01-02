@@ -77,7 +77,7 @@ const FAMILY_AWARE_TOOLS = new Set([
 const contextDeclaration: GeminiFunctionDeclaration = {
   name: CONTEXT_TOOL,
   description:
-    'Call this first in a conversation. Returns the DATA SUMMARY the other tools refer to: TODAY, CURRENCY, CATEGORIES (ids and names), yearly and monthly totals and, when enabled, LOANS, EMERGENCY FUND, NET WORTH and FAMILY BUDGET. Summary amounts are rounded; use the other tools for exact figures.',
+    'Call this first in a conversation. Returns the DATA SUMMARY the other tools refer to: TODAY, CURRENCY, CATEGORIES (ids and names), yearly and monthly totals and, when enabled, LOANS, EMERGENCY FUND, NET WORTH, TRIPS & PLACES and FAMILY BUDGET. Summary amounts are rounded; use the other tools for exact figures.',
   parameters: { type: 'object', properties: {} },
 };
 
@@ -211,10 +211,9 @@ export const createAssistantRuntime = async (input: {
   const goalsEnabled = profile.goals_enabled === true;
   const netWorthEnabled = profile.net_worth_enabled === true;
   const tripsEnabled = profile.trips_enabled === true;
-  // Same default as the app: shared unless switched off.
+  // Same default as the app: shared unless switched off (still gated by tripsEnabled; never shares GPS).
   const shareDescriptions = profile.share_descriptions !== false;
-  // Opt-in privacy setting: places & trips are only shared when explicitly enabled.
-  const shareLocation = tripsEnabled && profile.share_location === true;
+  const shareLocation = tripsEnabled && profile.share_location !== false;
   const trips = shareLocation ? safeParseTrips(profile.trips) : [];
   const homeCountry =
     shareLocation && typeof profile.home_country === 'string'

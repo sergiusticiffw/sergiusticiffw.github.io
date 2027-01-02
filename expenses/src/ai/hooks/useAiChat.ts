@@ -62,6 +62,7 @@ import {
 } from '../aiPreferences';
 import { buildChatSystemInstruction, splitFollowUps } from '../prompts';
 import { recordAiQuestion } from '../sessionStats';
+import { PREFS_APPLIED_EVENT } from '@features/profile/preferencesSync';
 import { getAiLanguage, getShareDescriptions, getShareLocation } from '../storage';
 import { getToolDeclarations } from '../tools/definitions';
 import { TOOL_LABELS, executeTool } from '../tools/executors';
@@ -212,6 +213,13 @@ export function useAiChat(apiKey: string, openrouterApiKey = '') {
     question: string;
     preferModel?: string;
   } | null>(null);
+
+  const [, setPrefsTick] = useState(0);
+  useEffect(() => {
+    const refresh = () => setPrefsTick((n) => n + 1);
+    window.addEventListener(PREFS_APPLIED_EVENT, refresh);
+    return () => window.removeEventListener(PREFS_APPLIED_EVENT, refresh);
+  }, []);
 
   const shareDescriptions = getShareDescriptions();
   const shareLocation = tripsEnabled && getShareLocation();

@@ -43,7 +43,7 @@ as $$
     coalesce(p.preferences -> 'netWorthEnabled' = 'true'::jsonb, false),
     coalesce(p.preferences -> 'tripsEnabled' = 'true'::jsonb, false),
     coalesce(p.preferences -> 'aiShareDescriptions' <> 'false'::jsonb, true),
-    coalesce(p.preferences -> 'aiShareLocation' = 'true'::jsonb, false),
+    coalesce(p.preferences -> 'aiShareLocation' <> 'false'::jsonb, true),
     p.preferences -> 'emergencyFund',
     p.preferences -> 'netWorthAssets',
     p.trips,

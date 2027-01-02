@@ -89,22 +89,7 @@ export const useItemLocation = ({
     return allTrips.filter((trip) => coversSpendDay(trip, day));
   }, [allowTrips, allTrips, day]);
 
-  // On add, automatically pick the active trip covering `date` unless user already chose.
-  useEffect(() => {
-    if (!enabled || !allowTrips || formType !== 'add') return;
-    if (userTouchedTrip.current) return;
-    const direct = allTrips.filter((trip) => coversDay(trip, day));
-    if (direct.length === 1) {
-      setTripIdState(direct[0].id);
-      return;
-    }
-    const spend = allTrips.filter((trip) => coversSpendDay(trip, day));
-    if (spend.length === 1) {
-      setTripIdState(spend[0].id);
-      return;
-    }
-    setTripIdState(undefined);
-  }, [enabled, allowTrips, formType, allTrips, day]);
+  // Trips are never auto-selected on add; the user chooses a trip manually (Travel only).
 
   // On add, capture GPS automatically ONLY when auto GPS is on AND date is today.
   useEffect(() => {
@@ -134,8 +119,9 @@ export const useItemLocation = ({
   const setManualPlace = useCallback((cc: string, city?: string) => {
     userTouchedPlace.current = true;
     const normalizedCc = cc.trim().toUpperCase();
-    const normalizedCity = city?.trim() || '';
-    if (!normalizedCc && !normalizedCity) {
+    // Preserve trailing spaces while the user is typing multi-word cities; trimmed on save.
+    const rawCity = city ?? '';
+    if (!normalizedCc && !rawCity.trim()) {
       setPlace(undefined);
       setStatus('idle');
       return;
@@ -143,7 +129,7 @@ export const useItemLocation = ({
     setPlace({
       v: 1,
       ...(normalizedCc ? { cc: normalizedCc } : {}),
-      ...(normalizedCity ? { city: normalizedCity } : {}),
+      ...(rawCity ? { city: rawCity } : {}),
       src: 'manual',
     });
     setStatus('idle');

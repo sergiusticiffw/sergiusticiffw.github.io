@@ -1,10 +1,17 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { FiCompass, FiMapPin, FiRefreshCw, FiX } from 'react-icons/fi';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { FiChevronDown, FiCompass, FiMapPin, FiRefreshCw, FiX } from 'react-icons/fi';
 import { useLocalization } from '@shared/context/localization';
 import { citiesOf, countryName, countryOptions, type City } from './geo';
 import type { ItemLocation } from './model';
 import type { LocationStatus } from './useItemLocation';
 import type { Trip } from '@features/trips/model';
+
+const normalizeSearch = (value: string) =>
+  value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .trim();
 
 interface TripChipsProps {
   trips: Trip[];
@@ -77,6 +84,8 @@ export const LocationField: React.FC<LocationFieldProps> = ({
   const { t, language } = useLocalization();
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cities, setCities] = useState<City[]>([]);
+  const [cityMenuOpen, setCityMenuOpen] = useState(false);
+  const cityInputRef = useRef<HTMLInputElement>(null);
 
   const hasPlace = !!(
     location &&
@@ -84,7 +93,11 @@ export const LocationField: React.FC<LocationFieldProps> = ({
     (location.cc || location.city || Number.isFinite(location.lat))
   );
 
-  const selectedCc = hasPlace ? location?.cc || '' : '';
+  const selectedCc = hasPlace
+    ? location?.cc || ''
+    : location?.src === 'trip'
+      ? location.cc || ''
+      : '';
   const selectedCity = hasPlace ? location?.city || '' : '';
 
   const countries = useMemo(() => countryOptions(language), [language]);
@@ -109,16 +122,25 @@ export const LocationField: React.FC<LocationFieldProps> = ({
     };
   }, [showPicker, selectedCc]);
 
-  // Hide completely unless the item has a place, GPS is actively locating/errored,
-  // or the user explicitly enabled the manual place picker.
-  if (!manualEnabled && !hasPlace && status === 'idle') {
-    return null;
-  }
+  const filteredCities = useMemo(() => {
+    if (cities.length === 0) return [];
+    const query = normalizeSearch(selectedCity);
+    if (!query) return cities.slice(0, 60);
+    const starts: City[] = [];
+    const contains: City[] = [];
+    for (const city of cities) {
+      const norm = normalizeSearch(city.name);
+      if (norm.startsWith(query)) starts.push(city);
+      else if (norm.includes(query)) contains.push(city);
+      if (starts.length + contains.length >= 60) break;
+    }
+    return [...starts, ...contains];
+  }, [cities, selectedCity]);
 
   const placeLabel = (() => {
-    if (!hasPlace || !location) return '';
+    if (!location) return '';
     const parts: string[] = [];
-    if (location.city) parts.push(location.city);
+    if (location.city?.trim()) parts.push(location.city.trim());
     if (location.cc) parts.push(countryName(location.cc, language));
     if (parts.length > 0) return parts.join(', ');
     if (Number.isFinite(location.lat) && Number.isFinite(location.lng)) {
@@ -186,7 +208,10 @@ export const LocationField: React.FC<LocationFieldProps> = ({
           {hasPlace && (
             <button
               type="button"
-              onClick={onClear}
+              onClick={() => {
+                setCityMenuOpen(false);
+                onClear();
+              }}
               title={t('common.clear')}
               aria-label={t('common.clear')}
               className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-app-muted transition-colors hover:bg-white/[0.08] hover:text-app-primary"
@@ -198,10 +223,13 @@ export const LocationField: React.FC<LocationFieldProps> = ({
       </div>
 
       {showPicker && (
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
           <select
             value={selectedCc}
-            onChange={(e) => onManualChange(e.target.value, '')}
+            onChange={(e) => {
+              setCityMenuOpen(false);
+              onManualChange(e.target.value, '');
+            }}
             aria-label={t('location.country')}
             className="min-h-9 w-full rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1.5 text-xs text-app-primary outline-none focus:border-[var(--color-app-accent)]"
           >
@@ -214,22 +242,104 @@ export const LocationField: React.FC<LocationFieldProps> = ({
           </select>
 
           {selectedCc && (
-            <div>
-              <input
-                type="text"
-                list={`cities-${selectedCc}`}
-                value={selectedCity}
-                onChange={(e) => onManualChange(selectedCc, e.target.value)}
-                placeholder={t('location.cityPlaceholder')}
-                aria-label={t('location.city')}
-                className="min-h-9 w-full rounded-lg border border-white/[0.12] bg-white/[0.05] px-2.5 py-1.5 text-xs text-app-primary outline-none placeholder:text-app-placeholder focus:border-[var(--color-app-accent)]"
-              />
-              {cities.length > 0 && (
-                <datalist id={`cities-${selectedCc}`}>
-                  {cities.slice(0, 200).map((city) => (
-                    <option key={city.name} value={city.name} />
-                  ))}
-                </datalist>
+            <div className="relative">
+              <div className="relative flex items-center">
+                <input
+                  ref={cityInputRef}
+                  type="text"
+                  autoComplete="off"
+                  value={selectedCity}
+                  onFocus={() => setCityMenuOpen(true)}
+                  onBlur={() => {
+                    setCityMenuOpen(false);
+                    if (selectedCity && selectedCity !== selectedCity.trim()) {
+                      onManualChange(selectedCc, selectedCity.trim());
+                    }
+                  }}
+                  onChange={(e) => {
+                    setCityMenuOpen(true);
+                    onManualChange(selectedCc, e.target.value);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      setCityMenuOpen(false);
+                    } else if (e.key === 'Enter' && cityMenuOpen && filteredCities.length > 0) {
+                      e.preventDefault();
+                      onManualChange(selectedCc, filteredCities[0].name);
+                      setCityMenuOpen(false);
+                    }
+                  }}
+                  placeholder={t('location.cityPlaceholder')}
+                  aria-label={t('location.city')}
+                  className="min-h-9 w-full rounded-lg border border-white/[0.12] bg-white/[0.05] py-1.5 pl-2.5 pr-12 text-xs text-app-primary outline-none placeholder:text-app-placeholder focus:border-[var(--color-app-accent)]"
+                />
+                <div className="absolute right-1 flex items-center">
+                  {selectedCity && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        onManualChange(selectedCc, '');
+                        setCityMenuOpen(true);
+                        cityInputRef.current?.focus();
+                      }}
+                      aria-label={t('common.clear')}
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-app-muted hover:text-app-primary"
+                    >
+                      <FiX size={12} />
+                    </button>
+                  )}
+                  {cities.length > 0 && (
+                    <button
+                      type="button"
+                      onMouseDown={(e) => {
+                        e.preventDefault();
+                        setCityMenuOpen((open) => !open);
+                        cityInputRef.current?.focus();
+                      }}
+                      aria-label={t('location.city')}
+                      className="flex h-6 w-6 cursor-pointer items-center justify-center rounded border-0 bg-transparent text-app-muted hover:text-app-primary"
+                    >
+                      <FiChevronDown
+                        size={13}
+                        className={`transition-transform ${cityMenuOpen ? 'rotate-180' : ''}`}
+                      />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {cityMenuOpen && filteredCities.length > 0 && (
+                <div
+                  role="listbox"
+                  aria-label={t('location.city')}
+                  className="mt-1 max-h-44 w-full overflow-y-auto rounded-lg border border-white/[0.14] bg-[var(--color-app-surface,#181924)] p-1 shadow-xl"
+                >
+                  {filteredCities.map((city) => {
+                    const active =
+                      normalizeSearch(city.name) === normalizeSearch(selectedCity);
+                    return (
+                      <button
+                        key={`${city.name}-${city.lat}-${city.lng}`}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          onManualChange(selectedCc, city.name);
+                          setCityMenuOpen(false);
+                        }}
+                        className={`flex w-full cursor-pointer items-center justify-between rounded-md border-0 px-2.5 py-1.5 text-left text-xs transition-colors ${
+                          active
+                            ? 'bg-[var(--color-app-accent)] text-[var(--color-btn-on-accent)] font-medium'
+                            : 'bg-transparent text-app-primary hover:bg-white/[0.08]'
+                        }`}
+                      >
+                        <span className="truncate">{city.name}</span>
+                      </button>
+                    );
+                  })}
+                </div>
               )}
             </div>
           )}

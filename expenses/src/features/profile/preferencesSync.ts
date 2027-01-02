@@ -66,6 +66,11 @@ import {
   hydrateNetWorthAssetsFromPrefs,
   hydrateNetWorthCashFromPrefs,
 } from '../netWorth/assetsStore';
+import {
+  getLocationSettings,
+  setAutoLocation,
+  setManualLocation,
+} from '../location/position';
 
 const DEBOUNCE_MS = 500;
 const LANG_EVENT = 'expenses:prefs-language';
@@ -84,6 +89,7 @@ const readLanguage = (): string => {
 
 export const readLocalPreferences = (): ProfilePreferences => {
   const fund = getEmergencyFund();
+  const locSettings = getLocationSettings();
   return {
     v: 1,
     theme: settingsStore.state.theme || DEFAULT_THEME_ID,
@@ -93,6 +99,8 @@ export const readLocalPreferences = (): ProfilePreferences => {
     netWorthEnabled: !!settingsStore.state.netWorthEnabled,
     loansEnabled: !!settingsStore.state.loansEnabled,
     tripsEnabled: !!settingsStore.state.tripsEnabled,
+    locationAuto: !!locSettings.auto,
+    locationManual: !!locSettings.manual,
     visibleCharts: readStoredVisibleCharts(),
     customChartsEnabled: readCustomChartsEnabled(),
     aiLanguage: getAiLanguage(),
@@ -139,6 +147,12 @@ export const applyPreferencesLocally = (
     }
     if (typeof p.tripsEnabled === 'boolean') {
       setTripsEnabled(p.tripsEnabled);
+    }
+    if (typeof p.locationAuto === 'boolean') {
+      setAutoLocation(p.locationAuto, false);
+    }
+    if (typeof p.locationManual === 'boolean') {
+      setManualLocation(p.locationManual, false);
     }
     if (Array.isArray(p.visibleCharts)) {
       writeStoredVisibleCharts(p.visibleCharts.filter((c) => typeof c === 'string'));
@@ -340,6 +354,8 @@ export const flushPreferencesPush = async (): Promise<boolean> => {
       'goalsEnabled',
       'netWorthEnabled',
       'tripsEnabled',
+      'locationAuto',
+      'locationManual',
     ] as const;
     for (const key of FEATURE_FLAGS) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) continue;

@@ -45,22 +45,30 @@ export const useLocationSettings = (): LocationSettingsState =>
 export const isAutoLocationOn = (): boolean => settingsSnapshot.auto;
 export const isManualLocationOn = (): boolean => settingsSnapshot.manual;
 
-export const setAutoLocation = (on: boolean): void => {
+const pushLocationPref = (patch: { locationAuto?: boolean; locationManual?: boolean }) => {
+  void import('../profile/preferencesSync')
+    .then((m) => m.schedulePreferencesPush(patch))
+    .catch(() => undefined);
+};
+
+export const setAutoLocation = (on: boolean, sync = true): void => {
   try {
     localStorage.setItem(AUTO_KEY, on ? '1' : '0');
   } catch {
     // ignore storage errors
   }
   publish({ ...settingsSnapshot, auto: on });
+  if (sync) pushLocationPref({ locationAuto: on });
 };
 
-export const setManualLocation = (on: boolean): void => {
+export const setManualLocation = (on: boolean, sync = true): void => {
   try {
     localStorage.setItem(MANUAL_KEY, on ? '1' : '0');
   } catch {
     // ignore storage errors
   }
   publish({ ...settingsSnapshot, manual: on });
+  if (sync) pushLocationPref({ locationManual: on });
 };
 
 export interface LocateResult {

@@ -11,6 +11,10 @@ import {
   setManualLocation,
   useLocationSettings,
 } from '@features/location/position';
+import {
+  flushPreferencesPush,
+  schedulePreferencesPush,
+} from '@features/profile/preferencesSync';
 import { saveHomeCountry, useTrips } from '@features/trips/store';
 
 const LocationSettings: React.FC = () => {
@@ -38,6 +42,8 @@ const LocationSettings: React.FC = () => {
   const handleAutoToggle = async (checked: boolean) => {
     if (!checked) {
       setAutoLocation(false);
+      schedulePreferencesPush({ locationAuto: false });
+      void flushPreferencesPush();
       return;
     }
     setCheckingGps(true);
@@ -45,6 +51,8 @@ const LocationSettings: React.FC = () => {
       const result = await locateDevice({ force: true });
       if (result.ok) {
         setAutoLocation(true);
+        schedulePreferencesPush({ locationAuto: true });
+        void flushPreferencesPush();
         showNotification(t('location.gpsEnabled'), notificationType.SUCCESS);
       } else {
         setAutoLocation(false);
@@ -58,6 +66,12 @@ const LocationSettings: React.FC = () => {
     } finally {
       setCheckingGps(false);
     }
+  };
+
+  const handleManualToggle = (checked: boolean) => {
+    setManualLocation(checked);
+    schedulePreferencesPush({ locationManual: checked });
+    void flushPreferencesPush();
   };
 
   return (
@@ -130,7 +144,7 @@ const LocationSettings: React.FC = () => {
           </div>
           <Switch
             checked={manual}
-            onCheckedChange={setManualLocation}
+            onCheckedChange={handleManualToggle}
             aria-labelledby="manual-location-label"
           />
         </div>

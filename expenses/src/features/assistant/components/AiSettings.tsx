@@ -552,6 +552,17 @@ const PreferencesSection = () => {
   const [prefs, setPrefs] = useState<AiBehaviorPreferences>(getAiPreferences);
   const [debug, setDebug] = useState(isAiDebugEnabled);
 
+  useEffect(() => {
+    const refresh = () => {
+      setShare(getShareDescriptions());
+      setShareLoc(getShareLocation());
+      setLanguage(getAiLanguage());
+      setPrefs(getAiPreferences());
+    };
+    window.addEventListener(PREFS_APPLIED_EVENT, refresh);
+    return () => window.removeEventListener(PREFS_APPLIED_EVENT, refresh);
+  }, []);
+
   return (
     <div className="flex flex-col gap-3">
       <label className="flex items-center justify-between gap-3">
