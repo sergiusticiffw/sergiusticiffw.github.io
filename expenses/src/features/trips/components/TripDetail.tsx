@@ -327,7 +327,6 @@ const TripDetail = ({ trip, onBack, pickFirst }: TripDetailProps) => {
             pendingSyncIds={pendingSyncIds}
             onEdit={(id) => setEditId(id)}
             onDelete={(id) => setDeleteId(id)}
-            groupByDay
           />
         ) : (
           <div className="rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-8 text-center">

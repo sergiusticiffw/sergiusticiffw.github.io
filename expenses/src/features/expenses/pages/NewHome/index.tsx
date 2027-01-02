@@ -752,7 +752,6 @@ const NewHome = () => {
                     pendingSyncIds={pendingSyncIds}
                     onEdit={handleEdit}
                     onDelete={(id) => setShowDeleteModal(id)}
-                    groupByDay
                     toolbarEnd={viewToggle}
                   />
                 </div>
@@ -792,7 +791,6 @@ const NewHome = () => {
                     pendingSyncIds={pendingSyncIds}
                     onEdit={handleEdit}
                     onDelete={(id) => setShowDeleteModal(id)}
-                    groupByDay
                   />
                 )}
               </div>

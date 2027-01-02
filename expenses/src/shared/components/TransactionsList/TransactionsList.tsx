@@ -69,7 +69,7 @@ function TransactionsList({
   onEdit,
   onDelete,
   pendingSyncIds,
-  groupByDay = true,
+  groupByDay = false,
   hideDateColumn = false,
   hideDateHeader = false,
   changedItems = {},
@@ -205,7 +205,7 @@ function TransactionsList({
       <div
         key={transaction.id}
         className={cn(
-          'relative w-full overflow-hidden',
+          'relative w-full overflow-hidden rounded-xl border border-white/[0.08] bg-[var(--color-app-bg)]',
           transaction.simulated && 'border-l-4 border-l-[#ff9800]',
           changeType === 'new' &&
             'animate-[slideIn_var(--duration-base)_ease-out] motion-safe',
@@ -269,11 +269,13 @@ function TransactionsList({
           }
         >
           {!showDayGroups && !hideDateColumn && (
-            <div className="flex flex-col items-center justify-center min-w-[38px] shrink-0">
-              <div className="text-[1.05rem] font-bold tabular-nums text-app-primary leading-none">
+            <div className="flex flex-col items-center justify-center min-w-[50px] shrink-0">
+              <div className="text-2xl font-bold tabular-nums text-app-primary leading-none">
                 {day}
               </div>
-              <div className="text-micro text-app-muted mt-0.5">{month}</div>
+              <div className="text-xs font-semibold text-app-muted mt-1 tracking-wide">
+                {month}
+              </div>
             </div>
           )}
 
@@ -450,7 +452,7 @@ function TransactionsList({
               {formatDate(dayKey, { weekday: true })}
             </h3>
           )}
-          <div className="flex flex-col divide-y divide-white/[0.07] overflow-hidden rounded-2xl border border-white/8 bg-[var(--color-app-bg)]">
+          <div className="flex flex-col gap-2">
             {(grouped[dayKey] ?? []).map(renderRow)}
           </div>
         </div>
