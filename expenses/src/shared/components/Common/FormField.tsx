@@ -1,5 +1,6 @@
 import React from 'react';
 import { useLocalization } from '@shared/context/localization';
+import { useLargeAmountInput } from '@stores/settingsStore';
 
 export interface FormFieldProps {
   id?: string;
@@ -101,13 +102,20 @@ const FormField: React.FC<FormFieldProps> = ({
   multiline = false,
 }) => {
   const { t } = useLocalization();
+  const largeAmountInput = useLargeAmountInput();
   const fieldId = id || name;
 
   // Ensure value is never null - convert null/undefined to empty string
   const safeValue = value == null ? '' : value;
+  const resolvedClassName = largeAmountInput
+    ? className
+    : className
+        .split(/\s+/)
+        .filter((token) => token && token !== 'amount-hero')
+        .join(' ');
 
   return (
-    <div className={`form-group ${required ? 'required' : ''} ${className}`}>
+    <div className={`form-group ${required ? 'required' : ''} ${resolvedClassName}`}>
       <label htmlFor={fieldId}>{label}</label>
       <div className="input-wrapper">
         {multiline ? (

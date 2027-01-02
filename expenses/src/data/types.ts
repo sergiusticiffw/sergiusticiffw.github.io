@@ -51,6 +51,7 @@ export type ProfilePreferences = {
   tripsEnabled?: boolean;
   locationAuto?: boolean;
   locationManual?: boolean;
+  largeAmountInput?: boolean;
   visibleCharts?: string[];
   customChartsEnabled?: boolean;
   aiLanguage?: string;

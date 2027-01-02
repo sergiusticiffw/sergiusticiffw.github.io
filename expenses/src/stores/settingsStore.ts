@@ -11,6 +11,7 @@ const GOALS_ENABLED_KEY = 'goalsEnabled';
 const NET_WORTH_ENABLED_KEY = 'netWorthEnabled';
 const LOANS_ENABLED_KEY = 'loansEnabled';
 const TRIPS_ENABLED_KEY = 'tripsEnabled';
+const LARGE_AMOUNT_INPUT_KEY = 'largeAmountInput';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -39,6 +40,7 @@ const initialState: SettingsState = {
   netWorthEnabled: readJson(NET_WORTH_ENABLED_KEY, false),
   loansEnabled: readJson(LOANS_ENABLED_KEY, false),
   tripsEnabled: readJson(TRIPS_ENABLED_KEY, false),
+  largeAmountInput: readJson(LARGE_AMOUNT_INPUT_KEY, false),
 };
 
 const settingsStore = new Store<SettingsState>(initialState);
@@ -73,6 +75,10 @@ export function useLoansEnabled(): boolean {
 
 export function useTripsEnabled(): boolean {
   return useStore(settingsStore, (s) => s.tripsEnabled);
+}
+
+export function useLargeAmountInput(): boolean {
+  return useStore(settingsStore, (s) => s.largeAmountInput);
 }
 
 function persist<K extends keyof SettingsState>(key: string, value: SettingsState[K]) {
@@ -123,6 +129,12 @@ export function setTripsEnabled(value: boolean): void {
   persist(TRIPS_ENABLED_KEY, value);
   settingsStore.setState((s) => ({ ...s, tripsEnabled: value }));
   pushPrefs({ tripsEnabled: value });
+}
+
+export function setLargeAmountInput(value: boolean): void {
+  persist(LARGE_AMOUNT_INPUT_KEY, value);
+  settingsStore.setState((s) => ({ ...s, largeAmountInput: value }));
+  pushPrefs({ largeAmountInput: value });
 }
 
 export function hydrateSettings(partial: Partial<SettingsState>): void {

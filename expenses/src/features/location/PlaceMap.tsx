@@ -31,11 +31,6 @@ const PlaceMap: React.FC<PlaceMapProps> = ({ lat, lng, acc }) => {
         attributionControl: false,
       });
 
-      map.addControl(
-        new maplibregl.AttributionControl({ compact: true }),
-        'bottom-right'
-      );
-
       // Custom pulsing accent dot marker
       const el = document.createElement('div');
       el.style.width = '16px';

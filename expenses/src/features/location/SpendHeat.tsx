@@ -136,11 +136,6 @@ const SpendHeat: React.FC<SpendHeatProps> = ({ items, onViewChange }) => {
       });
       mapRef.current = map;
 
-      map.addControl(
-        new maplibregl.AttributionControl({ compact: true }),
-        'bottom-right'
-      );
-
       map.on('style.load', () => {
         if (!map || disposed) return;
         const data = buildFeatureCollection(pinnedRef.current);

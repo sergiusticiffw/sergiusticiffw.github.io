@@ -9,6 +9,7 @@ import { getSession } from '../../crypto/encryptionState';
 import {
   hydrateSettings,
   setGoalsEnabled,
+  setLargeAmountInput,
   setLoansEnabled,
   setNetWorthEnabled,
   setTripsEnabled,
@@ -101,6 +102,7 @@ export const readLocalPreferences = (): ProfilePreferences => {
     tripsEnabled: !!settingsStore.state.tripsEnabled,
     locationAuto: !!locSettings.auto,
     locationManual: !!locSettings.manual,
+    largeAmountInput: !!settingsStore.state.largeAmountInput,
     visibleCharts: readStoredVisibleCharts(),
     customChartsEnabled: readCustomChartsEnabled(),
     aiLanguage: getAiLanguage(),
@@ -153,6 +155,9 @@ export const applyPreferencesLocally = (
     }
     if (typeof p.locationManual === 'boolean') {
       setManualLocation(p.locationManual, false);
+    }
+    if (typeof p.largeAmountInput === 'boolean') {
+      setLargeAmountInput(p.largeAmountInput);
     }
     if (Array.isArray(p.visibleCharts)) {
       writeStoredVisibleCharts(p.visibleCharts.filter((c) => typeof c === 'string'));
@@ -356,6 +361,7 @@ export const flushPreferencesPush = async (): Promise<boolean> => {
       'tripsEnabled',
       'locationAuto',
       'locationManual',
+      'largeAmountInput',
     ] as const;
     for (const key of FEATURE_FLAGS) {
       if (Object.prototype.hasOwnProperty.call(patch, key)) continue;

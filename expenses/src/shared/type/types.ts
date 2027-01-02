@@ -236,4 +236,6 @@ export interface SettingsState {
   loansEnabled: boolean;
   /** Trips & Maps feature. Off by default. */
   tripsEnabled: boolean;
+  /** Large centered hero amount input in forms. Off by default (standard input). */
+  largeAmountInput: boolean;
 }

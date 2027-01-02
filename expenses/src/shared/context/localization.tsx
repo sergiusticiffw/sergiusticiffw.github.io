@@ -312,13 +312,13 @@ const translations = {
     'location.homeSaved': 'Home country saved.',
     'location.autoGpsTitle': 'Auto-tag new entries with GPS',
     'location.autoGpsDesc':
-      'On this device only. Resolves city and country locally when adding entries dated today.',
-    'location.gpsEnabled': 'Automatic GPS location enabled on this device.',
+      'Resolves city and country locally on device when adding entries dated today.',
+    'location.gpsEnabled': 'Automatic GPS location enabled.',
     'location.manualTitle': 'Show manual place picker in forms',
     'location.manualDesc':
-      'On this device only. Lets you pick country and city when adding or editing entries.',
+      'Lets you pick country and city when adding or editing entries.',
     'location.attribution':
-      'Country & city lookup runs locally on your device using Natural Earth borders and GeoNames cities5000 (CC BY 4.0).',
+      'Country & city lookup runs locally using Natural Earth and GeoNames cities5000 (CC BY 4.0). Street tiles © OpenFreeMap · OpenMapTiles · OpenStreetMap contributors.',
     'location.tripLabel': 'Trip',
     'location.locating': 'Getting location…',
     'location.permissionDenied': 'Location permission denied.',
@@ -611,6 +611,9 @@ const translations = {
     'profile.language': 'Language',
     'profile.currency': 'Currency',
     'profile.theme': 'Theme',
+    'profile.largeAmountInput': 'Large amount input',
+    'profile.largeAmountInputHint':
+      'Show a large, centered amount field in transaction, income, and goal forms.',
     'profile.darkMode': 'Dark Mode',
     'profile.lightMode': 'Light Mode',
     'profile.autoMode': 'Auto Mode',
@@ -1831,13 +1834,13 @@ const translations = {
     'location.homeSaved': 'Țara de acasă a fost salvată.',
     'location.autoGpsTitle': 'Adaugă automat GPS la intrări noi',
     'location.autoGpsDesc':
-      'Doar pe acest dispozitiv. Determină orașul și țara local pentru intrările datate azi.',
-    'location.gpsEnabled': 'Locația GPS automată a fost activată pe acest dispozitiv.',
+      'Determină orașul și țara local pe dispozitiv pentru intrările datate azi.',
+    'location.gpsEnabled': 'Locația GPS automată a fost activată.',
     'location.manualTitle': 'Arată selector manual de locație în formulare',
     'location.manualDesc':
-      'Doar pe acest dispozitiv. Permite alegerea țării și orașului la adăugare sau editare.',
+      'Permite alegerea țării și orașului la adăugare sau editare.',
     'location.attribution':
-      'Identificarea țării și orașului rulează local pe dispozitiv folosind Natural Earth și GeoNames cities5000 (CC BY 4.0).',
+      'Identificarea țării și orașului rulează local folosind Natural Earth și GeoNames cities5000 (CC BY 4.0). Hărți stradale © OpenFreeMap · OpenMapTiles · OpenStreetMap contributors.',
     'location.tripLabel': 'Călătorie',
     'location.locating': 'Se caută locația…',
     'location.permissionDenied': 'Permisiunea pentru locație a fost refuzată.',
@@ -2137,6 +2140,9 @@ const translations = {
     'profile.language': 'Limbă',
     'profile.currency': 'Monedă',
     'profile.theme': 'Temă',
+    'profile.largeAmountInput': 'Câmp mare pentru sumă',
+    'profile.largeAmountInputHint':
+      'Afișează un câmp mare și centrat pentru sumă în formularele de cheltuieli, venituri și obiective.',
     'profile.darkMode': 'Mod Întunecat',
     'profile.lightMode': 'Mod Luminos',
     'profile.autoMode': 'Mod Automat',

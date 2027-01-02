@@ -15,6 +15,8 @@ import {
   setLoansEnabled,
   useTripsEnabled,
   setTripsEnabled,
+  useLargeAmountInput,
+  setLargeAmountInput,
   useOnboardingComplete,
   setOnboardingComplete,
 } from '@stores/settingsStore';
@@ -76,11 +78,13 @@ import {
   replaceEmergencyFund,
 } from '../../../features/goals/store';
 import {
+  flushPreferencesPush,
   persistGoalsToSupabase,
   persistLanguageToSupabase,
   persistLoansToSupabase,
   persistNetWorthToSupabase,
   persistTripsToSupabase,
+  schedulePreferencesPush,
 } from '../../../features/profile/preferencesSync';
 import {
   buildBackupSnapshot,
@@ -119,6 +123,7 @@ const Profile = () => {
   const netWorthEnabled = useNetWorthEnabled();
   const loansEnabled = useLoansEnabled();
   const tripsEnabled = useTripsEnabled();
+  const largeAmountInput = useLargeAmountInput();
   const onboardingComplete = useOnboardingComplete();
   const apiClient = useApiClient();
   const [goalsSyncing, setGoalsSyncing] = useState(false);
@@ -725,6 +730,32 @@ const Profile = () => {
                 </button>
               );
             })}
+          </div>
+          <div className="pt-4 mt-4 border-t border-white/[0.06] flex items-center justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <span
+                id="large-amount-input-label"
+                className="block text-body text-app-secondary"
+              >
+                {t('profile.largeAmountInput')}
+              </span>
+              <span className="block mt-1 text-xs text-app-muted">
+                {t('profile.largeAmountInputHint')}
+              </span>
+            </div>
+            <Switch
+              checked={largeAmountInput}
+              aria-labelledby="large-amount-input-label"
+              onCheckedChange={(checked) => {
+                setLargeAmountInput(checked);
+                schedulePreferencesPush({ largeAmountInput: checked });
+                void flushPreferencesPush();
+                showNotification(
+                  t('notification.profileUpdated'),
+                  notificationType.SUCCESS
+                );
+              }}
+            />
           </div>
         </div>
 
