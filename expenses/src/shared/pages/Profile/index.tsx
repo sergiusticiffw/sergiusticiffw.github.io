@@ -51,6 +51,7 @@ import TagSettings from '../../../features/profile/TagSettings';
 import FamilySettings from '../../../features/profile/FamilySettings';
 import LocationSettings from '../../../features/profile/LocationSettings';
 import BiometricSettings from '../../../features/privacy/BiometricSettings';
+import PrivacySettings from '../../../features/privacy/PrivacySettings';
 import {
   displayNameFromHousehold,
   getDataProvider,
@@ -1182,6 +1183,7 @@ const Profile = () => {
           userId={String(userDetails?.current_user?.uid ?? '')}
           displayName={String(userDetails?.current_user?.name ?? '')}
         />
+        <PrivacySettings />
 
         {/* Logout Button */}
         <button

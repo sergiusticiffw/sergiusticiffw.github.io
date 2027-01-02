@@ -29,6 +29,12 @@ import { logger } from '@shared/utils/logger';
 import { getStoredToken } from '@shared/utils/authStorage';
 import { useAuthState } from '@shared/context/context';
 import { settingsStore } from '@stores/settingsStore';
+import {
+  needsEncryptionKey,
+  useEncryptionState,
+} from '../crypto/encryptionState';
+import KeyNeededScreen from '../features/privacy/KeyNeededScreen';
+import MigrationProgress from '../features/privacy/MigrationProgress';
 import BiometricLockGate from '../features/privacy/BiometricLockGate';
 
 function RouteFallback() {
@@ -73,30 +79,37 @@ function requireTripsEnabled() {
 
 function RootComponent() {
   const { token, userDetails } = useAuthState();
+  const encryption = useEncryptionState();
+  const lockedOut = !!token && needsEncryptionKey(encryption);
   const userId = String(userDetails?.current_user?.uid ?? '');
   const pathname = useLocation({ select: (location) => location.pathname });
 
   const shell = (
     <div className="h-dvh w-full max-w-full flex flex-col overflow-hidden bg-[var(--color-app-bg)]">
       <SyncStatusIndicator />
+      <MigrationProgress />
       <Navbar />
       <main
         className="main-content flex-1 min-h-0 overflow-y-auto overflow-x-hidden pb-[calc(95px+env(safe-area-inset-bottom,0px))] w-full relative block scroll-smooth bg-[var(--color-app-bg)] overflow-touch"
       >
-        <Suspense fallback={<RouteFallback />}>
-          <ErrorBoundary
-            resetKey={pathname}
-            onError={(error, errorInfo) => {
-              logger.error(
-                'Application error caught by ErrorBoundary:',
-                error,
-                errorInfo
-              );
-            }}
-          >
-            <Outlet />
-          </ErrorBoundary>
-        </Suspense>
+        {lockedOut ? (
+          <KeyNeededScreen />
+        ) : (
+          <Suspense fallback={<RouteFallback />}>
+            <ErrorBoundary
+              resetKey={pathname}
+              onError={(error, errorInfo) => {
+                logger.error(
+                  'Application error caught by ErrorBoundary:',
+                  error,
+                  errorInfo
+                );
+              }}
+            >
+              <Outlet />
+            </ErrorBoundary>
+          </Suspense>
+        )}
       </main>
     </div>
   );

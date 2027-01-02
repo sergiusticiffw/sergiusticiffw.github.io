@@ -9,6 +9,7 @@ import { isIndexedDBAvailable } from './indexedDB';
 import { logger } from './logger';
 import { retryWithBackoff, retryPresets } from './retry';
 import { getApiBaseUrl, fetchWithFallback } from './apiBase';
+import { isWriteBlocked } from '../../crypto/encryptionState';
 
 /** Build API URL without double slashes */
 function buildApiUrl(path: string): string {
@@ -376,12 +377,18 @@ export const deleteNode = async (
                 console.error('Delete sync failed:', error);
               });
           }
+        } else if (isWriteBlocked()) {
+          callback(null);
         } else {
           const result = await providerDelete(token, 'transaction', nid);
           callback({ ok: result.success } as Response);
         }
       }
     } catch (error) {
+      if (error instanceof Error && error.message === 'write-blocked') {
+        callback(null);
+        return;
+      }
       console.error('Error in offline delete:', error);
       try {
         const result = await providerDelete(

@@ -21,6 +21,7 @@ import {
   profileFromDrupalUser,
   writeResultFromDrupalNode,
 } from './mappers';
+import { LOCATION_FIELD, locationText } from '../../../features/location/model';
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,13 +64,43 @@ const normalizeDrupalPaymentBody = (body: unknown): unknown => {
   return next;
 };
 
-/** Drop Supabase-only location keys before Drupal node POST/PATCH (unknown field_* → 422). */
-const stripDrupalLocationFields = (body: unknown): unknown => {
+/**
+ * Normalize transaction/income bodies for Drupal REST:
+ * - Drop Supabase-only aliases (location, loc, encrypted_payload).
+ * - Keep field_location normalized to [jsonText] when non-empty.
+ * - On create (POST), omit empty field_location so items without a location never send it.
+ * - On update (PATCH), keep field_location: [] when explicitly passed so existing locations can be cleared (including during encryption).
+ */
+const normalizeDrupalTransactionBody = (
+  body: unknown,
+  isCreate: boolean
+): unknown => {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return body;
   const next = { ...(body as Record<string, unknown>) };
-  delete next.field_location;
+  const hasFieldLocation =
+    Object.prototype.hasOwnProperty.call(next, LOCATION_FIELD) ||
+    Object.prototype.hasOwnProperty.call(next, 'location') ||
+    Object.prototype.hasOwnProperty.call(next, 'loc');
+  const rawField = next[LOCATION_FIELD];
+  const rawLoc = Array.isArray(rawField)
+    ? (rawField[0] as { value?: unknown } | undefined)?.value ?? rawField[0]
+    : (rawField as { value?: unknown } | undefined)?.value ?? rawField;
+  const fallbackLoc = rawLoc ?? next.location ?? next.loc;
+
   delete next.location;
   delete next.loc;
+  delete next.encrypted_payload;
+
+  if (hasFieldLocation) {
+    const text = locationText(fallbackLoc);
+    if (text) {
+      next[LOCATION_FIELD] = [text];
+    } else if (isCreate) {
+      delete next[LOCATION_FIELD];
+    } else {
+      next[LOCATION_FIELD] = [];
+    }
+  }
   return next;
 };
 
@@ -132,7 +163,7 @@ export function createDrupalDataProvider(): DataProvider {
       return asWrite(
         await ensureClient().post(
           API_ENDPOINTS.CREATE_NODE,
-          stripDrupalLocationFields(body)
+          normalizeDrupalTransactionBody(body, true)
         )
       );
     },
@@ -141,7 +172,7 @@ export function createDrupalDataProvider(): DataProvider {
       return asWrite(
         await ensureClient().patch(
           API_ENDPOINTS.EXPENSE(id),
-          stripDrupalLocationFields(body)
+          normalizeDrupalTransactionBody(body, false)
         )
       );
     },

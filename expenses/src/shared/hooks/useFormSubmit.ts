@@ -14,6 +14,8 @@ import {
 } from '@shared/utils/offlineAPI';
 import { logger } from '@shared/utils/logger';
 import { sanitizeFormField } from '@shared/utils/sanitization';
+import { isWriteBlocked } from '../../crypto/encryptionState';
+import { encodeNodeBody } from '../../crypto/nodeCodec';
 import { getDataProvider } from '../../data';
 import type { WriteResult } from '../../data';
 import {
@@ -195,6 +197,22 @@ export const useFormSubmit = <T extends Record<string, any>>({
           : {}),
       };
 
+      const isProtected =
+        nodeType === 'transaction' ||
+        nodeType === 'incomes' ||
+        nodeType === 'loan' ||
+        nodeType === 'payment';
+      if (isProtected && isWriteBlocked()) {
+        showNotification(t('privacy.writePaused'), notificationType.ERROR);
+        setIsSubmitting(false);
+        return;
+      }
+      const encoded = isProtected
+        ? await encodeNodeBody(node)
+        : { kind: 'send' as const, body: node };
+      const holdSend = encoded.kind === 'hold';
+      const wireBody = encoded.kind === 'send' ? encoded.body : node;
+
       const method = isAdd ? 'POST' : 'PATCH';
       const editId = values?.nid ? String(values.nid) : undefined;
       // Legacy URL kept for offline queue compatibility with older ops.
@@ -216,14 +234,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
           : 'notification.updated';
 
       if (nodeType === 'loan' && dataDispatch && isIndexedDBAvailable()) {
-        if (isOnline()) {
+        if (isOnline() && !holdSend) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              node
+              wireBody
             );
             const { saveLoanLocally } = await import('@shared/utils/indexedDB');
             const loanToSave: any = {
@@ -314,14 +332,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
           throw new Error('Loan ID is required for payment');
         }
 
-        if (isOnline()) {
+        if (isOnline() && !holdSend) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              node
+              wireBody
             );
             const { savePaymentLocally } =
               await import('@shared/utils/indexedDB');
@@ -428,14 +446,14 @@ export const useFormSubmit = <T extends Record<string, any>>({
         entityType &&
         isIndexedDBAvailable()
       ) {
-        if (isOnline()) {
+        if (isOnline() && !holdSend) {
           try {
             const write = await providerWrite(
               token,
               nodeType,
               isAdd,
               editId,
-              node
+              wireBody
             );
             const { saveExpenseLocally } =
               await import('@shared/utils/indexedDB');
@@ -459,6 +477,12 @@ export const useFormSubmit = <T extends Record<string, any>>({
             setFormState(initialState);
             onSuccess();
           } catch (error) {
+            if (isUnprocessableEntityError(error)) {
+              logger.error('Entry rejected by server:', error);
+              showNotification(t('error.unknown'), notificationType.ERROR);
+              setIsSubmitting(false);
+              return;
+            }
             logger.error(
               'Online request failed, falling back to offline:',
               error
@@ -518,13 +542,18 @@ export const useFormSubmit = <T extends Record<string, any>>({
           onSuccess();
         }
       } else {
+        if (holdSend) {
+          showNotification(t('privacy.writePaused'), notificationType.ERROR);
+          setIsSubmitting(false);
+          return;
+        }
         try {
           await providerWrite(
             token,
             nodeType,
             isAdd,
             editId,
-            node
+            wireBody
           );
           onSuccess();
           showNotification(t(messageKey), notificationType.SUCCESS);

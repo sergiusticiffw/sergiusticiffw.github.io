@@ -1,6 +1,17 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { getSession } from '../../crypto/encryptionState';
-import { getDataProvider, getDataProviderKind } from '../../data';
+import {
+  aadFor,
+  decryptText,
+  encryptText,
+  isEncryptedText,
+} from '../../crypto/cipher';
+import {
+  getSession,
+  isMigrationActive,
+  parseStatus,
+} from '../../crypto/encryptionState';
+import { getCryptoKey } from '../../crypto/keyStore';
+import { getDataProvider } from '../../data';
 import {
   Trip,
   mergeTrips,
@@ -100,10 +111,6 @@ const runSync = async (): Promise<void> => {
   if (!session) return;
   const { uid, token } = session;
   if (!navigator.onLine) return;
-  if (getDataProviderKind() !== 'supabase') {
-    if (snapshot.home === null) publish({ ...snapshot, home: '' });
-    return;
-  }
 
   const provider = getDataProvider();
   provider.configure(token);
@@ -114,19 +121,40 @@ const runSync = async (): Promise<void> => {
   const profile = profileResult.data;
   const home = (profile.home_country || '').trim().toUpperCase();
   const stored = (profile.trips || '').trim();
+  const status = parseStatus(profile.encryption_status) ?? 'off';
+  const key = await getCryptoKey();
 
-  const remote = parseTrips(stored);
+  let plain = stored;
+  if (isEncryptedText(stored)) {
+    // Locked account without key on this device: never overwrite encrypted trips.
+    if (!key) {
+      publish({ ...snapshot, uid, home });
+      return;
+    }
+    plain = await decryptText(key, stored, aadFor(uid, 'trips'));
+  }
+
+  const remote = parseTrips(plain);
   const merged = mergeTrips(remote, snapshot.trips);
   const mergedText = tripsText(merged);
   const remoteNormalized = tripsText(mergeTrips(remote, []));
-  const dirty = merged.length > 0 && mergedText !== remoteNormalized;
+  const exposed = status === 'on' && Boolean(stored) && !isEncryptedText(stored);
+  const dirty = (merged.length > 0 && mergedText !== remoteNormalized) || exposed;
 
   publish({ uid, trips: merged, home, dirty });
   lastSyncAt = Date.now();
 
   if (!dirty) return;
+  if (isMigrationActive()) return;
+  if (status !== 'off' && status !== 'on') return;
+  if (status === 'on' && !key) return;
 
-  const saved = await provider.updateProfile(uid, { trips: mergedText });
+  const value =
+    status === 'on' && key
+      ? await encryptText(key, mergedText, aadFor(uid, 'trips'))
+      : mergedText;
+
+  const saved = await provider.updateProfile(uid, { trips: value });
   if (!saved.success) return;
 
   if (getSession()?.uid !== uid) return;
@@ -184,15 +212,13 @@ export const saveHomeCountry = async (cc: string): Promise<void> => {
   const normalized = cc.trim().toUpperCase();
   if (!session) throw new Error('Not signed in');
 
-  if (getDataProviderKind() === 'supabase') {
-    const provider = getDataProvider();
-    provider.configure(session.token);
-    const result = await provider.updateProfile(session.uid, {
-      home_country: normalized || null,
-    });
-    if (!result.success) {
-      throw result.error || new Error('Failed to save home country');
-    }
+  const provider = getDataProvider();
+  provider.configure(session.token);
+  const result = await provider.updateProfile(session.uid, {
+    home_country: normalized || null,
+  });
+  if (!result.success) {
+    throw result.error || new Error('Failed to save home country');
   }
   publish({ ...snapshot, uid: session.uid, home: normalized });
 };

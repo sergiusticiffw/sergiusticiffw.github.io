@@ -48,12 +48,14 @@ export const transactionRowFromBody = (
     body.location !== undefined ||
     body.loc !== undefined;
   const rawLocation = first(body[LOCATION_FIELD]) ?? body.location ?? body.loc;
-  const locText = encrypted ? '' : locationText(rawLocation);
+  const locText = locationText(rawLocation);
+  const amount = asText(first(body.field_amount) ?? body.sum ?? body.amount);
+  const date = asText(first(body.field_date) ?? body.dt ?? body.date);
   const row: Record<string, unknown> = {
     user_id: userId,
     type,
-    amount: asText(first(body.field_amount) ?? body.sum ?? body.amount),
-    date: asText(first(body.field_date) ?? body.dt ?? body.date),
+    amount,
+    date,
     description: asText(
       first(body.field_description) ?? body.dsc ?? body.description
     ),
@@ -64,10 +66,10 @@ export const transactionRowFromBody = (
     encrypted_payload: encrypted,
     updated_at: new Date().toISOString(),
   };
-  if (encrypted) {
-    row.location = null;
-  } else if (hasLocationField) {
+  if (hasLocationField) {
     row.location = locText || null;
+  } else if (encrypted && !amount && !date) {
+    row.location = null;
   }
   if (resolvedId) row.id = resolvedId;
   return row;

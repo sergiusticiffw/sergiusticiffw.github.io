@@ -7,6 +7,9 @@ import {
 } from '../../../tags/catalog';
 import { AI_KEY_FIELD } from '../../../ai/config';
 
+const TRIPS_FIELD = 'field_trips';
+const HOME_COUNTRY_FIELD = 'field_home_country';
+
 const first = (value: unknown): unknown => {
   const entry = Array.isArray(value) ? value[0] : value;
   if (entry && typeof entry === 'object') {
@@ -45,6 +48,10 @@ export const profileFromDrupalUser = (user: any): UserProfile => {
       (first(user?.[AI_KEY_FIELD]) as string | undefined)?.trim() || '',
     tag_mode: catalog.mode,
     custom_tags: catalog.custom,
+    trips: String(first(user?.[TRIPS_FIELD]) ?? '').trim() || null,
+    home_country:
+      String(first(user?.[HOME_COUNTRY_FIELD]) ?? '').trim().toUpperCase() ||
+      null,
     raw: user,
   };
 };
@@ -69,6 +76,14 @@ export const drupalBodyFromProfilePatch = (
   }
   if (patch.custom_tags !== undefined) {
     body[CUSTOM_TAGS_FIELD] = serializeCustomTags(patch.custom_tags);
+  }
+  if (patch.trips !== undefined) {
+    body[TRIPS_FIELD] = patch.trips ? [{ value: patch.trips }] : [];
+  }
+  if (patch.home_country !== undefined) {
+    body[HOME_COUNTRY_FIELD] = patch.home_country
+      ? [{ value: patch.home_country }]
+      : [];
   }
   return body;
 };

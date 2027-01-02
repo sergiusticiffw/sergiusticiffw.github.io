@@ -2,13 +2,14 @@ import { getSession } from '../../crypto/encryptionState';
 import { getProfileCached } from '../../data/profileCache';
 import { getDataProviderKind } from '../../data';
 import type { UserProfile } from '../../data/types';
+import { applyEncryptionProfile } from '../../crypto/encryptionState';
 import { applyTagCatalogFromProfile } from '../../tags/store';
 import { applyPreferencesFromProfile } from './preferencesSync';
 
 let hydrateInFlight: Promise<UserProfile | null> | null = null;
 
 /**
- * One profile GET for bootstrap: tags and prefs.
+ * One profile GET for bootstrap: encryption, tags, prefs.
  * Later callers reuse the short-TTL profile cache.
  */
 export const hydrateProfileFromServer = async (
@@ -24,6 +25,7 @@ export const hydrateProfileFromServer = async (
   hydrateInFlight = (async () => {
     const result = await getProfileCached(session.uid, session.token, options);
     if (!result.success || !result.data) return null;
+    applyEncryptionProfile(result.data);
     applyTagCatalogFromProfile(session.uid, result.data);
     if (getDataProviderKind() === 'supabase') {
       applyPreferencesFromProfile(result.data);

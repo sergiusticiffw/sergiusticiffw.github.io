@@ -1,19 +1,36 @@
-// Google Drive App Data vault: preference files and optional user-triggered
-// full backups (expenses-backup.json). Uses a Google Identity Services popup.
+// Google Drive App Data vault: encryption key, preference files, and optional
+// user-triggered full backups (expenses-backup.json). Uses a Google Identity
+// Services popup, so the page state (e.g. a generated key) survives.
+import { normalizeKey } from './keyFormat';
 
 const GOOGLE_CLIENT_ID =
   '14695610160-ui3d8l2qa7tdjfi4s1t46hfl609qcmie.apps.googleusercontent.com';
 
 const GIS_SRC = 'https://accounts.google.com/gsi/client';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
+const FILE_NAME = 'expenses-key.json';
 const API = 'https://www.googleapis.com/drive/v3/files';
 const UPLOAD_API = 'https://www.googleapis.com/upload/drive/v3/files';
+
+export class DriveKeyConflictError extends Error {
+  constructor(public existingKey: string) {
+    super('A different key is already saved in your Google Drive.');
+    this.name = 'DriveKeyConflictError';
+  }
+}
 
 export class DriveError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'DriveError';
   }
+}
+
+interface VaultFile {
+  v: 1;
+  uid: string;
+  key: string;
+  createdAt: string;
 }
 
 type DriveToken = { value: string; expiresAt: number };
@@ -206,6 +223,18 @@ const findFileByName = async (
   return files?.[0]?.id ?? null;
 };
 
+const findFile = async (): Promise<string | null> => findFileByName(FILE_NAME);
+
+const readFile = async (id: string): Promise<VaultFile | null> => {
+  const response = await driveFetch(`${API}/${id}?alt=media`);
+  try {
+    const data = await response.json();
+    return data?.key ? data : null;
+  } catch {
+    return null;
+  }
+};
+
 /** Read a JSON file from Drive appDataFolder, or null if missing. */
 export const readAppDataJson = async (
   name: string,
@@ -324,6 +353,46 @@ export const writeAppDataJson = async (
     },
     interactive
   );
+};
+
+/** Returns the stored key for this user, or null if there's none. */
+export const readKeyFromDrive = async (uid: string): Promise<string | null> => {
+  const id = await findFile();
+  if (!id) return null;
+  const file = await readFile(id);
+  if (!file) return null;
+  if (String(file.uid) !== String(uid)) {
+    throw new DriveError('The key in this Google Drive belongs to a different account.');
+  }
+  return normalizeKey(file.key);
+};
+
+/** Saves the key and reads it back. Never overwrites a different key. */
+export const saveKeyToDrive = async (uid: string, keyText: string): Promise<void> => {
+  const key = await normalizeKey(keyText);
+  const existing = await readKeyFromDrive(uid);
+  if (existing && existing !== key) {
+    throw new DriveKeyConflictError(existing);
+  }
+  if (!existing) {
+    const content: VaultFile = {
+      v: 1,
+      uid: String(uid),
+      key,
+      createdAt: new Date().toISOString(),
+    };
+    await writeAppDataJson(FILE_NAME, content);
+  }
+  if ((await readKeyFromDrive(uid)) !== key) {
+    throw new DriveError("The key couldn't be verified in Google Drive. Copy it somewhere safe instead.");
+  }
+};
+
+export const deleteKeyFromDrive = async (): Promise<void> => {
+  const id = await findFile();
+  if (id) {
+    await driveFetch(`${API}/${id}`, { method: 'DELETE' });
+  }
 };
 
 /** Delete an App Data file by id. */

@@ -13,7 +13,13 @@ import {
   getPendingSyncOperations,
 } from '@shared/utils/indexedDB';
 import { processDataWithWorker, processDataSync } from '@shared/utils/utils';
+import { decodeServerItem } from '../../../crypto/nodeCodec';
 import {
+  isMigrationActive,
+  reportCorrupt,
+} from '../../../crypto/encryptionState';
+import {
+  LOCATION_FIELD,
   parseLocation,
   sameLocation,
 } from '../../location/model';
@@ -122,7 +128,8 @@ async function loadServerTransactions(
   const canDelta =
     dataProvider.kind === 'supabase' &&
     cached.length > 0 &&
-    !!lastSync;
+    !!lastSync &&
+    !isMigrationActive();
 
   if (!canDelta) {
     const response = await dataProvider.listTransactions();
@@ -159,16 +166,21 @@ async function loadServerTransactions(
     };
   }
 
-  const decodedChanged = normalizeExpenseRecords(changed.data);
+  const decodedChanged = await decodeExpenseRecords(changed.data);
+  reportCorrupt('expenses', decodedChanged.corrupt);
   const pendingIds = isIndexedDBAvailable()
     ? await pendingMoneyIds()
     : new Set<string>();
   const serverIds = new Set(idsResult.data.map((row) => String(row.id)));
   const merged = new Map(cached.map((item) => [String(item.id), item]));
 
-  for (const item of decodedChanged) {
+  for (const item of decodedChanged.items) {
     if (pendingIds.has(item.id)) continue;
     merged.set(item.id, item);
+  }
+  for (const id of decodedChanged.preserveIds) {
+    const local = cached.find((item) => item.id === id);
+    if (local && !merged.has(id)) merged.set(id, local);
   }
   for (const id of [...merged.keys()]) {
     if (pendingIds.has(id) || id.startsWith('temp_')) continue;
@@ -176,7 +188,7 @@ async function loadServerTransactions(
   }
 
   const watermark = laterIso(
-    maxUpdatedAt(decodedChanged as Array<{ upd?: string }>),
+    maxUpdatedAt(decodedChanged.items as Array<{ upd?: string }>),
     lastSync
   );
 
@@ -204,6 +216,10 @@ export async function fetchExpenses(
 
     if (!revalidate) {
       await paintCache(dataDispatch, category, textFilter);
+    }
+
+    if (isMigrationActive()) {
+      return;
     }
 
     const cachedForPreserve = isIndexedDBAvailable()
@@ -240,7 +256,21 @@ export async function fetchExpenses(
     if (loaded.mergedFromDelta) {
       dataWithTimestamp = loaded.records as TransactionOrIncomeItem[];
     } else {
-      dataWithTimestamp = normalizeExpenseRecords(loaded.records);
+      const decoded = await decodeExpenseRecords(loaded.records);
+      reportCorrupt('expenses', decoded.corrupt);
+      if (decoded.locked > 0 && decoded.items.length === 0) {
+        if (cachedForPreserve.length === 0) {
+          dataDispatch({ type: 'SET_DATA', raw: [], loading: false });
+        }
+        return;
+      }
+
+      const merged = new Map(decoded.items.map((item) => [item.id, item]));
+      for (const id of decoded.preserveIds) {
+        const local = cachedForPreserve.find((item) => item.id === id);
+        if (local && !merged.has(id)) merged.set(id, local);
+      }
+      dataWithTimestamp = Array.from(merged.values());
     }
 
     if (isIndexedDBAvailable()) {
@@ -311,20 +341,32 @@ export async function fetchExpenses(
   return expensesFetchInFlight;
 }
 
-function normalizeExpenseRecords(records: any[]): TransactionOrIncomeItem[] {
+async function decodeExpenseRecords(records: any[]): Promise<{
+  items: TransactionOrIncomeItem[];
+  preserveIds: string[];
+  locked: number;
+  corrupt: number;
+}> {
   const items: TransactionOrIncomeItem[] = [];
+  const preserveIds: string[] = [];
+  let locked = 0;
+  let corrupt = 0;
 
   for (const record of records) {
     const {
-      payload: _payload,
-      field_encrypted_payload: _fieldPayload,
-      encrypted_payload: _encPayload,
+      payload,
+      field_encrypted_payload,
+      encrypted_payload,
       location,
+      [LOCATION_FIELD]: fieldLocation,
       ...rest
     } = record || {};
     const dt = rest.dt ? String(rest.dt) : '';
-    const loc = parseLocation(rest.loc ?? location);
-    items.push({
+    const rawFieldLoc = Array.isArray(fieldLocation)
+      ? fieldLocation[0]?.value ?? fieldLocation[0]
+      : fieldLocation?.value ?? fieldLocation;
+    const loc = parseLocation(rest.loc ?? location ?? rawFieldLoc);
+    const base: TransactionOrIncomeItem = {
       ...rest,
       id: String(rest.id ?? ''),
       dt,
@@ -332,10 +374,21 @@ function normalizeExpenseRecords(records: any[]): TransactionOrIncomeItem[] {
       type: rest.type || 'transaction',
       cr: rest.cr || (dt ? new Date(dt).getTime() : Date.now()),
       ...(loc ? { loc } : {}),
-    });
+    };
+    const result = await decodeServerItem(
+      { ...record, payload, field_encrypted_payload, encrypted_payload },
+      base
+    );
+    if (result.kind === 'ok') {
+      items.push(result.item);
+    } else {
+      preserveIds.push(result.id);
+      if (result.kind === 'locked') locked += 1;
+      else corrupt += 1;
+    }
   }
 
-  return items;
+  return { items, preserveIds, locked, corrupt };
 }
 
 /**

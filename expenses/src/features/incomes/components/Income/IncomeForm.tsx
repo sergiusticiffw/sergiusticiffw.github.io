@@ -14,6 +14,7 @@ import { useTripsEnabled } from '@stores/settingsStore';
 import {
   LOCATION_FIELD,
   locationText,
+  parseLocation,
   type ItemLocation,
 } from '@features/location/model';
 import { useItemLocation } from '@features/location/useItemLocation';
@@ -81,7 +82,9 @@ const IncomeForm: React.FC<IncomeFormProps> = ({
         field_amount: [state.field_amount],
         field_date: [state.field_date],
         field_description: [state.field_description],
-        ...(tripsEnabled
+        ...(tripsEnabled &&
+        (locationRef.current ||
+          (formType === 'edit' && Boolean(parseLocation(values?.loc))))
           ? {
               [LOCATION_FIELD]: locationRef.current
                 ? [locationText(locationRef.current)]

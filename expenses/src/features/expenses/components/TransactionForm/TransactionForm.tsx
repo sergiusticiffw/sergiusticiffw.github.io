@@ -18,6 +18,7 @@ import {
   LOCATION_FIELD,
   hasCoordinates,
   locationText,
+  parseLocation,
 } from '@features/location/model';
 import { useItemLocation } from '@features/location/useItemLocation';
 import { LocationField, TripChips } from '@features/location/LocationField';
@@ -95,7 +96,9 @@ const TransactionForm: React.FC<TransactionFormProps> = ({
       field_category: [state.field_category],
       field_date: [state.field_date],
       field_description: [state.field_description],
-      ...(tripsEnabled
+      ...(tripsEnabled &&
+      (locationRef.current ||
+        (formType === 'edit' && Boolean(parseLocation(values?.loc))))
         ? {
             [LOCATION_FIELD]: locationRef.current
               ? [locationText(locationRef.current)]

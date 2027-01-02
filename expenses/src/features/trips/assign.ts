@@ -12,6 +12,8 @@ import {
   saveExpenseLocally,
 } from '@shared/utils/indexedDB';
 import { saveOffline, updateUILocally } from '@shared/utils/offlineAPI';
+import { isWriteBlocked } from '../../crypto/encryptionState';
+import { encodeNodeBody } from '../../crypto/nodeCodec';
 import { getDataProvider } from '../../data';
 import { Trip } from './model';
 
@@ -60,6 +62,9 @@ export const assignToTrip = async (
   fallbackItems?: TransactionOrIncomeItem[]
 ): Promise<void> => {
   if (!changes.length) return;
+  if (isWriteBlocked()) {
+    throw new Error('write-blocked');
+  }
 
   const provider = getDataProvider();
   provider.configure(token);
@@ -80,9 +85,10 @@ export const assignToTrip = async (
 
     const entityType = item.type === 'incomes' ? 'income' : 'expense';
     const url = `provider:update:${id}`;
+    const encoded = await encodeNodeBody(node);
 
-    if (isOnline()) {
-      const result = await provider.updateTransaction(id, node);
+    if (isOnline() && encoded.kind === 'send') {
+      const result = await provider.updateTransaction(id, encoded.body);
       if (result.success) {
         if (isIndexedDBAvailable()) {
           await saveExpenseLocally(updatedItem, false);
